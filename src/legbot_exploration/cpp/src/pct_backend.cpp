@@ -42,6 +42,48 @@ struct Gil {
   ~Gil(){PyGILState_Release(state);}
 };
 
+PyObject *navigation_predicate(PyObject *self,PyObject *args) {
+  Point point;
+  if(!PyArg_ParseTuple(args,"(ddd)",&point[0],&point[1],&point[2]))return nullptr;
+  auto *predicate=static_cast<const std::function<bool(const Point &)>*>(
+      PyCapsule_GetPointer(self,"pct.navigation.predicate"));
+  if(!predicate)return nullptr;
+  try {return PyBool_FromLong((*predicate)(point));}
+  catch(const std::exception &e){PyErr_SetString(PyExc_RuntimeError,e.what());return nullptr;}
+}
+PyMethodDef navigation_predicate_method={"navigation_stop_predicate",navigation_predicate,METH_VARARGS,nullptr};
+PyObject *navigation_options(const PctNavigationOptions &options) {
+  auto *out=PyDict_New();
+  const auto put=[&](const char *key,PyObject *value) {
+    Object owned(value);
+    if(!owned.p || PyDict_SetItemString(out,key,owned.p)<0)throw std::runtime_error(python_error());
+  };
+  try {
+    put("floor",options.floor?Py_BuildValue("(dd)",(*options.floor)[0],(*options.floor)[1]):Py_NewRef(Py_None));
+    if(options.budget)put("budget",PyFloat_FromDouble(*options.budget));
+    if(options.minimum_stop_ground)put("minimum_stop_ground",PyFloat_FromDouble(*options.minimum_stop_ground));
+    if(options.heading)put("heading",PyFloat_FromDouble(*options.heading));
+    put("xy_tolerance",PyFloat_FromDouble(options.xy_tolerance));
+    put("require_observation",PyBool_FromLong(options.require_observation));
+    if(!options.startup_contacts.empty()) {
+      Object contacts(PyList_New(0));
+      for(const auto &p:options.startup_contacts) {
+        Object point(Py_BuildValue("(ddd)",p[0],p[1],p[2]));
+        if(!point.p || PyList_Append(contacts.p,point.p)<0)throw std::runtime_error(python_error());
+      }
+      put("startup_contacts",Py_NewRef(contacts.p));
+    }
+    for(const auto &[key,callback]:{
+        std::pair<const char*,const std::function<bool(const Point &)>*>{"stop_validator",&options.stop_validator},
+        {"partial_stop_validator",&options.partial_stop_validator}}) {
+      if(!*callback)continue;
+      Object capsule(PyCapsule_New(const_cast<std::function<bool(const Point &)>*>(callback),"pct.navigation.predicate",nullptr));
+      put(key,PyCFunction_New(&navigation_predicate_method,capsule.p));
+    }
+    return out;
+  }catch(...){Py_XDECREF(out);throw;}
+}
+
 std::vector<PctUnknownBlocker> read_unknown_blockers(PyObject *details,std::uint64_t version) {
   std::vector<PctUnknownBlocker> out;
   auto *rows=PyDict_GetItemString(details,"unknown_blockers");
@@ -136,11 +178,20 @@ struct PctBackend::Impl {
                  const Point *target=nullptr,std::optional<XY> floor=std::nullopt,
                  std::optional<double> heading=std::nullopt,std::optional<double> platform_reference=std::nullopt,
                  std::optional<double> budget=std::nullopt,
-                 std::optional<double> minimum_stop_ground=std::nullopt) {
+                 std::optional<double> minimum_stop_ground=std::nullopt,
+                 const PctNavigationOptions *navigation=nullptr) {
     ensure();
     Object buffer(PyMemoryView_FromMemory(reinterpret_cast<char*>(xyz.data()),
         static_cast<Py_ssize_t>(xyz.size()*sizeof(float)),PyBUF_READ));
     if(!buffer.p) throw std::runtime_error(python_error());
+    if(navigation && target) {
+      Object options(navigation_options(*navigation));
+      auto *answer=PyObject_CallMethod(backend,"plan_navigation","OK(ddd)(ddd)O",buffer.p,
+          static_cast<unsigned long long>(version),start[0],start[1],start[2],
+          (*target)[0],(*target)[1],(*target)[2],options.p);
+      if(!answer)throw std::runtime_error(python_error());
+      return answer;
+    }
     Object floor_arg(floor?Py_BuildValue("(dd)",(*floor)[0],(*floor)[1]):Py_NewRef(Py_None));
     Object budget_arg(budget?PyFloat_FromDouble(*budget):Py_NewRef(Py_None));
     PyObject *answer=target && minimum_stop_ground?PyObject_CallMethod(backend,method,"OK(ddd)(ddd)OOd",
@@ -226,10 +277,24 @@ bool PctBackend::refresh(std::uint64_t version) {
 PctResult PctBackend::plan(std::uint64_t version,const Point &start,const Point &target,bool explicit_surface,
     std::optional<XY> floor,bool collect_blockers,bool stair_segment,std::optional<double> budget,
     bool allow_partial,bool approach_only,std::optional<double> minimum_stop_ground) {
-  return plan_with_method(allow_partial?(approach_only?"plan_approach_surface":"plan_progress_surface"):
-      budget?"plan_review_surface":stair_segment?"plan_stair_surface":
-      explicit_surface?(collect_blockers?"plan_surface_with_blockers":"plan_surface"):"plan",
-      version,start,target,floor,budget,allow_partial?minimum_stop_ground:std::nullopt);
+  // Compatibility shim for offline callers. Legacy switches cannot select a
+  // different task algorithm or disable maximum-progress fallback anymore.
+  PctNavigationOptions options;
+  options.floor=floor;options.budget=budget;options.minimum_stop_ground=minimum_stop_ground;
+  return navigate(version,start,target,options);
+}
+PctResult PctBackend::navigate(std::uint64_t version,const Point &start,const Point &target,
+                             const PctNavigationOptions &options) {
+  auto result=plan_with_method("plan_navigation",version,start,target,options.floor,options.budget,
+                               options.minimum_stop_ground,&options);
+  result.request_start=start;result.final_target=target;result.map_version=version;
+  result.outcome=result.reason=="ok"?PctResult::Outcome::complete:
+      result.reason=="pct_partial_route"?PctResult::Outcome::partial:
+      result.reason=="pct_startup_escape"?PctResult::Outcome::start_recovery:
+      result.reason=="pct_unsafe_start"?PctResult::Outcome::invalid_start:
+      (result.reason=="pct_planning_timeout" || result.reason=="pct_backend_unavailable")?
+        PctResult::Outcome::retry:PctResult::Outcome::blocked;
+  return result;
 }
 bool PctBackend::commit_progress(std::uint64_t version,const Point &target,const Point &endpoint,
                                 std::optional<XY> floor) {
@@ -248,7 +313,9 @@ PctResult PctBackend::plan_stair_reverse(std::uint64_t version,const Point &star
 std::vector<PctObservationPose> PctBackend::observation_poses(std::uint64_t version,const Point &base,
     const Point &attitude,const std::vector<Point> &targets,std::optional<bool> include_moves,
     std::optional<double> ascent,std::optional<XY> floor,std::optional<Point> stance,
-    double tolerance,int minimum_gain,bool current_observation) {
+    double tolerance,int minimum_gain,bool current_observation,bool navigation_candidates,
+    bool *pending,std::string *diagnostics) {
+  if(pending)*pending=false;
   Gil gil;
   try {
     impl_->ensure();
@@ -265,12 +332,23 @@ std::vector<PctObservationPose> PctBackend::observation_poses(std::uint64_t vers
     Object method(PyObject_GetAttrString(impl_->backend,"observation_poses"));
     Object args(Py_BuildValue("((ddd)(ddd)O)",base[0],base[1],base[2],
         attitude[0],attitude[1],attitude[2],points.p));
-    Object kwargs(Py_BuildValue("{s:K,s:O,s:O,s:O,s:O,s:d,s:i,s:s}","version",static_cast<unsigned long long>(version),
+    Object kwargs(Py_BuildValue("{s:K,s:O,s:O,s:O,s:O,s:d,s:i,s:s,s:O}","version",static_cast<unsigned long long>(version),
         "motions",include_moves?(*include_moves?Py_True:Py_False):Py_None,"ascent",direction.p,"floor",band.p,
         "stances",stances.p,"tolerance",tolerance,"minimum_gain",minimum_gain,
-        "purpose",current_observation?"current_observation":"arrival"));
+        "purpose",navigation_candidates?"navigation_candidates":current_observation?"current_observation":"arrival",
+        "diagnostics",diagnostics?Py_True:Py_False));
     Object answer(method.p && args.p && kwargs.p?PyObject_Call(method.p,args.p,kwargs.p):nullptr);
     if(!answer.p)throw std::runtime_error(python_error());
+    if(pending)*pending=PyDict_GetItemString(answer.p,"pending")==Py_True;
+    if(diagnostics) {
+      Object json(PyImport_ImportModule("json"));
+      // Diagnostics omit the numpy-backed view masks/ray caches.
+      Object info(PyDict_New());
+      for(const char *key:{"checked","total","pending","rejections","rejected_poses","view_counts"})
+        if(auto *value=PyDict_GetItemString(answer.p,key))PyDict_SetItemString(info.p,key,value);
+      Object encoded(json.p?PyObject_CallMethod(json.p,"dumps","O",info.p):nullptr);
+      if(encoded.p)*diagnostics=PyUnicode_AsUTF8(encoded.p);else PyErr_Clear();
+    }
     auto *values=PyDict_GetItemString(answer.p,"poses");
     if(!values || !PyList_Check(values))throw std::runtime_error("invalid observation poses");
     Object rows(Py_NewRef(values));
@@ -291,11 +369,11 @@ std::vector<PctObservationPose> PctBackend::observation_poses(std::uint64_t vers
 }
 PctResult PctBackend::plan_with_method(const char *method,std::uint64_t version,const Point &start,
     const Point &target,std::optional<XY> floor,std::optional<double> budget,
-    std::optional<double> minimum_stop_ground) {
+    std::optional<double> minimum_stop_ground,const PctNavigationOptions *navigation) {
   PctResult out;
   Gil gil;
   try {
-    Object answer(impl_->call(method,version,start,&target,floor,std::nullopt,std::nullopt,budget,minimum_stop_ground));
+    Object answer(impl_->call(method,version,start,&target,floor,std::nullopt,std::nullopt,budget,minimum_stop_ground,navigation));
     if(!PyTuple_Check(answer.p) || PyTuple_Size(answer.p)!=3) throw std::runtime_error("invalid PCT result");
     const char *reason=PyUnicode_AsUTF8(PyTuple_GetItem(answer.p,0));
     if(!reason) throw std::runtime_error(python_error());
@@ -350,7 +428,8 @@ PctFrontiers PctBackend::frontiers(std::uint64_t version,const Point &base,doubl
     std::optional<Point> window,double query_budget,std::optional<Point> continuation,
     std::optional<XY> floor,bool geometry_only,std::optional<XY> platform_floor,
     std::optional<FloorViewLimits> floor_selection,
-    std::optional<double> stair_heading,bool seek_ascent) {
+    std::optional<double> stair_heading,bool seek_ascent,
+    const std::vector<std::uint64_t> &excluded_clusters) {
   PctFrontiers out;
   Gil gil;
   try {
@@ -366,10 +445,13 @@ PctFrontiers PctBackend::frontiers(std::uint64_t version,const Point &base,doubl
     Object heading(stair_heading?PyFloat_FromDouble(*stair_heading):Py_NewRef(Py_None));
     Object review(floor_selection && floor_selection->review_remaining?
         PyFloat_FromDouble(*floor_selection->review_remaining):Py_NewRef(Py_None));
-    Object answer(PyObject_CallMethod(impl_->backend,"frontiers","OK(ddd)dOdOOOOOOOO",buffer.p,
+    Object excluded(PyList_New(excluded_clusters.size()));
+    for(std::size_t i=0;i<excluded_clusters.size();++i)
+      PyList_SET_ITEM(excluded.p,i,PyLong_FromUnsignedLongLong(excluded_clusters[i]));
+    Object answer(PyObject_CallMethod(impl_->backend,"frontiers","OK(ddd)dOdOOOOOOOOO",buffer.p,
         static_cast<unsigned long long>(version),base[0],base[1],base[2],minimum_distance,
         bounds.p,query_budget,forward.p,floor_scope.p,geometry_only?Py_True:Py_False,platform.p,selection.p,heading.p,
-        seek_ascent?Py_True:Py_False,review.p));
+        seek_ascent?Py_True:Py_False,review.p,excluded.p));
     if(!answer.p) throw std::runtime_error(python_error());
     const auto conversion_started=std::chrono::steady_clock::now();
     const auto field=[](PyObject *dict,const char *key)->PyObject* {

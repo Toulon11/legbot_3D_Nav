@@ -7,6 +7,66 @@ from legbot_exploration.online_pct import OnlinePct
 
 
 class GoalProgressTest(unittest.TestCase):
+    def previous_route(self, wall=False, shifted=False):
+        a=self.adapter();self.patch(a,-20,40,1)
+        start=(-1.,0.,.32);target=(3.,0.,.32)
+        self.assertEqual(a.plan_progress_surface(b'',1,start,target)[0],'ok')
+        if wall:
+            a.integrate(np.asarray([(1.5,y*.1,z) for y in range(-12,13)
+                                    for z in np.arange(0.,1.51,.05)],np.float32).tobytes())
+            a.prepare(b'',2)
+        native=a.planner.planner
+        class FailedSearch:
+            def __getattr__(self,name):return getattr(native,name)
+            def search_towards(self,*args):return False
+            def get_partial_result_matrix(self):return []
+            def get_blocked_edges(self):return {}
+            def timed_out(self):return False
+        a.planner.planner=FailedSearch()
+        result=a.plan_progress_surface(b'',2 if wall else 1,
+                                      (-1.,.4,.32) if shifted else start,target)
+        return a,result
+
+    def test_failed_search_reuses_fully_revalidated_complete_reference(self):
+        a,(reason,path,meta)=self.previous_route()
+        self.assertEqual(reason,'ok',meta)
+        self.assertFalse(meta['partial'])
+        self.assertEqual(meta['anchor_search']['route_source'],'revalidated_previous_route')
+        np.testing.assert_allclose(path[-1],(3.,0.,.32),atol=.02)
+
+    def test_new_wall_truncates_old_reference_at_closest_safe_parking_stop(self):
+        a,(reason,path,meta)=self.previous_route(wall=True)
+        self.assertEqual(reason,'pct_partial_route',meta)
+        self.assertEqual(meta['anchor_search']['partial_source'],'revalidated_previous_route')
+        self.assertGreater(path[-1][0],.5)
+        self.assertLess(path[-1][0],1.5)
+        self.assertTrue(a.observation_task(b'',2,'navigation_arrival',0,path[-1],0.,.15)['ready'])
+        self.assertTrue(all(p[0]<1.5 for p in path),'cannot skip the blocked prefix')
+
+    def test_old_reference_does_not_invent_a_connection_from_a_different_start_cell(self):
+        _,(reason,path,meta)=self.previous_route(shifted=True)
+        self.assertEqual(path,[],meta)
+        self.assertEqual(reason,'pct_route_disconnected')
+
+    def test_revalidated_complete_route_keeps_full_route_precedence_over_stop_floor(self):
+        a,_=self.previous_route()
+        reason,path,meta=a.plan_progress_surface(b'',1,(-1.,0.,.32),(3.,0.,.32),minimum_stop_ground=.05)
+        self.assertEqual(reason,'ok',meta)
+        self.assertFalse(meta['partial'])
+        np.testing.assert_allclose(path[-1],(3.,0.,.32),atol=.02)
+
+    def test_previous_prefix_still_applies_the_partial_stop_floor_and_reservations(self):
+        a,_=self.previous_route(wall=True)
+        reason,path,meta=a.plan_progress_surface(b'',2,(-1.,0.,.32),(3.,0.,.32),minimum_stop_ground=.05)
+        self.assertEqual(path,[],meta)
+        self.assertEqual(reason,'pct_route_disconnected')
+        reason,first,_=a.plan_progress_surface(b'',2,(-1.,0.,.32),(3.,0.,.32))
+        self.assertEqual(reason,'pct_partial_route')
+        a.commit_progress_surface(b'',2,(3.,0.,.32),first[-1])
+        reason,second,_=a.plan_progress_surface(b'',2,(-1.,0.,.32),(3.,0.,.32))
+        self.assertEqual(reason,'pct_partial_route')
+        self.assertGreater(np.linalg.norm(np.asarray(first[-1])-second[-1]),.01)
+
     def test_ascent_stop_constraint_filters_during_search_without_restricting_full_routes(self):
         a=self.adapter()
         cloud=np.asarray([(x*.1,y*.1,z) for x in range(-20,13) for y in range(-12,13)
@@ -123,6 +183,9 @@ class GoalProgressTest(unittest.TestCase):
         self.assertIsNotNone(p.plan(start,target,start_check=check,goal_check=goal,dense=True))
         cells=np.asarray(p.planner.get_result_matrix()).copy()
         self.assertGreater(len(cells),3)
+        # This fixture isolates admitted-anchor ordering; separate tests above
+        # exercise history reuse after a failed native search.
+        p._previous_routes.clear()
         native=p.planner
         class Search:
             calls=0

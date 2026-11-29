@@ -135,21 +135,6 @@ bool ExplorationPolicy::observer_failed(const Point &point,double current) const
   });
 }
 
-const char *ExplorationPolicy::check_ascent(
-    const Point &start, const std::vector<Point> &route,
-    std::optional<double> departure_height, bool starts_climb) const {
-  if (starts_climb && !cross_task_.engaged() &&
-      !cross_task_.starts_above_departure(start, route, departure_height))
-    return "stair_route_does_not_climb";
-  if (!cross_task_.deferred())
-    return cross_task_.route_allowed(start, route, departure_height) ? nullptr : "cross_layer_route_regresses";
-  const bool at_progress = cross_task_.rise() >= cross_task_.minimum_rise * .5 && cross_task_.at_progress(start);
-  if (at_progress && std::any_of(route.begin(), route.end(), [&](const auto &point) {
-        return point[2] < cross_task_.highest_height() - cross_task_.height_slack;
-      }))
-    return "cross_layer_route_regresses";
-  return nullptr;
-}
 
 bool ExplorationPolicy::adopt_ascent(
     const Point &start, const std::vector<Point> &route,
@@ -239,9 +224,11 @@ bool ExplorationController::try_upward_support(PctFrontier *blocked,
   pct_round_deadline_=wall_now()+options_.pct_round_budget_;
   pct_round_exhausted_=false;
   std::string failure;
+  std::vector<PctUnknownBlocker> route_blockers;
   const bool ready=prepare_route({candidate.frontier[0],candidate.frontier[1]},no_grid,no_obstacles,
       "pct_upward_support",0.,&candidate,std::nullopt,RecoveryRequest::position,false,std::nullopt,&failure,
-      blocked?&policy_.pct_frontiers_.unknown_blockers:nullptr,blocked);
+      blocked?&route_blockers:nullptr,blocked);
+  if(blocked && !blocked->observations.empty())policy_.pct_frontiers_.unknown_blockers=std::move(route_blockers);
   if(!ready && failure=="pct_planning_timeout" && blocked && !blocked->observations.empty() &&
      policy_.pct_frontiers_.unknown_blockers.empty()) {
     navigation_goal_=NavigationGoal{*blocked,"pct_upward_support",std::nullopt,{},wall_now()+.25};
@@ -485,39 +472,53 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
                                        1000.*(wall_now()-started)))settled=reason;
     // Other independent candidates in this batch still get their turn.
   }
-  // A feasible detour is not a failed frontier. If the local batch has no
-  // economical complete route, use the existing global first-pass query while
-  // retaining the local full-plan fallback and the same comparison budget.
-  const bool all_detours=!floor_routes.empty() && std::all_of(floor_routes.begin(),floor_routes.end(),
-      [&](const auto &route) {return route.plan.partial || effort(route).detour;});
-  if(mode==FrontierMode::floor && all_detours && !policy_.pct_global_fallback_ &&
-     compared.size()<static_cast<std::size_t>(options_.pct_compare_clusters_) && wall_now()<selection_deadline) {
+  // Keep every feasible complete proposal while asking the query backend
+  // for different physical tasks. Exhaust the local first pass before the
+  // global first pass; neither comparison opens a second review round.
+  const auto all_detours=[&] {
+    return !floor_routes.empty() && std::all_of(floor_routes.begin(),floor_routes.end(),
+        [&](const auto &route) {return route.plan.partial || effort(route).detour;});
+  };
+  bool comparison_global=policy_.pct_global_fallback_;
+  while(mode==FrontierMode::floor && all_detours() &&
+        compared.size()<static_cast<std::size_t>(options_.pct_compare_clusters_) && wall_now()<selection_deadline) {
     const auto version=shared_layer_->current_version.load();
     auto limits=policy_.frontier_view_limits(options_.pct_floor_view_limits_,false,shared_layer_->max_step_height);
-    // Comparison never opens the disabled second review round.
     limits.review_remaining=0.;
-    const auto global=shared_layer_->pct->frontiers(version,*base_,options_.observation_min_distance_,
-        std::nullopt,std::min(options_.pct_query_budget_,selection_deadline-wall_now()),std::nullopt,
+    std::vector<std::uint64_t> excluded(compared.begin(),compared.end());
+    excluded.insert(excluded.end(),unavailable.begin(),unavailable.end());
+    const auto batch=shared_layer_->pct->frontiers(version,*base_,options_.observation_min_distance_,
+        comparison_global?std::nullopt:
+            std::optional<Point>{{cfg_.local_search_radius,options_.pct_local_above_,options_.pct_local_below_}},
+        std::min(options_.pct_query_budget_,selection_deadline-wall_now()),std::nullopt,
         policy_.floor_height_?std::optional<XY>{{*policy_.floor_height_,options_.floor_height_tolerance_}}:std::nullopt,
-        false,std::nullopt,limits,base_yaw_);
-    for(const auto &cluster:global.clusters) {
+        false,std::nullopt,limits,base_yaw_,false,excluded);
+    if(!batch.valid || batch.reviewing)break;
+    bool new_cluster=false;
+    for(const auto &cluster:batch.clusters) {
       if(compared.size()>=static_cast<std::size_t>(options_.pct_compare_clusters_) ||
          wall_now()>=selection_deadline)break;
-      if(compared.count(cluster.id) || cluster.attempt!=1 || cluster.observations.empty())continue;
+      if(compared.count(cluster.id) || unavailable.count(cluster.id) ||
+         cluster.attempt!=1 || cluster.observations.empty())continue;
+      new_cluster=true;
       compared.insert(cluster.id);++last_candidate_goals_;
       const auto before=floor_routes.size();
       pct_round_deadline_=selection_deadline;pct_round_exhausted_=false;
       std::string failure;
       const auto original_scope=policy_.pct_frontiers_.scope;
-      policy_.pct_frontiers_.scope=global.scope;
+      policy_.pct_frontiers_.scope=batch.scope;
       prepare_route({cluster.frontier[0],cluster.frontier[1]},no_grid,no_obstacles,policy,0.,&cluster,
           std::nullopt,RecoveryRequest::position,false,platform,&failure,nullptr,nullptr,&floor_routes);
       policy_.pct_frontiers_.scope=original_scope;
       if(observation_task_)return FrontierSelection::dispatched;
-      for(auto i=before;i<floor_routes.size();++i)floor_routes[i].scope=global.scope;
-      if(std::any_of(floor_routes.begin()+before,floor_routes.end(),[&](const auto &route) {
-           return !route.plan.partial && !effort(route).detour;
-         }))break;
+      for(auto i=before;i<floor_routes.size();++i)floor_routes[i].scope=batch.scope;
+      if(!all_detours())break;
+    }
+    if(!new_cluster) {
+      if(!comparison_global && !batch.query_pending) {comparison_global=true;continue;}
+      // A pending observer search or an exhausted global batch must not spin
+      // here or discard the full route already available for dispatch.
+      break;
     }
   }
   if(!floor_routes.empty()) {
@@ -598,6 +599,13 @@ PctObservation ExplorationController::navigation_dependency(const NavigationGoal
 
 ExplorationController::NavigationRun ExplorationController::defer_navigation_goal(const std::string &reason) {
   if(!navigation_goal_)return NavigationRun::idle;
+  LayerMapReadPhase lock(*shared_layer_);
+  if(navigation_goal_->policy=="pct_upward_support" && reason!="planning_compute_budget" &&
+     reason!="platform_handoff" && reason!="ascent_target_superseded") {
+    auto endpoint=navigation_goal_->target.observations.front();endpoint[2]+=options_.layer_body_height_;
+    shared_layer_->pct->observation_task(shared_layer_->current_version.load(),"support_recovery_defer",
+        0,endpoint,0.,0.,&navigation_goal_->blockers);
+  }
   const auto dependency=navigation_dependency(*navigation_goal_);
   navigation_goal_->wait_evidence=dependency.evidence;
   navigation_goal_->wait_pose=base_;
@@ -629,12 +637,21 @@ ExplorationController::NavigationRun ExplorationController::defer_navigation_goa
   return NavigationRun::yielded;
 }
 
-bool ExplorationController::note_navigation_recovery(bool useful) {
+bool ExplorationController::note_navigation_recovery(bool useful,bool verify_requirement) {
   if(!navigation_goal_)return false;
+  bool shared_exhausted=false;
+  if(verify_requirement && navigation_goal_->policy=="pct_upward_support") {
+    LayerMapReadPhase lock(*shared_layer_);
+    auto endpoint=navigation_goal_->target.observations.front();endpoint[2]+=options_.layer_body_height_;
+    const auto result=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
+        "support_recovery_note",0,endpoint,0.,0.,&navigation_goal_->blockers);
+    useful=result.ready;
+    shared_exhausted=result.reason=="support_gap_exhausted";
+  }
   auto &count=navigation_goal_->no_progress_recoveries;
   count=useful?0:count+1;
   if(useful)navigation_goal_->no_progress_segments=0;
-  return count>=2;
+  return shared_exhausted || count>=2;
 }
 
 bool ExplorationController::navigation_ascent_superseded() {
@@ -667,6 +684,11 @@ bool ExplorationController::navigation_target_available(const Point &ground) {
   for(auto i=deferred_navigation_goals_.begin();i!=deferred_navigation_goals_.end();++i) {
     const auto &p=i->target.observations.front();
     if(std::hypot(p[0]-ground[0],p[1]-ground[1])>=.10 || std::abs(p[2]-ground[2])>=.05)continue;
+    if(i->policy=="pct_upward_support" && i->wait_reason!="planning_compute_budget") {
+      auto endpoint=p;endpoint[2]+=options_.layer_body_height_;
+      if(!shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
+          "support_recovery_available",0,endpoint,0.,0.,&i->blockers).ready)return false;
+    }
     if(i->wait_reason=="ascent_target_superseded" && cross_ground_pose()[2]>p[2]+.05)return false;
     if(i->wait_reason=="platform_handoff" && !policy_.floor_complete_)return false;
     if(i->wait_reason=="planning_compute_budget") {
@@ -693,6 +715,11 @@ bool ExplorationController::resume_deferred_navigation(double current) {
     const auto &old=deferred_navigation_goals_[index];
     const bool compute_wait=old.wait_reason=="planning_compute_budget";
     if(compute_wait && current<old.retry_at)continue;
+    if(old.policy=="pct_upward_support" && !compute_wait) {
+      auto endpoint=old.target.observations.front();endpoint[2]+=options_.layer_body_height_;
+      if(!shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
+          "support_recovery_available",0,endpoint,0.,0.,&old.blockers).ready)continue;
+    }
     if(old.wait_reason=="ascent_target_superseded" && cross_ground_pose()[2]>old.target.observations.front()[2]+.05)continue;
     if(old.target.id && shared_layer_->pct->committed_floor_task_resolved(old.target.id))continue;
     const auto changed=navigation_dependency(old);
@@ -779,6 +806,12 @@ ExplorationController::NavigationRun ExplorationController::run_navigation_goal(
     recovery_.blocker_recovery_->navigation=true;
     report("navigation_start_recovery",check.reason);return NavigationRun::active;
   }
+  // A safe segment may have been accepted before the final stance became
+  // known unsafe. Keep that completed movement, then release the bad target
+  // instead of repeatedly scanning its hard parking conflict.
+  if(task.segment_start && !task.required &&
+     navigation_dependency(task).reason=="navigation_known_obstacle")
+    return defer_navigation_goal("navigation_target_known_unsafe");
   static const std::unordered_map<Cell,int,CellHash> no_grid;
   pct_round_deadline_=wall_now()+options_.pct_round_budget_;
   std::string failure;

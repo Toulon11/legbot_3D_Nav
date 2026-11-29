@@ -220,6 +220,41 @@ bool Astar::SearchTowards(const Eigen::Vector3i& start,const Eigen::Vector3i& go
   return SearchImpl(start,goal,true,height,stop,accept_goal);
 }
 
+void Astar::SelectMaximumProgress(const Eigen::Vector3i &start,const Eigen::Vector3i &goal,
+                                 double height,StopReader stop,double budget) {
+  partial_result_.clear();
+  if(!stop)return;
+  const auto began=std::chrono::steady_clock::now();
+  std::vector<std::pair<double,Node*>> candidates;
+  const auto add=[&](Node *node) {
+    if(!node->parent || node->cost<0. || node->cost>cost_threshold_)return;
+    const double travel=std::hypot(double(node->idx[1]-start[2]),double(node->idx[2]-start[1]))*resolution_;
+    if(travel<.30)return;
+    const double remaining=std::hypot(std::hypot(double(node->idx[1]-goal[2]),
+        double(node->idx[2]-goal[1]))*resolution_,node->height-height);
+    candidates.emplace_back(remaining,node);
+  };
+  if(reader_) {
+    candidates.reserve(sparse_nodes_.size());
+    for(const auto &[key,node]:sparse_nodes_)add(node.get());
+  } else {
+    for(auto &layer:grid_map_)for(auto &row:layer)for(auto &node:row)add(&node);
+  }
+  std::sort(candidates.begin(),candidates.end(),[](const auto &a,const auto &b) {
+    if(a.first!=b.first)return a.first<b.first;
+    if(a.second->g!=b.second->g)return a.second->g<b.second->g;
+    return a.second->idx[1]!=b.second->idx[1]?a.second->idx[1]<b.second->idx[1]:
+           a.second->idx[2]<b.second->idx[2];
+  });
+  for(const auto &[remaining,node]:candidates) {
+    if(budget>0. && std::chrono::duration<double>(std::chrono::steady_clock::now()-began).count()>=budget)break;
+    if(!stop(node->layer,node->idx[1],node->idx[2]))continue;
+    for(auto *p=node;p && p->parent;p=p->parent)partial_result_.push_back(p);
+    std::reverse(partial_result_.begin(),partial_result_.end());
+    break;
+  }
+}
+
 bool Astar::SearchImpl(const Eigen::Vector3i& start,const Eigen::Vector3i& goal,
                       bool progress,double goal_height,const StopReader &stop,bool accept_goal) {
   auto t0 = std::chrono::high_resolution_clock::now();
@@ -265,17 +300,21 @@ bool Astar::SearchImpl(const Eigen::Vector3i& start,const Eigen::Vector3i& goal,
 
   printf("start searching\n");
 
-  Node* best_node = nullptr;
-  double best_score=std::numeric_limits<double>::infinity();
-  std::size_t stop_checks=0;
+  // Do not spend the first 64 parking checks on early expansion nodes.
+  // On complete failure, rank the already connected search states by actual
+  // remaining distance, then backtrack the first safely stoppable endpoint.
+  const double stop_reserve=progress && stop && time_limit_seconds_>0. ?
+      std::min(.05,time_limit_seconds_*.2):0.;
   const auto save_partial=[&]() {
-    for(auto *p=best_node;p && p->parent;p=p->parent)partial_result_.push_back(p);
-    std::reverse(partial_result_.begin(),partial_result_.end());
+    const double remaining=time_limit_seconds_>0.?time_limit_seconds_-
+        std::chrono::duration<double>(std::chrono::steady_clock::now()-began).count():0.;
+    if(time_limit_seconds_>0. && remaining<=0.)return;
+    SelectMaximumProgress(start,goal,goal_height,stop,remaining);
   };
   std::size_t iterations = 0;
   while (!open_set.empty()) {
     if ((iterations++ & 63) == 0 && time_limit_seconds_ > 0. &&
-        std::chrono::duration<double>(std::chrono::steady_clock::now()-began).count() >= time_limit_seconds_) {
+        std::chrono::duration<double>(std::chrono::steady_clock::now()-began).count() >= time_limit_seconds_-stop_reserve) {
       timed_out_ = true;
       search_result_.clear();
       if(progress)save_partial();
@@ -306,18 +345,6 @@ bool Astar::SearchImpl(const Eigen::Vector3i& start,const Eigen::Vector3i& goal,
 
     // 步骤3：将当前节点加入封闭集（标记为已访问）
     closed_set[VisitKey(current_node)] = current_node;
-    if(progress && current_node->parent && stop && stop_checks<64) {
-      const double travel=(current_node->idx.tail<2>()-start_node->idx.tail<2>()).cast<double>().norm()*resolution_;
-      const double remaining=std::hypot((current_node->idx.tail<2>()-goal_node->idx.tail<2>()).cast<double>().norm()*resolution_,
-                                        current_node->height-goal_height);
-      const double score=remaining+.002*current_node->g*resolution_;
-      if(travel>=.30 && score<best_score) {
-        ++stop_checks;
-        if(stop(current_node->layer,current_node->idx[1],current_node->idx[2])) {
-          best_node=current_node;best_score=score;
-        }
-      }
-    }
     // 步骤4：确定当前节点所在的图层（基于地形特征动态调整）
     int layer = DecideLayer(current_node);
     // 步骤5：遍历所有邻居节点（8方向+对角线，共9个邻居）

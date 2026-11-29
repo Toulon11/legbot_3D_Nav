@@ -13,6 +13,21 @@ namespace le = legbot_exploration;
 int main(int argc,char **argv) {
   assert(argc==2);
   {
+    // Live failure: a safe level reference was vetoed by the deferred
+    // ascent's 3.028 m historical maximum, despite a 2.969 m actual support.
+    le::CrossLayerTask task;
+    task.start_from_support({5.,-4.,3.028},.004);
+    task.defer("navigation_recovery_no_progress");
+    le::ExplorationPolicy policy(task);
+    assert(!policy.check_ascent({5.211,-4.692,2.969},
+        {{5.211,-4.692,2.969},{5.2,-6.,2.990},{8.,-4.7,2.946}},std::nullopt,false));
+    // A new support-only climb still needs an upward destination; partial
+    // stop monotonicity remains a separate native-search constraint.
+    le::ExplorationPolicy idle(le::CrossLayerTask{});
+    assert(idle.check_ascent({0.,0.,3.},{{1.,0.,3.}},3.,true));
+    assert(!idle.check_ascent({0.,0.,3.},{{1.,0.,3.14}},3.,true));
+  }
+  {
     // Compare the complete reference arc, including its actual start connector.
     // Staged stop chords would hide this detour, and node-Z changes are irrelevant.
     le::PlannerResult detour;detour.goal.observation={2.,0.};
@@ -33,24 +48,22 @@ int main(int argc,char **argv) {
   }
   {
     // A complete route wins even when the preferred backend offers a segment.
-    // Eligibility, attempt identity, and explicit fallback permission still apply.
-    le::PlanningGoal goal;goal.allow_partial=true;
-    le::PlannerResult complete;complete.goal=goal;complete.kind=le::PlannerKind::occupancy;
+    // Eligibility and attempt identity still apply; fallback cannot be disabled per task.
+    le::PlanningGoal goal;
+    le::PlannerResult complete;complete.goal=goal;complete.kind=le::PlannerKind::layer;
     complete.waypoints={{1.,0.}};complete.route.points={{0.,0.},{1.,0.}};
     auto partial=complete;partial.kind=le::PlannerKind::layer;partial.partial=true;
     for(bool reversed:{false,true}) {
       std::vector<le::PlannerResult> results=reversed?
           std::vector<le::PlannerResult>{partial,complete}:std::vector<le::PlannerResult>{complete,partial};
-      assert(le::select_plan(goal,results)->kind==le::PlannerKind::occupancy);
+      assert(!le::select_plan(goal,results)->partial);
     }
     goal.mode=le::ExplorationMode::cross_layer;
-    assert(le::select_plan(goal,{complete,partial})->partial); // Occupancy is ineligible here.
+    assert(!le::select_plan(goal,{complete,partial})->partial);
     complete.kind=le::PlannerKind::layer;
     assert(!le::select_plan(goal,{partial,complete})->partial);
     complete.goal.attempt_id++;
     assert(le::select_plan(goal,{partial,complete})->partial);
-    goal.allow_partial=false;
-    assert(!le::select_plan(goal,{partial,complete}));
   }
   {
     // All goals share safe partial routes; a failed goal admission must not
@@ -70,12 +83,22 @@ int main(int argc,char **argv) {
     goal.candidate.frontier={3.,0.,0.};goal.target={3.,0.};goal.observation={3.,0.};
     goal.observation_xyz=le::Point{3.,0.,.32};goal.xy_tolerance=.15;
     goal.layer_version=1;goal.request_layer=true;goal.request_occupancy=false;
-    goal.require_observation=false;goal.allow_partial=true;goal.collect_unknown_blockers=true;
+    goal.require_observation=false;goal.collect_unknown_blockers=true;
     const auto results=le::plan_candidates(goal,snapshot);
     assert(results.size()==1 && results[0].usable() && results[0].partial);
     const auto &end=results[0].xyz.back();
     assert(end[0]>-.7 && end[0]<1.2);
     assert(shared.pct->observation_task(1,"navigation_arrival",0,end,0.,.15).ready);
+    // Real C++ -> embedded Python -> native A* stop predicates participate
+    // in selecting the next endpoint, not in vetoing just one result later.
+    le::PctNavigationOptions navigation_options;
+    int stop_calls=0;
+    navigation_options.partial_stop_validator=[&](const le::Point &p) {
+      ++stop_calls;assert(std::abs(p[2]-.32)<.01);return p[0]<=.3+1e-7;
+    };
+    const auto constrained=shared.pct->navigate(1,snapshot.base,{3.,0.,.32},navigation_options);
+    assert(constrained.outcome==le::PctResult::Outcome::partial && stop_calls>1);
+    assert(std::abs(constrained.points.back()[0]-.3)<.01);
     goal.minimum_stop_ground=.05;
     assert(!le::plan_candidates(goal,snapshot)[0].usable());
     goal.minimum_stop_ground=-.05;
@@ -93,12 +116,12 @@ int main(int argc,char **argv) {
         assert(std::abs(full[0].xyz.back()[0]-.2)<.01);
       }
     goal.minimum_stop_ground.reset();
-    goal.allow_partial=false;
+
     const auto strict=le::plan_candidates(goal,snapshot);
-    assert(!strict[0].usable() && !strict[0].partial);
+    assert(strict[0].usable() && strict[0].partial);
     goal.candidate.source=le::CandidateSource::recovery;
     goal.mode=le::ExplorationMode::recovery;
-    goal.recovery_request=le::RecoveryRequest::delegate;goal.validate_delegate_route=true;
+    goal.recovery_request=le::RecoveryRequest::delegate;
     goal.observation={.6,0.};goal.observation_xyz=le::Point{.6,0.,.32};
     const auto observation_route=le::plan_candidates(goal,snapshot);
     assert(observation_route.size()==1 && observation_route[0].usable() && observation_route[0].kind==le::PlannerKind::recovery_layer);
@@ -109,9 +132,36 @@ int main(int argc,char **argv) {
     assert(processor.waypoints().size()==1);
     le::PctBlockerRecovery escaping;
     le::PctRecoveryConstraints limits;
-    assert(!escaping.delegate(snapshot,1,limits,{{.6,0.,.32}},.15));
+    le::PctBlockerRecovery observer_recovery;
+    const auto prefix=observer_recovery.delegate(snapshot,1,limits,{{.6,0.,.32}},.15);
+    assert(prefix && prefix->navigation_route &&
+           prefix->navigation_route->outcome==le::PctResult::Outcome::partial);
+    assert(shared.pct->observation_task(1,"navigation_arrival",0,prefix->position,0.,.15).ready);
     const auto escape=escaping.delegate(snapshot,1,limits,{{.6,0.,.32}},.15,false);
-    assert(escape && !escape->targeted && escape->position==*goal.observation_xyz);
+    assert(escape && !escape->targeted && escape->navigation_route);
+    assert(std::hypot(escape->position[0]-.6,escape->position[1])<.01);
+    auto proposal_goal=goal;
+    proposal_goal.observation_xyz=escape->position;
+    proposal_goal.observation={escape->position[0],escape->position[1]};
+    proposal_goal.navigation_proposal=escape->navigation_route;
+    const auto reused=le::plan_candidates(proposal_goal,snapshot);
+    assert(reused[0].usable() && reused[0].xyz==escape->navigation_route->points);
+    assert(reused[0].backend_metadata==escape->navigation_route->metadata);
+    auto moved=snapshot;moved.base[0]+=.01;
+    const auto stale=le::plan_candidates(proposal_goal,moved);
+    assert(!stale[0].usable() && stale[0].reason=="navigation_proposal_stale");
+    // A measured wall at the destination never authorizes walking through
+    // it. The common interface may still expose a safe prefix before it.
+    std::vector<le::LayerPoint> wall;
+    for(int y=-3;y<=3;++y)for(int z=0;z<=12;++z)wall.push_back({.6,y*.1,z*.1});
+    shared.pct->append(wall);assert(shared.pct->refresh(2));shared.current_version.store(2);
+    auto hard=goal;hard.layer_version=2;hard.candidate.source=le::CandidateSource::layer_frontier;
+    hard.mode=le::ExplorationMode::flat;hard.recovery_request=le::RecoveryRequest::position;
+    hard.require_observation=false;
+    const auto rejected=le::plan_candidates(hard,snapshot);
+    assert(rejected.size()==1 && rejected[0].usable() && rejected[0].partial);
+    assert(rejected[0].xyz.back()[0]<.4);
+    assert(shared.pct->observation_task(2,"navigation_arrival",0,rejected[0].xyz.back(),0.,.15).ready);
   }
   {
     // When the recorded gap is beyond immediate viewpoints, advance only
@@ -134,6 +184,11 @@ int main(int argc,char **argv) {
     assert(action && action->kind==le::PctRecoveryAction::Kind::delegate && action->targeted);
     assert(std::hypot(6.-action->position[0],action->position[1])<5.8);
     assert(shared.pct->plan(1,base,action->position).reason=="ok");
+    limits.ascent.reset();
+    le::PctBlockerRecovery flat_approach;
+    const auto flat=flat_approach.next(snapshot,1,{0.,0.,0.},{{{6.,0.,.13},1,1}},limits,true,
+                                      [](const le::Point &){return true;});
+    assert(flat && flat->targeted && shared.pct->plan(1,base,flat->position).reason=="ok");
     le::PctBlockerRecovery upper_target;
     assert(upper_target.next(snapshot,1,{0.,0.,0.},{{{6.,0.,1.3},1,1}},limits,true,
                              [](const le::Point &){return true;}));
@@ -235,7 +290,8 @@ int main(int argc,char **argv) {
     support.observation_xyz=base;support.observation={0.,0.};support.xy_tolerance=.15;
     support.candidate.source=le::CandidateSource::layer_frontier;support.candidate.frontier={0.,0.,0.};
     auto observation=le::plan_map_candidates(support,walk);
-    assert(!observation.empty()&&!observation.front().usable());
+    assert(!observation.empty()&&observation.front().usable()&&observation.front().partial);
+    assert(observation.front().backend_metadata.find("complete_rejection")!=std::string::npos);
     support.require_observation=false;
     auto navigation=le::plan_map_candidates(support,walk);
     assert(!navigation.empty()&&navigation.front().usable());
@@ -274,7 +330,8 @@ int main(int argc,char **argv) {
     auto floor_band=limits;floor_band.height_band=le::XY{0.,.08};
     assert(!recovery.delegate(snapshot,1,floor_band,{goal},.15));
     const auto delegated=recovery.delegate(snapshot,1,limits,{goal},.15);
-    assert(delegated && !delegated->targeted && delegated->position==goal);
+    assert(!delegated); // A safe destination cannot invent a missing start connection.
+    assert(recovery.rejections().count("delegate_route:pct_unsafe_start"));
     assert(shared.pct->arrival_area(1,goal,.15,M_PI).ready);
   }
   {
@@ -406,33 +463,26 @@ int main(int argc,char **argv) {
     for(const auto &p:route.xyz)route.waypoints.push_back({p[0],p[1]});
     route.route.points=route.waypoints;
     le::PathProcessor path;assert(path.load(ordinary,route,false,&snapshot));
-    assert(path.waypoints().size()==2);
+    assert(path.waypoints().size()==1);
     auto through=path.dispatch(1,snapshot.base);
-    assert(through->reference_points.size()==2 && through->target==route.waypoints[2]);
-    assert(!through->xy_tolerance);
-    path.advance();
-    assert(path.dispatch(2,snapshot.base)->xy_tolerance==.15);
-    const auto after_corner=path.dispatch(2,snapshot.base);
-    assert(after_corner->reference_points.size()==2);
-    assert(after_corner->reference_points.front()==route.xyz[2]);
-    assert(after_corner->reference_points.back()==route.xyz.back());
+    assert(through->reference_points==route.xyz && through->target==route.waypoints.back());
+    assert(through->xy_tolerance==.15);
+    // Passing a sharp corner does not create another navigation mission.
+    path.advance();assert(!path.active());
     route.xyz={{0.,0.,.32},{.3,0.,.47},{.6,0.,.62}};
     route.waypoints={{0.,0.},{.3,0.},{.6,0.}};route.route.points=route.waypoints;
     assert(path.load(ordinary,route,false,&snapshot));
     assert(path.waypoints().size()==1);
     const auto stairs=path.dispatch(3,snapshot.base);
-    assert(stairs->reference_points.size()==2 && stairs->xy_tolerance==.15);
-    assert(stairs->reference_points.front()==route.xyz[1] && stairs->reference_points.back()==route.xyz[2]);
-    // A gentle 60-degree bend remains in one continuous reference. The
-    // independent 78-degree case above still requires a controlled stop.
+    assert(stairs->reference_points==route.xyz && stairs->xy_tolerance==.15);
+    assert(stairs->reference_points.front()==route.xyz.front() && stairs->reference_points.back()==route.xyz.back());
+    // Gentle and sharp bends both remain continuous reference geometry.
     route.xyz={{0.,0.,.32},{1.,0.,.32},{1.5,.866,.32},{2.5,.866,.32}};
     route.waypoints.clear();for(const auto &point:route.xyz)route.waypoints.push_back({point[0],point[1]});
     route.route.points=route.waypoints;
     assert(path.load(ordinary,route,false,&snapshot));
     assert(path.waypoints().size()==1);
-    assert(path.dispatch(4,snapshot.base)->reference_points.size()==3);
-    for(std::size_t i=0;i<3;++i)
-      assert(path.dispatch(4,snapshot.base)->reference_points[i]==route.xyz[i+1]);
+    assert(path.dispatch(4,snapshot.base)->reference_points==route.xyz);
   }
   {
     le::PlanningGoal stair;stair.stair_segment=true;stair.xy_tolerance=.15;
@@ -443,13 +493,13 @@ int main(int argc,char **argv) {
     assert(path.load(stair,route,false));
     auto dispatch=path.dispatch(1,route.xyz.front());
     assert(dispatch && dispatch->target==route.waypoints.back() && dispatch->xy_tolerance==.15);
-    assert(path.current_z()==.45 && dispatch->reference_points.empty());
+    assert(path.current_z()==.45 && dispatch->reference_points==route.xyz);
     route.xyz.insert(route.xyz.begin()+1,{.15,0.,.32});
     route.waypoints.insert(route.waypoints.begin()+1,{.15,0.});
     route.route.points=route.waypoints;
     assert(path.load(stair,route,false));
     dispatch=path.dispatch(2,route.xyz.front());
-    assert(dispatch && dispatch->reference_points.size()==2);
+    assert(dispatch && dispatch->reference_points==route.xyz);
     assert(dispatch->reference_points.back()==route.xyz.back());
   }
   // Ordinary navigation keeps an explicit tolerance on its final point too.
@@ -459,8 +509,9 @@ int main(int argc,char **argv) {
     route.source="layer";route.waypoints={{.1,0.},{1.,0.}};
     route.xyz={{.1,0.,.32},{1.,0.,.32}};route.route.points=route.waypoints;
     le::PathProcessor path;assert(path.load(ordinary,route,false));
-    assert(!path.dispatch(1,{0.,0.,.32})->xy_tolerance);
-    path.advance();assert(path.dispatch(2,{0.,0.,.32})->xy_tolerance==.15);
+    assert(path.dispatch(1,{0.,0.,.32})->xy_tolerance==.15);
+    assert(path.dispatch(1,{0.,0.,.32})->reference_points==route.xyz);
+    assert(path.waypoints().size()==1);
   }
   goal.goal_id = 7;
   goal.attempt_id = 3;
@@ -495,7 +546,7 @@ int main(int argc,char **argv) {
   assert(!processor.advance() && !processor.active());
   processor.clear();
   results[1].goal.occupancy_version++;
-  assert(le::select_plan(goal, results) == &results[0]);
+  assert(le::select_plan(goal, results) == nullptr); // No fallback to a separate 2D navigation algorithm.
 
   // A finite execution action has no fabricated geometric route, but uses
   // the same stamped, exactly-once result ownership as navigation waypoints.
@@ -526,25 +577,19 @@ int main(int argc,char **argv) {
   const le::PlanningSnapshot snapshot{grid, no_obstacles, cfg,
       {1.5, 0.5, 0.32}, 0.32, false};
   goal.request_layer = false;
-  auto planned = le::plan_candidates(goal, snapshot);
-  assert(planned.size() == 1 && planned[0].usable());
-  assert(planned[0].route.points.back() == goal.observation);
-  le::PathProcessor occupancy_processor;
-  assert(occupancy_processor.load(goal, planned[0], false, &snapshot));
-  assert(occupancy_processor.waypoints().size() <= planned[0].waypoints.size());
-  assert(occupancy_processor.waypoints().back() == goal.observation);
-  grid.erase({1, 0});
-  planned = le::plan_candidates(goal, snapshot);
-  assert(planned.size() == 1 && !planned[0].usable());
-  assert(planned[0].reason == "unsafe_start");
-  assert(planned[0].failure_class == le::PlannerFailureClass::unsafe_start);
-  assert(planned[0].source == "occupancy");
+  auto planned = le::plan_candidates(goal,snapshot);
+  assert(planned.size()==1 && !planned[0].usable());
+  assert(planned[0].reason=="layer_map_unavailable");
+  // A 2D free projection alone cannot bypass missing physical PCT support.
+  grid.erase({1,0});
+  planned=le::plan_candidates(goal,snapshot);
+  assert(!planned[0].usable() && planned[0].reason=="layer_map_unavailable");
   le::Settings layer_cfg;
   const std::unordered_map<le::Cell,int,le::CellHash> empty_grid;
   goal.request_layer=true;
   goal.request_occupancy=false;
 
-  // Native PCT XYZ survives loading/advancing; no nearby skip or 2-D rewrite.
+  // Native geometry survives in one reference; only its final XYZ owns a receipt.
   goal.mode=le::ExplorationMode::flat;
   le::PlannerResult pct_layer;
   pct_layer.goal=goal;pct_layer.kind=le::PlannerKind::layer;
@@ -552,22 +597,22 @@ int main(int argc,char **argv) {
   pct_layer.waypoints=pct_layer.route.points;
   pct_layer.xyz={{0.1,0.2,0.32},{0.3,0.4,0.48},{0.5,0.6,0.64}};
   assert(processor.load(goal,pct_layer,false));
-  assert(processor.xyz()==pct_layer.xyz);
+  assert(processor.xyz()==std::vector<le::Point>{pct_layer.xyz.back()});
+  assert(processor.dispatch(899,{0,0,.32})->reference_points==pct_layer.xyz);
   auto precise=goal;precise.mode=le::ExplorationMode::recovery;precise.xy_tolerance=.15;
   auto precise_route=pct_layer;precise_route.goal=precise;
   le::PathProcessor precise_processor;
   assert(precise_processor.load(precise,precise_route,true));
-  assert(!precise_processor.dispatch(900,{0,0,.32})->xy_tolerance);
-  assert(precise_processor.advance());assert(!precise_processor.dispatch(901,{0,0,.32})->xy_tolerance);
-  assert(precise_processor.advance());assert(precise_processor.dispatch(902,{0,0,.32})->xy_tolerance==.15);
+  assert(precise_processor.dispatch(902,{0,0,.32})->xy_tolerance==.15);
+  assert(precise_processor.dispatch(902,{0,0,.32})->reference_points==pct_layer.xyz);
   precise_processor.bind_scan_goal(902);
   const auto precise_done=precise_processor.resolve_execution(902,true,"goal_reached",le::Point{.6,.6,.64});
   assert(precise_done && precise_done->requested_xy_tolerance==.15 && std::abs(*precise_done->goal_distance-.1)<1e-8);
   precise_processor.clear();assert(precise_processor.load(goal,pct_layer,false));
   assert(!precise_processor.dispatch(903,{0,0,.32})->xy_tolerance);
-  assert(processor.current_z() && *processor.current_z()==0.32);
+  assert(processor.current_z() && *processor.current_z()==0.64);
   assert(processor.skip_within({0.1,0.2},10.0)==0);
-  assert(processor.advance() && *processor.current_z()==0.48);
+  assert(!processor.advance() && !processor.active());
   processor.clear();assert(!processor.current_z() && processor.xyz().empty());
   pct_layer.xyz.pop_back();assert(!processor.load(goal,pct_layer,false));
   pct_layer.route.points={{0.1,0.2}};pct_layer.waypoints=pct_layer.route.points;
@@ -615,8 +660,15 @@ int main(int argc,char **argv) {
   const std::vector<le::PlannerResult> delegated{delegate};
   assert(delegated.size()==1 && delegated[0].kind==le::PlannerKind::scan_direct);
   assert(delegated[0].route.points.empty() && delegated[0].usable());
-  assert(le::select_plan(goal,delegated)==&delegated[0]);
-  assert(processor.load(goal,delegated[0],true));
+  assert(le::select_plan(goal,delegated)==nullptr);
+  assert(!processor.load(goal,delegated[0],true));
+  goal.request_layer=true;
+  auto verified=delegate;verified.goal=goal;verified.kind=le::PlannerKind::recovery_layer;
+  verified.source="recovery_layer";verified.reason="ok";
+  verified.xyz={delegate_snapshot.base,*goal.observation_xyz};
+  verified.route.points={{delegate_snapshot.base[0],delegate_snapshot.base[1]},goal.observation};
+  verified.waypoints=verified.route.points;
+  assert(processor.load(goal,verified,true));
   assert(processor.skip_within({0,0},100)==0);
   assert(processor.current_z() && *processor.current_z()==.32);
   auto command=processor.dispatch(9999,delegate_snapshot.base);
@@ -631,6 +683,7 @@ int main(int argc,char **argv) {
   // Action geometry is checked by the recovery module; only the processor
   // serializes the final execution request. The controller supplies parameters.
   goal.mode=le::ExplorationMode::recovery;
+  goal.request_layer=false; // Finite turn fixture uses its explicit occupancy safety admission.
   goal.recovery_request=le::RecoveryRequest::turn;goal.recovery_turn_angle=.7;
   goal.observation={3.5,.5};goal.observation_xyz.reset();
   const le::PlanningSnapshot action_snapshot{recovery_grid,no_obstacles,cfg,{3.5,.5,.32},.32,false,nullptr,nullptr,91};

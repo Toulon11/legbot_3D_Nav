@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <functional>
 
 namespace legbot_exploration {
 struct LayerPoint { double x=0, y=0, z=0; };
@@ -85,6 +86,19 @@ struct PctResult {
   std::vector<PctUnknownBlocker> unknown_blockers;
   std::optional<bool> start_safe, goal_safe;
   std::optional<double> start_ground_z;
+  enum class Outcome { complete,partial,blocked,retry,invalid_start,start_recovery };
+  Outcome outcome=Outcome::blocked;
+  Point request_start{},final_target{};
+  std::uint64_t map_version=0;
+};
+struct PctNavigationOptions {
+  std::optional<XY> floor;
+  std::optional<double> budget,minimum_stop_ground,heading;
+  double xy_tolerance=.15;
+  bool require_observation=false;
+  std::vector<Point> startup_contacts; // Stable current contacts; startup-only local SCAN recovery.
+  // Pure synchronous predicates. Never retained by Python or cached routes.
+  std::function<bool(const Point &)> stop_validator,partial_stop_validator;
 };
 struct PctObservation {
   bool ready=false, fresh=false;
@@ -128,11 +142,14 @@ class PctBackend {
   std::shared_ptr<const PctInspectionSnapshot> capture_inspection(std::uint64_t version,bool full=true);
   static PctInspection render_inspection(const PctInspectionSnapshot &,std::size_t max_display,
                                         bool full,std::string *coverage_update=nullptr);
+  // Legacy source compatibility only; forwards to navigate, all modes alike.
   PctResult plan(std::uint64_t version, const Point &start, const Point &target,
       bool explicit_surface=false, std::optional<XY> floor=std::nullopt,
       bool collect_blockers=false,bool stair_segment=false,std::optional<double> budget=std::nullopt,
       bool allow_partial=false,bool approach_only=false,
       std::optional<double> minimum_stop_ground=std::nullopt);
+  PctResult navigate(std::uint64_t version,const Point &start,const Point &target,
+                     const PctNavigationOptions &options={});
   bool commit_progress(std::uint64_t version,const Point &target,const Point &endpoint,
                        std::optional<XY> floor=std::nullopt);
   PctResult plan_shift(std::uint64_t version,const Point &start,const Point &target);
@@ -145,14 +162,16 @@ class PctBackend {
       const Point &attitude,const std::vector<Point> &targets,std::optional<bool> include_moves=std::nullopt,
       std::optional<double> ascent=std::nullopt,std::optional<XY> floor=std::nullopt,
       std::optional<Point> stance=std::nullopt,double tolerance=.15,int minimum_gain=1,
-      bool current_observation=false);
+      bool current_observation=false,bool navigation_candidates=false,bool *pending=nullptr,
+      std::string *diagnostics=nullptr);
   PctFrontiers frontiers(std::uint64_t version,const Point &base=Point{},double minimum_distance=0.0,
                         std::optional<Point> window=std::nullopt,double query_budget=0.,
                         std::optional<Point> continuation=std::nullopt,
                         std::optional<XY> floor=std::nullopt,bool geometry_only=false,
                         std::optional<XY> platform_floor=std::nullopt,
                         std::optional<FloorViewLimits> floor_selection=std::nullopt,
-                        std::optional<double> stair_heading=std::nullopt,bool seek_ascent=false);
+                        std::optional<double> stair_heading=std::nullopt,bool seek_ascent=false,
+                        const std::vector<std::uint64_t> &excluded_clusters={});
   bool complete_observation(std::uint64_t version,const PctFrontier &frontier,const Point &point);
   bool refresh_frontier_displays(std::uint64_t version,std::vector<PctFrontier> &clusters);
   std::vector<Point> recovery_targets(std::uint64_t version, const Point &start);
@@ -177,7 +196,8 @@ class PctBackend {
   PctResult plan_with_method(const char *method,std::uint64_t version,const Point &start,
                              const Point &target,std::optional<XY> floor=std::nullopt,
                              std::optional<double> budget=std::nullopt,
-                             std::optional<double> minimum_stop_ground=std::nullopt);
+                             std::optional<double> minimum_stop_ground=std::nullopt,
+                             const PctNavigationOptions *navigation=nullptr);
   std::vector<Point> read_points(const char *method,std::uint64_t version,const Point &base,
       std::optional<double> heading=std::nullopt);
   struct Impl;

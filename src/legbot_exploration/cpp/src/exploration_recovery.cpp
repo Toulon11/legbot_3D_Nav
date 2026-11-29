@@ -364,6 +364,16 @@ bool ExplorationController::begin_blocker_recovery(const PctFrontier &goal,
   task.platform=platform;
   task.unsafe_start=start_failure.has_value();
   task.selection_policy=policy;
+  // A measured upward hint can fail before any segment is accepted. Bind
+  // its exact final stance now, so scans share the same parking predicate
+  // and physical gap ledger as recovery after an executed segment.
+  if(!navigation_goal_ && !goal.id && !goal.observations.empty() &&
+     (std::string(policy)=="pct_upward_support" || std::string(policy)=="pct_ascent_blocker")) {
+    auto target=goal;target.observations={goal.observations.front()};
+    if(!target.observation_yaws.empty())target.observation_yaws.resize(1);
+    navigation_goal_=NavigationGoal{target,"pct_upward_support",platform,blockers,0.};
+    navigation_goal_->full_first=true;
+  }
   task.navigation=navigation_goal_.has_value() || std::string(policy)=="pct_home_start";
   task.floor_failure=blockers.empty()?"floor_disconnected":"floor_no_route";
   if(enqueue) {
@@ -391,6 +401,16 @@ bool ExplorationController::begin_blocker_recovery(const PctFrontier &goal,
                                         "floor_recovery_attempt",goal.id,*base_);
   recovery_.blocker_recovery_=std::move(task);
   if(navigation_goal_)navigation_goal_->recovery_evidence=navigation_dependency(*navigation_goal_).evidence;
+  if(navigation_goal_ && navigation_goal_->policy=="pct_upward_support") {
+    auto endpoint=navigation_goal_->target.observations.front();endpoint[2]+=options_.layer_body_height_;
+    const auto admission=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),"support_recovery_begin",
+        0,endpoint,0.,0.,&navigation_goal_->blockers);
+    if(!admission.ready) {
+      if(base_)recovery_.save_attempts(*base_,std::move(recovery_.blocker_recovery_->planner));
+      recovery_.blocker_recovery_.reset();
+      defer_navigation_goal("support_gap_exhausted");return true;
+    }
+  }
   report(cross_layer?"cross_layer_recovery":"pct_blocker_recovery",
       start_failure.value_or(blockers.empty()?
           (cross_layer?"no_forward_progress":"pct_route_disconnected"):"recorded_unknown_blocker"));
@@ -525,7 +545,7 @@ void ExplorationController::run_blocker_recovery(double current) {
         recovery_.save_attempts(*base_,std::move(task.planner));
         recovery_.blocker_recovery_.reset();
         if(navigation_goal_) {
-          const bool exhausted=note_navigation_recovery(arrival.ready || evidence_changed);
+          const bool exhausted=note_navigation_recovery(arrival.ready || evidence_changed,true);
           if(!arrival.ready && (exhausted || arrival.reason=="arrival_obstacle_footprint" ||
                                arrival.reason=="arrival_unsafe_stop_area")) {
             defer_navigation_goal(arrival.reason);return;
@@ -573,6 +593,15 @@ void ExplorationController::run_blocker_recovery(double current) {
   const double step_limit=std::min(.16,shared_layer_->max_step_height);
   constraints.height_band=XY{ground[2],step_limit};
   if(task.navigation)constraints.height_band.reset();
+  if(task.selection_policy=="pct_upward_support" || task.selection_policy=="pct_floor_ascent_frontier")
+    constraints.minimum_stop_ground=ground[2]-.05;
+  // Contact evidence authorizes only a local startup recovery; it never
+  // fills the radar blind area or changes PCT support admission.
+  if(feet_stable)constraints.contacts.assign(foot_contact_points_.begin(),foot_contact_points_.end());
+  constraints.startup_blind=!recovery_.startup_finished_ && feet_stable && policy_.floor_number_==0 &&
+      !task.cross_layer && !task.navigation && task.unsafe_start && task.goal.observations.empty() &&
+      planner_occupancy_fresh(current) && raw_occupancy_wall_>0. &&
+      current-raw_occupancy_wall_<=options_.occupancy_timeout_;
   if(task.cross_layer) {
     constraints.ascent=policy_.cross_task_.ascent_yaw();
     if(feet_stable)constraints.contacts.assign(foot_contact_points_.begin(),foot_contact_points_.end());
@@ -622,6 +651,12 @@ void ExplorationController::run_blocker_recovery(double current) {
          !pct.start_ready(version,*base_,task.motion_height_band) ||
          (!action.targeted && constraints.permits_goal && !constraints.permits_goal(stop))) {
         report("pct_delegate_stop_unverified","pct_unsafe_stop");return;
+      }
+      if(action.navigation_route && action.navigation_route->outcome==PctResult::Outcome::start_recovery) {
+        recovery_.startup_finished_=true;
+        recovery_.save_attempts(*base_,std::move(task.planner));
+        recovery_.blocker_recovery_.reset();policy_.cross_priority_pending_=true;
+        report("pct_blocker_start_recovered","verified_scan_startup_escape");return;
       }
       if(action.targeted) {
         if(task.cross_layer)policy_.cross_task_.finish_reposition(cross_ground_pose());
@@ -757,6 +792,8 @@ void ExplorationController::run_blocker_recovery(double current) {
   const auto action = recovery_.next_action(snapshot, version, base_attitude_, constraints,
       can_move, stance_clear, review, options_.recovery_goal_xy_tolerance_);
   if(!action) {
+    if(!task.planner.observer_diagnostics().empty())
+      RCLCPP_INFO(logger_,"Recovery observer diagnostics: %s",task.planner.observer_diagnostics().c_str());
     for(const auto &[reason,count]:task.planner.rejections())
       RCLCPP_INFO(logger_,"Recovery candidate rejected: %s count=%zu",reason.c_str(),count);
     if(task.planner.pending()) {

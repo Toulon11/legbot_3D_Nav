@@ -189,6 +189,13 @@ std::optional<PctRecoveryAction> PctBlockerRecovery::next(
   }
   LayerRead read(*s.shared_layer);
   auto &map=*s.shared_layer->pct;
+  const auto partial_stop=[&](const Point &point) {
+    if(std::hypot(point[0]-s.base[0],point[1]-s.base[1])<=std::max(.25,arrival_tolerance))return false;
+    if(constraints.permits_goal && !constraints.permits_goal(point))return false;
+    return std::none_of(delegated_.begin(),delegated_.end(),[&](const Point &old) {
+      return std::hypot(point[0]-old[0],point[1]-old[1])<=.20 && std::abs(point[2]-old[2])<=.05;
+    });
+  };
   std::vector<Point> gaps;
   for(const auto &blocker:blockers) {
     const auto &p=blocker.point;
@@ -290,16 +297,28 @@ std::optional<PctRecoveryAction> PctBlockerRecovery::next(
   // This recovery may return one step down; ascent progress filters apply to
   // exploration goals, not to a verified observation reposition.
   if(can_move && !gaps.empty()) {
-    // Native routes cannot start inside an unobserved footprint. Preserve
-    // the existing SCAN recovery handoff instead of exhausting its endpoints
-    // while trying the same invalid PCT start against different destinations.
+    std::uint64_t geometry=0;
+    for(const auto &gap:gaps) {
+      const Point lo{gap[0]-2.,gap[1]-2.,gap[2]+s.body_height};
+      const Point hi{gap[0]+2.,gap[1]+2.,gap[2]+s.body_height};
+      const auto stamp=map.recovery_evidence(version,lo,hi);
+      if(!stamp){++rejections_["observer_evidence_unavailable"];return std::nullopt;}
+      geometry^=*stamp+0x9e3779b9+(geometry<<6)+(geometry>>2);
+    }
+    if(observer_geometry_ && *observer_geometry_!=geometry)observer_routes_.clear();
+    observer_geometry_=geometry;
+    // Native routes cannot start inside an unobserved footprint. Wait for
+    // measured start repair or an independently verified short recovery;
+    // different destinations cannot repair the same invalid actual start.
     if(!map.start_ready(version,s.base,constraints.height_band)) {
       ++rejections_["targeted_route_start_unverified"];return std::nullopt;
     }
     const std::vector<Point> targets(gaps.begin(),gaps.begin()+std::min<std::size_t>(3,gaps.size()));
+    bool observer_pending=false;
     const auto views=map.observation_poses(version,s.base,attitude,targets,std::nullopt,
-                                         std::nullopt,constraints.height_band,std::nullopt,arrival_tolerance);
-    if(views.empty())++rejections_["no_safe_targeted_observer"];
+        std::nullopt,constraints.height_band,std::nullopt,arrival_tolerance,1,false,true,
+        &observer_pending,&observer_diagnostics_);
+    if(views.empty())++rejections_["no_safe_navigation_candidate"];
     for(const auto &view:views) {
       if(std::hypot(view.stance[0]-s.base[0],view.stance[1]-s.base[1])<=arrival_tolerance ||
          scans_.count(blocker_scan_key(view)))continue;
@@ -308,50 +327,89 @@ std::optional<PctRecoveryAction> PctBlockerRecovery::next(
         return std::hypot(old[0]-view.stance[0],old[1]-view.stance[1])<=.20 &&
                std::abs(old[2]-view.stance[2])<=.05;
       }))continue;
-      observer_routes_.push_back(view.stance);
-      const auto route=map.plan(version,s.base,view.stance,false,constraints.height_band);
-      if(route.reason!="ok") {
+      PctNavigationOptions options;
+      options.floor=constraints.height_band;options.budget=.20;
+      options.xy_tolerance=arrival_tolerance;
+      options.minimum_stop_ground=constraints.minimum_stop_ground;
+      options.stop_validator=stance_clear;
+      options.partial_stop_validator=partial_stop;
+      const auto route=map.navigate(version,s.base,view.stance,options);
+      if(route.reason!="ok" && route.reason!="pct_partial_route") {
         ++rejections_["observer_route:"+route.reason];
-        pending_=true;return std::nullopt; // Try another stance next cycle, release the map lock now.
+        if(route.reason!="pct_planning_timeout")observer_routes_.push_back(view.stance);
+        continue;
       }
-      delegated_.push_back(view.stance);
-      return PctRecoveryAction{PctRecoveryAction::Kind::delegate,view.stance,view.gap,view.yaw,true};
+      if(route.points.empty())continue;
+      const auto endpoint=route.points.back();
+      if(std::hypot(endpoint[0]-s.base[0],endpoint[1]-s.base[1])<=arrival_tolerance)continue;
+      if(route.reason=="ok") {
+        std::string diagnostic;
+        const auto optical=map.observation_poses(version,s.base,attitude,targets,std::nullopt,
+            std::nullopt,constraints.height_band,view.stance,arrival_tolerance,1,false,false,nullptr,&diagnostic);
+        observer_routes_.push_back(view.stance);
+        if(optical.empty()) {
+          ++rejections_["observer_optical_rejected"];
+          observer_diagnostics_=diagnostic;
+          continue;
+        }
+        delegated_.push_back(view.stance);
+        return PctRecoveryAction{PctRecoveryAction::Kind::delegate,view.stance,
+                                 optical.front().gap,optical.front().yaw,true,route};
+      }
+      const auto parking=map.observation_task(version,"navigation_arrival",0,endpoint,0.,arrival_tolerance);
+      if(!parking.ready || !stance_clear(endpoint) ||
+         (constraints.permits_goal && !constraints.permits_goal(endpoint)))continue;
+      delegated_.push_back(endpoint);
+      return PctRecoveryAction{PctRecoveryAction::Kind::delegate,endpoint,view.gap,view.yaw,true,route};
     }
-    // A next-tread gap may have no immediately admissible observation stance.
-    // Approach that concrete gap on already measured ground before retrying;
-    // do not wait forever or choose an unrelated railing/height target.
-    if(constraints.ascent && delegated_.size()<3) {
-      std::vector<std::pair<double,Point>> approaches;
-      const auto alternatives=map.recovery_targets(version,s.base);
-      for(auto point:alternatives) {
+    if(observer_pending) {pending_=true;return std::nullopt;}
+    // No directly observable station: use the same full-then-partial native
+    // search toward the actual gap for every task, including flat navigation
+    // and home recovery. Its route may go sideways/away around a known wall.
+    if(delegated_.size()<3) {
+      for(const auto &gap:targets) {
+        const Point target{gap[0],gap[1],gap[2]+s.body_height};
+        PctNavigationOptions options;
+        options.floor=constraints.height_band;options.budget=.25;
+        options.xy_tolerance=arrival_tolerance;options.minimum_stop_ground=constraints.minimum_stop_ground;
+        options.stop_validator=stance_clear;options.partial_stop_validator=partial_stop;
+        const auto route=map.navigate(version,s.base,target,options);
+        if(route.reason!="ok" && route.reason!="pct_partial_route") {
+          ++rejections_["approach_route:"+route.reason];continue;
+        }
+        if(route.points.empty())continue;
+        const auto endpoint=route.points.back();
+        if(std::hypot(endpoint[0]-s.base[0],endpoint[1]-s.base[1])<=std::max(.25,arrival_tolerance) ||
+           !stance_clear(endpoint) || (constraints.permits_goal && !constraints.permits_goal(endpoint)))continue;
+        delegated_.push_back(endpoint);
+        return PctRecoveryAction{PctRecoveryAction::Kind::delegate,endpoint,gap,
+            std::atan2(gap[1]-endpoint[1],gap[0]-endpoint[0]),true,route};
+      }
+      // If the closest reachable prefix is the current pose, a corner can
+      // require temporarily increasing Euclidean distance. Compare bounded
+      // known support alternatives, without demanding immediate visibility.
+      std::vector<std::pair<double,Point>> alternatives;
+      for(auto point:map.recovery_targets(version,s.base)) {
         point[2]+=s.body_height;
-        if(!stance_clear(point))continue;
-        double score=std::numeric_limits<double>::infinity();
-        for(const auto &gap:targets) {
-          // A viewed gap may be much higher than one legal footstep. Only
-          // the admitted approach route is constrained by the step limit.
-          if(!std::isfinite(gap[2]))continue;
-          const double before=std::hypot(gap[0]-s.base[0],gap[1]-s.base[1]);
-          const double after=std::hypot(gap[0]-point[0],gap[1]-point[1]);
-          if(after+.20<before)score=std::min(score,after);
-        }
-        if(std::isfinite(score))approaches.emplace_back(score,point);
+        if((constraints.minimum_stop_ground && point[2]-s.body_height<*constraints.minimum_stop_ground) ||
+           !stance_clear(point))continue;
+        double remaining=std::numeric_limits<double>::infinity();
+        for(const auto &gap:targets)remaining=std::min(remaining,std::hypot(gap[0]-point[0],gap[1]-point[1]));
+        alternatives.emplace_back(remaining+.25*std::hypot(point[0]-s.base[0],point[1]-s.base[1]),point);
       }
-      std::sort(approaches.begin(),approaches.end());
-      for(const auto &[score,point]:approaches) {
-        auto action=delegate(s,version,constraints,{point},arrival_tolerance);
+      std::sort(alternatives.begin(),alternatives.end());
+      for(const auto &[score,point]:alternatives) {
+        auto action=delegate(s,version,constraints,{point},arrival_tolerance,false);
         if(!action)continue;
-        const auto route=map.plan(version,s.base,point,false,constraints.height_band);
-        if(route.reason=="ok") {
-          action->targeted=true;
-          action->gap=*std::min_element(targets.begin(),targets.end(),[&](const Point &a,const Point &b) {
-            return std::hypot(a[0]-point[0],a[1]-point[1])<std::hypot(b[0]-point[0],b[1]-point[1]);
-          });
-          return action;
-        }
-        if(delegated_.size()>=3)break;
+        action->targeted=true;
+        action->gap=*std::min_element(targets.begin(),targets.end(),[&](const Point &a,const Point &b) {
+          return std::hypot(a[0]-point[0],a[1]-point[1])<std::hypot(b[0]-point[0],b[1]-point[1]);
+        });
+        action->yaw=std::atan2(action->gap[1]-point[1],action->gap[0]-point[0]);
+        return action;
       }
     }
+
   } else if(!can_move)++rejections_["motion_not_ready"];
   if(gaps.empty())++rejections_["no_pending_observation_target"];
   return std::nullopt;
@@ -364,6 +422,12 @@ std::optional<PctRecoveryAction> PctBlockerRecovery::delegate(
   LayerRead read(*s.shared_layer);
   if(version!=s.shared_layer->current_version.load())return std::nullopt;
   auto &map=*s.shared_layer->pct;
+  // Every destination shares this actual origin. Checking it once avoids
+  // exhausting all candidate stations against the same invalid start.
+  const bool startup=constraints.startup_blind && constraints.contacts.size()==4;
+  if(!map.start_ready(version,s.base,constraints.height_band) && !startup) {
+    ++rejections_["delegate_route:pct_unsafe_start"];return std::nullopt;
+  }
   const double separation=s.settings.robot_radius+s.settings.waypoint_safety_margin;
   const auto bearing=[&](const Point &p) { return std::atan2(p[1]-s.base[1],p[0]-s.base[0]); };
   const auto different_direction=[&](const Point &p) {
@@ -386,14 +450,27 @@ std::optional<PctRecoveryAction> PctBlockerRecovery::delegate(
         ++rejections_["delegate_support:"+checked.reason];
         continue;
       }
-      const auto arrival=require_observation?map.arrival_area(version,goal,arrival_tolerance,bearing(goal)):
-          map.observation_task(version,"navigation_arrival",0,goal,bearing(goal),arrival_tolerance);
-      if(!arrival.ready) {
-        ++rejections_["delegate_arrival:"+arrival.reason];
-        continue;
+      // Full arrival acceptance and fallback parking belong to navigate.
+      // A rejected final footprint must not suppress a valid safe prefix.
+      PctNavigationOptions options;
+      options.floor=constraints.height_band;options.minimum_stop_ground=constraints.minimum_stop_ground;
+      options.xy_tolerance=arrival_tolerance;options.require_observation=require_observation;
+      options.heading=bearing(goal);options.budget=.20;
+      options.partial_stop_validator=constraints.permits_goal;
+      if(startup) {
+        if(!s.scan_raw_obstacles || !short_action_clear_of_scan_obstacles(s,{goal[0],goal[1]},0.)) {
+          ++rejections_["startup_scan_corridor_occupied"];continue;
+        }
+        options.startup_contacts=constraints.contacts;
       }
-      delegated_.push_back(goal);
-      return PctRecoveryAction{PctRecoveryAction::Kind::delegate,goal};
+      const auto route=map.navigate(version,s.base,goal,options);
+      if(route.points.empty() || (route.reason!="ok" && route.reason!="pct_partial_route" &&
+          route.outcome!=PctResult::Outcome::start_recovery)) {
+        ++rejections_["delegate_route:"+route.reason];continue;
+      }
+      const auto endpoint=route.points.back();
+      delegated_.push_back(endpoint);
+      return PctRecoveryAction{PctRecoveryAction::Kind::delegate,endpoint,{},0.,false,route};
     }
   }
   return std::nullopt;
@@ -435,7 +512,7 @@ std::vector<PlannerResult> plan_recovery_request(const PlanningGoal &goal,const 
     return {r};
   }
   if(goal.recovery_request==RecoveryRequest::delegate) {
-    auto r=base(false);r.kind=PlannerKind::scan_direct;r.source="recovery_scan_direct";
+    auto r=base(true);r.kind=PlannerKind::recovery_layer;r.source="recovery_layer";
     if(!finite || !goal.request_layer || !goal.observation_xyz ||
        !std::isfinite((*goal.observation_xyz)[2]) ||
        std::hypot((*goal.observation_xyz)[0]-goal.observation[0],
@@ -451,38 +528,44 @@ std::vector<PlannerResult> plan_recovery_request(const PlanningGoal &goal,const 
       r.failure_class=PlannerFailureClass::unavailable;
       return {r};
     }
-    const auto checked=s.shared_layer->pct->point_check(goal.layer_version,*goal.observation_xyz,
-        false,std::nullopt,0.,false,goal.pct_floor);
-    if(goal.validate_delegate_route) {
-      const auto route=s.shared_layer->pct->plan(goal.layer_version,s.base,*goal.observation_xyz,
-                                               true,goal.pct_floor,false,true);
-      const auto parking=s.shared_layer->pct->observation_task(goal.layer_version,"navigation_arrival",0,
-          *goal.observation_xyz,0.,goal.xy_tolerance.value_or(.15));
-      r.kind=PlannerKind::recovery_layer;r.source="recovery_layer";
-      r.reason=route.reason=="ok" && !parking.ready?parking.reason:route.reason;
-      r.route.reason=r.reason;
-      r.backend_metadata=route.metadata;r.xyz=route.points;
-      if(r.reason=="ok") {
-        if(!r.xyz.empty() && r.xyz.front()!=s.base)r.xyz.insert(r.xyz.begin(),s.base);
-        for(const auto &p:r.xyz) {r.route.points.push_back({p[0],p[1]});r.waypoints.push_back({p[0],p[1]});}
-        r.failure_class=PlannerFailureClass::none;
-      } else {r.xyz.clear();r.failure_class=PlannerFailureClass::disconnected;}
+    PctResult route;
+    if(goal.navigation_proposal) {
+      route=*goal.navigation_proposal;
+      if(route.map_version!=goal.layer_version ||
+         std::hypot(route.request_start[0]-s.base[0],route.request_start[1]-s.base[1])>1e-4 ||
+         std::abs(route.request_start[2]-s.base[2])>1e-4 || route.points.empty() ||
+         route.points.back()!=*goal.observation_xyz) {
+        r.reason="navigation_proposal_stale";r.failure_class=PlannerFailureClass::unavailable;return {r};
+      }
+    } else {
+      PctNavigationOptions options;
+      options.floor=goal.pct_floor;options.minimum_stop_ground=goal.minimum_stop_ground;
+      options.xy_tolerance=goal.xy_tolerance.value_or(.15);options.require_observation=goal.require_observation;
+      options.heading=goal.observation_yaw;
+      route=s.shared_layer->pct->navigate(goal.layer_version,s.base,*goal.observation_xyz,options);
+    }
+    if(route.outcome==PctResult::Outcome::start_recovery) {
+      if(!goal.navigation_proposal || route.points.size()!=1 || !s.scan_raw_obstacles ||
+         !short_action_clear_of_scan_obstacles(s,goal.observation,0.)) {
+        r.reason="startup_proposal_unavailable_or_occupied";return {r};
+      }
+      r.kind=PlannerKind::scan_direct;r.source="recovery_scan_direct";
+      r.reason=route.reason;r.backend_metadata=route.metadata;r.xyz=route.points;
+      r.waypoints={goal.observation};r.failure_class=PlannerFailureClass::none;
       return {r};
     }
-    const double heading=std::atan2(goal.observation[1]-s.base[1],goal.observation[0]-s.base[0]);
-    // Foothold-only startup has no native map anchor. Keep SCAN responsible
-    // for its actual connection; the destination still needs safe parking.
-    const auto arrival=goal.require_observation?s.shared_layer->pct->arrival_area(
-        goal.layer_version,*goal.observation_xyz,goal.xy_tolerance.value_or(0.),heading):
-        s.shared_layer->pct->observation_task(goal.layer_version,"navigation_arrival",0,
-            *goal.observation_xyz,heading,goal.xy_tolerance.value_or(0.));
-    r.backend_metadata="{\"path_validated\":false,\"execution_owner\":\"scan\",\"goal_check\":"+
-        checked.metadata+",\"arrival_area\":"+arrival.metadata+"}";
-    if(checked.ready && arrival.ready) {
-      r.waypoints={goal.observation};r.xyz={*goal.observation_xyz};r.reason="delegated_to_scan";
+    r.kind=PlannerKind::recovery_layer;r.source="recovery_layer";
+    r.reason=route.reason;r.route.reason=r.reason;r.backend_metadata=route.metadata;
+    r.partial=route.outcome==PctResult::Outcome::partial;
+    r.start_ground_z=route.start_ground_z;r.unknown_blockers=route.unknown_blockers;
+    if(r.reason=="ok" || r.partial) {
+      r.xyz=route.points;
+      for(const auto &p:r.xyz) {r.route.points.push_back({p[0],p[1]});r.waypoints.push_back({p[0],p[1]});}
       r.failure_class=PlannerFailureClass::none;
-    } else {r.reason=checked.ready?arrival.reason:checked.reason;r.failure_class=PlannerFailureClass::unsafe_goal;}
-    out.push_back(std::move(r));return out;
+    } else r.failure_class=route.outcome==PctResult::Outcome::invalid_start?
+        PlannerFailureClass::unsafe_start:route.outcome==PctResult::Outcome::retry?
+        PlannerFailureClass::timeout:PlannerFailureClass::disconnected;
+    return {r};
   }
   for(bool layer:{false,true}) {
     if(layer?!goal.request_layer:(!goal.request_occupancy || goal.recovery_request!=RecoveryRequest::turn)) continue;

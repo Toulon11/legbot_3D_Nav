@@ -22,6 +22,7 @@
 #include <scan_planner/msg/data_disp.hpp>
 #include <scan_planner/msg/goal_request.hpp>
 #include <plan_manage/planner_manager.h>
+#include <plan_manage/reference_progress.h>
 #include <traj_utils/planning_visualization.h>
 
 using std::vector;
@@ -59,7 +60,9 @@ namespace scan_planner
     int navi_mode_; // 1 manual select, 2 hard code
     double no_replan_thresh_, replan_thresh_;
     double finish_dist_, finish_dist_z_, default_finish_dist_;
+    double terminal_deceleration_=.30,terminal_jerk_=4.,terminal_delay_=.30;
     bool request_reference_ = false;
+    bool awaiting_executor_stop_=false;
     std::vector<Eigen::Vector3d> preset_waypoints_;
     int waypoint_num_;
     double planning_horizon_;
@@ -97,6 +100,7 @@ namespace scan_planner
 
     Eigen::Vector3d init_pt_, start_pt_, start_vel_, start_acc_, start_yaw_; // start state
     Eigen::Vector3d end_pt_, end_vel_;                                       // goal state
+    scan_planner::ReferenceProgress reference_progress_;
     Eigen::Vector3d local_target_pt_, local_target_vel_;                     // local target state
     std::vector<Eigen::Vector3d> active_waypoints_;
     int current_wp_;
@@ -106,7 +110,7 @@ namespace scan_planner
     /* ROS utils */
     legbot::NodeHandle node_;
     legbot::Timer exec_timer_, safety_timer_;
-    legbot::Subscriber goal_request_sub_, goal_sub_, odom_sub_, path_sub_, go2_execution_frozen_sub_, goal_failure_sub_;
+    legbot::Subscriber goal_request_sub_, goal_sub_, odom_sub_, path_sub_, go2_execution_frozen_sub_, goal_failure_sub_, goal_stop_sub_, goal_braking_sub_;
     legbot::Publisher replan_pub_, new_pub_, bspline_pub_, data_disp_pub_, self_inflation_pub_, goal_failure_pub_;
     std::uint64_t active_goal_stamp_ns_{0};
     bool active_goal_failure_sent_{false};
@@ -114,6 +118,8 @@ namespace scan_planner
     legbot::Publisher tolerance_status_pub_;
     void publishGoalFailure(const char *reason);
     void goalFailureCallback(const std_msgs::msg::String::ConstSharedPtr &msg);
+    void goalStopCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg);
+    void goalBrakingCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg);
 
     /* helper functions */
     bool callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj); // front-end and back-end method

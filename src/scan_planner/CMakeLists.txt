@@ -35,6 +35,12 @@ install(PROGRAMS tools/keypoint_recorder_ros2.py
   RENAME scan_keypoint_recorder)
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(scan_terminal_approach_test test/test_terminal_approach.cpp)
+  target_compile_options(scan_terminal_approach_test PRIVATE -UNDEBUG)
+  add_test(NAME scan_terminal_approach COMMAND scan_terminal_approach_test)
+  add_executable(scan_reference_progress_test test/test_reference_progress.cpp)
+  target_compile_options(scan_reference_progress_test PRIVATE -UNDEBUG)
+  add_test(NAME scan_reference_progress COMMAND scan_reference_progress_test)
   add_executable(scan_voxel_clearance_test test/test_voxel_clearance.cpp
     algorithm/plan_env/src/grid_map.cpp algorithm/plan_env/src/raycast.cpp)
   ament_target_dependencies(scan_voxel_clearance_test rclcpp std_msgs geometry_msgs nav_msgs
@@ -52,6 +58,12 @@ if(BUILD_TESTING)
   add_test(NAME scan_go2_terminal_control COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_go2_terminal_ros.py $<TARGET_FILE:scan_go2_cmd_adapter>)
   set_tests_properties(scan_go2_terminal_control PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+  add_test(NAME scan_terminal_tracking_lag COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_go2_terminal_ros.py $<TARGET_FILE:scan_go2_cmd_adapter> --motion-profile)
+  set_tests_properties(scan_terminal_tracking_lag PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
+  add_test(NAME scan_stair_terminal_tracking_lag COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_go2_terminal_ros.py $<TARGET_FILE:scan_go2_cmd_adapter> --motion-profile --stair-scale)
+  set_tests_properties(scan_stair_terminal_tracking_lag PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
   add_test(NAME scan_goal_tolerance COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_goal_tolerance_ros.py
     $<TARGET_FILE:scan_go2_cmd_adapter> $<TARGET_FILE:scan_planner_node>)
@@ -60,6 +72,10 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_near_goal_ros.py
     $<TARGET_FILE:scan_go2_cmd_adapter> $<TARGET_FILE:scan_planner_node>)
   set_tests_properties(scan_near_goal_arrival PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+  add_test(NAME scan_terminal_planner_lag COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_near_goal_ros.py
+    $<TARGET_FILE:scan_go2_cmd_adapter> $<TARGET_FILE:scan_planner_node> --terminal-motion)
+  set_tests_properties(scan_terminal_planner_lag PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
   add_test(NAME scan_initialization_budget COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_near_goal_ros.py
     $<TARGET_FILE:scan_go2_cmd_adapter> $<TARGET_FILE:scan_planner_node> --init-budget)

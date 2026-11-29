@@ -33,6 +33,8 @@ PYBIND11_MODULE(a_star, m) {
       .def("search_towards", &Astar::SearchTowards,py::arg("start"),py::arg("goal"),
            py::arg("goal_height"),py::arg("stop"),py::arg("accept_goal")=true)
       .def("get_partial_result_matrix", &Astar::GetPartialResultMatrix)
+      .def("select_maximum_progress", &Astar::SelectMaximumProgress,
+           py::arg("start"),py::arg("goal"),py::arg("height"),py::arg("stop"),py::arg("budget")=0.)
       .def("debug", &Astar::Debug)
       .def("get_result_matrix", &Astar::GetResultMatrix)
       .def("get_cost_layer", &Astar::GetCostLayer)

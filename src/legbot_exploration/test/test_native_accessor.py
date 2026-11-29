@@ -15,6 +15,29 @@ def open_settings(**settings):
 
 
 class NativeAccessorTest(unittest.TestCase):
+    def test_failed_search_backtracks_from_nearest_safe_endpoint_after_long_expansion(self):
+        search=self.astar()
+        search.init_accessor(20.,1,1,240,.1,1.,lambda k,row,col:(0. if col<=200 else 1e6,0.,0.))
+        start=np.asarray([0,0,0],dtype=np.int32);goal=np.asarray([0,230,0],dtype=np.int32)
+        checked=[]
+        def stop(k,row,col):
+            checked.append(col)
+            return col in (180,190)
+        self.assertFalse(search.search_towards(start,goal,0.,stop))
+        path=search.get_partial_result_matrix()
+        np.testing.assert_array_equal(path[-1],[0,0,190])
+        self.assertEqual(checked,list(range(200,189,-1)))
+        self.assertTrue((np.diff(path[:,2])==1).all())
+
+    def test_complete_search_does_not_use_partial_parking_callbacks(self):
+        search=self.astar()
+        search.init_accessor(20.,1,1,220,.1,1.,lambda *args:(0.,0.,0.))
+        checked=[]
+        self.assertTrue(search.search_towards(np.asarray([0,0,0],np.int32),
+            np.asarray([0,200,0],np.int32),0.,lambda *args:checked.append(args) or True))
+        self.assertEqual(checked,[])
+        self.assertEqual(len(search.get_partial_result_matrix()),0)
+
     def test_progress_search_returns_only_checked_forward_stops(self):
         search=self.astar()
         search.init_accessor(20.,1,13,39,.1,1.,lambda k,row,col:(0. if col<=14 else 1e6,0.,0.))

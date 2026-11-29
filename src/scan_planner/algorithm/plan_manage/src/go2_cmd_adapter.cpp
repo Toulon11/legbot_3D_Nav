@@ -19,6 +19,8 @@
 #include "bspline_opt/uniform_bspline.h"
 #include <scan_planner/msg/bspline.hpp>
 #include <plan_manage/goal_tolerance.h>
+#include <plan_manage/reference_progress.h>
+#include <plan_manage/terminal_approach.h>
 
 namespace
 {
@@ -27,6 +29,7 @@ using scan_planner::UniformBspline;
 legbot::Publisher cmd_vel_pub, stop_status_pub;
 legbot::Publisher execution_frozen_pub;
 legbot::Publisher goal_stop_ack_pub;
+legbot::Publisher goal_stop_started_pub;
 legbot::Publisher goal_failure_pub, tolerance_status_pub;
 legbot::Publisher reverse_result_pub, turn_result_pub, recovery_state_pub;
 legbot::Subscriber bspline_sub;
@@ -78,6 +81,7 @@ double max_vyaw;
 double finish_dist;
 double default_finish_dist;
 scan_planner::msg::GoalRequest current_goal_request;
+scan_planner::ReferenceProgress reference_progress;
 double finish_dist_z;
 bool use_goal_z;
 double tracking_z_weight;
@@ -86,8 +90,6 @@ double odom_timeout;
 double slope_up_threshold;
 double slope_down_threshold;
 double stair_speed_scale;
-double min_stair_speed;
-double min_walk_speed;
 double goal_slowdown_distance;
 double terminal_failure_seconds;
 double terminal_rotate_enter;
@@ -97,6 +99,8 @@ double turn_slowdown_angle;
 double min_turn_speed_scale;
 double cmd_accel_limit;
 double cmd_yaw_accel_limit;
+double terminal_deceleration=.30,terminal_jerk=4.,terminal_delay=.30,terminal_stop_speed=.05;
+scan_planner::CommandSmoother command_smoother;
 std::string body_pose_topic;
 geometry_msgs::msg::Twist last_motion_cmd;
 legbot::Time last_motion_cmd_time;
@@ -183,8 +187,6 @@ void loadParams(const legbot::NodeHandle &nh)
   nh.param("slope_up_threshold", slope_up_threshold, 0.30);
   nh.param("slope_down_threshold", slope_down_threshold, -0.30);
   nh.param("stair_speed_scale", stair_speed_scale, 1.00);
-  nh.param("min_stair_speed", min_stair_speed, 0.30);
-  nh.param("min_walk_speed", min_walk_speed, 0.0);
   nh.param("goal_slowdown_distance", goal_slowdown_distance, 0.80);
   nh.param("terminal_failure_seconds", terminal_failure_seconds, 8.0);
   nh.param("terminal_rotate_enter", terminal_rotate_enter, 0.50);
@@ -207,9 +209,13 @@ void loadParams(const legbot::NodeHandle &nh)
   nh.param("stop_max_linear_speed",stop_linear_threshold,.03);
   nh.param("stop_max_angular_speed",stop_angular_threshold,.10);
   nh.param("stop_timeout",stop_timeout,5.);
-  if(!std::isfinite(min_walk_speed)||min_walk_speed<0)throw std::invalid_argument("invalid minimum walk speed");
+  nh.param("terminal_deceleration",terminal_deceleration,.30);
+  nh.param("terminal_jerk",terminal_jerk,4.);
+  nh.param("terminal_delay",terminal_delay,.30);
+  nh.param("terminal_stop_speed",terminal_stop_speed,.05);
   for(double value:{stop_deceleration,stop_yaw_deceleration,stop_stable_seconds,stop_linear_threshold,
-                    stop_angular_threshold,stop_timeout})
+                    stop_angular_threshold,stop_timeout,terminal_deceleration,terminal_jerk,terminal_delay,
+                    terminal_stop_speed})
     if(!std::isfinite(value)||value<=0)throw std::invalid_argument("invalid controlled stop configuration");
   legbot::param::param<std::string>("/body_pose_topic", body_pose_topic, std::string("/Odometry_gazebo"));
 
@@ -287,6 +293,7 @@ void publishStop(double vyaw = 0.0)
   cmd.angular.z = clamp(vyaw, -max_vyaw, max_vyaw);
   cmd_vel_pub.publish(cmd);
   last_motion_cmd = cmd;
+  command_smoother.reset({cmd.linear.x,cmd.linear.y});
   last_motion_cmd_time = legbot::Time::now();
 }
 
@@ -306,10 +313,11 @@ void publishSmooth(const geometry_msgs::msg::Twist &target,double linear_limit=-
   const Eigen::Vector2d desired(target.linear.x,target.linear.y);
   const bool braking=desired.norm()<previous.norm() || desired.dot(previous)<0.;
   const bool yaw_braking=std::abs(target.angular.z)<std::abs(last_motion_cmd.angular.z) || target.angular.z*last_motion_cmd.angular.z<0.;
-  const double linear_delta=std::max(0.,linear_limit<0?(braking?std::min(cmd_accel_limit,stop_deceleration):cmd_accel_limit):linear_limit)*dt;
+  const double linear_bound=std::max(0.,linear_limit<0?(braking?std::min({cmd_accel_limit,stop_deceleration,terminal_deceleration}):cmd_accel_limit):linear_limit);
   const double yaw_delta=std::max(0.,yaw_limit<0?(yaw_braking?std::min(cmd_yaw_accel_limit,stop_yaw_deceleration):cmd_yaw_accel_limit):yaw_limit)*dt;
-  const Eigen::Vector2d delta=clampNorm(Eigen::Vector2d(desired-previous),linear_delta);
-  cmd.linear.x=last_motion_cmd.linear.x+delta.x();cmd.linear.y=last_motion_cmd.linear.y+delta.y();
+  const auto velocity=clampNorm(command_smoother.step(desired,linear_bound,terminal_jerk,dt),max_vx);
+  cmd.linear.x=velocity.x();cmd.linear.y=clamp(velocity.y(),-max_vy,max_vy);
+  command_smoother.velocity={cmd.linear.x,cmd.linear.y};
   cmd.angular.z = approach(last_motion_cmd.angular.z, target.angular.z, yaw_delta);
   cmd_vel_pub.publish(cmd);
   last_motion_cmd = cmd;
@@ -592,6 +600,12 @@ void acceptGoal(const scan_planner::msg::GoalRequest &request)
   navigation_phase = NavigationPhase::waiting;
   latest_goal_msg = *msg;
   current_goal_request=request;
+  std::vector<scan_planner::ReferenceProgress::Point> reference;
+  for(const auto &p:request.reference_points)reference.push_back({p.x,p.y,p.z});
+  // A plain point goal still has start-to-goal progress. Keep this XY-only:
+  // its optional Z floor gate is checked separately by insideGoalTolerance.
+  if(reference.empty())reference.push_back({latest_goal_pos.x(),latest_goal_pos.y(),odom_pos.z()});
+  reference_progress.reset({odom_pos.x(),odom_pos.y(),odom_pos.z()},reference);
   if(!scan_planner::validGoalReference(request)) {
     receive_traj=false;have_goal_position=false;
     failNavigation("invalid_goal_reference");return;
@@ -701,7 +715,7 @@ void bsplineCallback(const scan_planner::msg::Bspline::ConstSharedPtr &msg)
 
 bool insideGoalTolerance(double xy_distance)
 {
-  return xy_distance<=finish_dist &&
+  return reference_progress.atEnd(finish_dist) && xy_distance<=finish_dist &&
       (!use_goal_z || std::abs(latest_goal_pos.z()-odom_pos.z())<=finish_dist_z);
 }
 
@@ -725,6 +739,7 @@ void odomCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &msg)
   odom_pos(0) = msg->pose.pose.position.x;
   odom_pos(1) = msg->pose.pose.position.y;
   odom_pos(2) = msg->pose.pose.position.z;
+  reference_progress.update({odom_pos.x(),odom_pos.y(),odom_pos.z()});
   const double yaw = legbot_tf::getYaw(msg->pose.pose.orientation);
   if (turn_active && action_started) {
     const double delta = normalizeAngle(yaw-odom_yaw);
@@ -774,6 +789,9 @@ void reportStop(const char *phase,bool force=false) {
       <<",\"actual_position\":["<<odom_pos.x()<<','<<odom_pos.y()<<','<<odom_pos.z()<<']'
       <<",\"stable_duration\":"<<(stop_stable_since.isZero()?0.:(now-stop_stable_since).toSec())
       <<",\"required_stable_duration\":"<<stop_stable_seconds
+      <<",\"terminal_stop_speed\":"<<terminal_stop_speed<<",\"terminal_deceleration\":"<<terminal_deceleration
+      <<",\"terminal_jerk\":"<<terminal_jerk
+      <<",\"command_acceleration_xy\":["<<command_smoother.acceleration.x()<<','<<command_smoother.acceleration.y()<<']'
       <<",\"linear_threshold\":"<<stop_linear_threshold<<",\"angular_threshold\":"<<stop_angular_threshold
       <<",\"stop_timeout\":"<<stop_timeout;
   if(std::isfinite(measured_linear_speed))out<<",\"actual_speed\":"<<measured_linear_speed
@@ -786,6 +804,11 @@ void reportStop(const char *phase,bool force=false) {
 void beginControlledStop(StopOwner owner) {
   if(stop_owner==owner)return;
   stop_owner=owner;stop_started=legbot::Time::now();stop_stable_since=stop_status_at=legbot::Time();
+  if(owner==StopOwner::goal) {
+    auto request=latest_goal_msg;
+    request.pose.position.x=odom_pos.x();request.pose.position.y=odom_pos.y();request.pose.position.z=odom_pos.z();
+    goal_stop_started_pub.publish(request);
+  }
   reportStop("started",true);
 }
 void processControlledStop() {
@@ -802,7 +825,7 @@ void processControlledStop() {
     failNavigation("execution_timeout");return;
   }
   publishExecutionFrozen(false);
-  publishSmooth(geometry_msgs::msg::Twist(),stop_deceleration,stop_yaw_deceleration);
+  publishSmooth(geometry_msgs::msg::Twist(),std::min(stop_deceleration,terminal_deceleration),stop_yaw_deceleration);
   const bool quiet=std::hypot(last_motion_cmd.linear.x,last_motion_cmd.linear.y)<.001 &&
       std::abs(last_motion_cmd.angular.z)<.001 && measuredMotionIsQuiet();
   if(!quiet)stop_stable_since=legbot::Time();
@@ -942,9 +965,11 @@ void cmdCallback(const legbot::TimerEvent &)
     // XY decides arrival. Optional Z is a broad same-floor gate, not a
     // precision height target.
     const bool inside_goal=insideGoalTolerance(goal_xy_distance);
-    if (inside_goal && !goal_stop_latched)
-      ROS_INFO("[scan_go2_cmd_adapter] arrival tolerance entered; controlled stop and physical settling before acknowledgment.");
-    goal_stop_latched = goal_stop_latched || inside_goal;
+    const bool slow=measured_linear_speed<=terminal_stop_speed &&
+        (std::hypot(last_motion_cmd.linear.x,last_motion_cmd.linear.y)<=terminal_stop_speed || measuredMotionIsQuiet());
+    if (inside_goal && slow && !goal_stop_latched)
+      ROS_INFO("[scan_go2_cmd_adapter] low-speed arrival; controlled stop and physical settling before acknowledgment.");
+    goal_stop_latched = goal_stop_latched || (inside_goal && slow);
     if (goal_stop_latched)
     {
       if(goal_ack_sent){publishStop();return;}
@@ -969,7 +994,19 @@ void cmdCallback(const legbot::TimerEvent &)
 
   const double t_near = findNearestTime(traj[0], odom_pos, last_nearest_time, traj_duration);
   last_nearest_time = std::max(last_nearest_time, t_near);
-  const double t_look = std::min(traj_duration, t_near + time_forward);
+  const double remaining=have_goal_position?std::max(goal_xy_distance,reference_progress.remaining()):
+      std::numeric_limits<double>::infinity();
+  const double approach_speed=std::max(std::isfinite(measured_linear_speed)?
+      std::min(max_vx,measured_linear_speed):0.,std::hypot(last_motion_cmd.linear.x,last_motion_cmd.linear.y));
+  const double approach_zone=std::max(goal_slowdown_distance,finish_dist+
+      scan_planner::brakingDistance(approach_speed,terminal_deceleration,terminal_jerk,terminal_delay));
+  const double terminal_blend=have_goal_position && std::isfinite(approach_zone)?
+      1.-scan_planner::smoothFraction(remaining/std::max(.01,approach_zone)):0.;
+  // A short route begins inside the terminal zone. Preserve its native
+  // start look-ahead until actual progress, rather than suppressing its
+  // zero-start-speed spline before the robot has even taken a step.
+  const double tracking_blend=terminal_blend*scan_planner::smoothFraction(reference_progress.fraction()/.5);
+  const double t_look = std::min(traj_duration, t_near + time_forward*(1.-.85*tracking_blend));
   const Eigen::Vector3d pos_near = traj[0].evaluateDeBoorT(t_near);
   const Eigen::Vector3d pos_look = traj[0].evaluateDeBoorT(t_look);
   const Eigen::Vector3d vel_look = traj[1].evaluateDeBoorT(t_look);
@@ -982,19 +1019,25 @@ void cmdCallback(const legbot::TimerEvent &)
       (!use_goal_z || std::abs(end_pt.z() - odom_pos.z()) <= finish_dist_z);
 
   const bool terminal_approach =
-      have_goal_position && goal_xy_distance <= std::max(finish_dist, goal_slowdown_distance);
+      have_goal_position && remaining <= approach_zone;
   if ((near_traj_end && reached_end && !final_local_endpoint) || !trajectory_has_motion)
   {
     // Reaching a short local spline is not arrival at the stamped final goal.
     // Hold for a replacement trajectory; the same watchdog bounds this wait.
     if (!navigationMakingProgress(false, terminal_approach, goal_xy_distance, 0.0)) return;
     publishExecutionFrozen(false);
-    publishStop();
+    publishSmooth(geometry_msgs::msg::Twist());
     return;
   }
 
   Eigen::Vector2d pos_err = pos_look.head<2>() - odom_pos.head<2>();
   Eigen::Vector2d vel_ff = vel_look.head<2>();
+  Eigen::Vector2d tangent=pos_look.head<2>()-pos_near.head<2>();
+  if(tangent.norm()<1e-6)tangent=vel_ff;
+  if(tangent.norm()>1e-6) {
+    tangent.normalize();
+    pos_err-=.85*tracking_blend*pos_err.dot(tangent)*tangent;
+  }
   Eigen::Vector2d vel_world = clampNorm(vel_ff + kp_pos * pos_err, max_vx);
 
   const double ds = (pos_look.head<2>() - pos_near.head<2>()).norm();
@@ -1005,22 +1048,19 @@ void cmdCallback(const legbot::TimerEvent &)
     if (on_stairs)
     {
       vel_world *= stair_speed_scale;
-      // The learned locomotion controller needs enough commanded speed to
-      // step onto a riser.  A very short/replanned B-spline can otherwise
-      // decay to a small non-zero command: the robot stays against the first
-      // riser forever while the planner believes it is still executing.
-      const double stair_speed = vel_world.norm();
-      const double effective_min_stair_speed = std::min(min_stair_speed, max_vx);
-      if (effective_min_stair_speed > 0.0 && stair_speed > 0.02 &&
-          stair_speed < effective_min_stair_speed)
-        vel_world *= effective_min_stair_speed / stair_speed;
     }
   }
 
-  // Stair minimum-speed handling must never defeat the caller's total speed
-  // limit.  Previously a 0.10 m/s experiment could produce a 0.25 m/s
-  // lateral command after the minimum-speed rescale.
+  // Respect the caller's total speed limit after gait scaling.
   vel_world = clampNorm(vel_world, max_vx);
+  if(have_goal_position) {
+    // Apply the planner's same braking boundary to summed feedback after
+    // gait scaling, so neither can undo a zero-terminal-speed spline.
+    // The inner half of the caller's tolerance leaves room for tracking lag.
+    const double speed=scan_planner::terminalSpeed(std::max(0.,remaining-.5*finish_dist),
+        max_vx,terminal_deceleration,terminal_jerk,terminal_delay);
+    vel_world=clampNorm(vel_world,speed);
+  }
 
   double yaw_des = estimateDesiredYaw(t_near, t_look, pos_near, pos_look);
   // Position-error steering is useful only during coarse tracking.  Near the
@@ -1034,9 +1074,10 @@ void cmdCallback(const legbot::TimerEvent &)
   const double abs_yaw_error = std::abs(yaw_err);
   // Preserve the existing coarse-heading policy outside the terminal zone;
   // close to the goal use tighter hysteresis instead of disabling rotation.
-  const double rotate_enter = terminal_approach ? terminal_rotate_enter : heading_error_threshold;
-  const double rotate_exit = terminal_approach ? terminal_rotate_exit :
-      heading_error_threshold * rotate_exit_ratio;
+  const double rotate_enter = heading_error_threshold+
+      terminal_blend*(terminal_rotate_enter-heading_error_threshold);
+  const double rotate_exit = heading_error_threshold*rotate_exit_ratio+
+      terminal_blend*(terminal_rotate_exit-heading_error_threshold*rotate_exit_ratio);
   if (!rotate_only && abs_yaw_error > rotate_enter)
   {
     rotate_only = true;
@@ -1098,20 +1139,6 @@ void cmdCallback(const legbot::TimerEvent &)
     vel_world *= scale;
   }
 
-  // Keep tracking the spline. Floor only a forward command on a live
-  // segment while still outside the goal's horizontal arrival tolerance.
-  const double walk_floor = std::min(min_walk_speed, max_vx);
-  const double walk_speed = vel_world.norm();
-  if (have_goal_position && goal_xy_distance > finish_dist &&
-      abs_yaw_error <= turn_slowdown_angle && walk_speed > 1e-6 && walk_speed < walk_floor)
-  {
-    Eigen::Vector2d forward = (pos_look - pos_near).head<2>();
-    if (forward.squaredNorm() < 1e-8)
-      forward = (pos_near - traj[0].evaluateDeBoorT(std::max(0.0, t_near - time_forward))).head<2>();
-    if (forward.squaredNorm() >= 1e-8 && vel_world.dot(forward) > 0.0)
-      vel_world *= walk_floor / walk_speed;
-  }
-
   const double c = std::cos(odom_yaw);
   const double s = std::sin(odom_yaw);
   geometry_msgs::msg::Twist cmd;
@@ -1119,6 +1146,15 @@ void cmdCallback(const legbot::TimerEvent &)
   cmd.linear.y = clamp(-s * vel_world(0) + c * vel_world(1), -max_vy, max_vy);
   cmd.angular.z = vyaw_cmd;
   publishSmooth(cmd);
+  if(terminal_approach) {
+    ROS_INFO_THROTTLE(.5,
+        "[scan_go2_cmd_adapter] terminal_tracking goal=%llu remaining=%.3f distance=%.3f "
+        "blend=%.3f lookahead=%.3f spline_speed=%.3f feedback=%.3f target_speed=%.3f "
+        "command_speed=%.3f actual_speed=%.3f",
+        static_cast<unsigned long long>(current_goal_request.goal_id),remaining,goal_xy_distance,
+        terminal_blend,t_look-t_near,vel_ff.norm(),kp_pos*pos_err.norm(),vel_world.norm(),
+        std::hypot(last_motion_cmd.linear.x,last_motion_cmd.linear.y),measured_linear_speed);
+  }
 }
 } // namespace
 
@@ -1154,6 +1190,7 @@ int main(int argc, char **argv)
   execution_frozen_pub = node.advertise<std_msgs::msg::Bool>("/scan/planning/execution_frozen", 10);
   stop_status_pub=node.advertise<std_msgs::msg::String>("/scan/execution_stop_status",10);
   goal_stop_ack_pub = node.advertise<geometry_msgs::msg::PoseStamped>("/scan/goal_stop_ack", 10);
+  goal_stop_started_pub = node.advertise<geometry_msgs::msg::PoseStamped>("/scan/goal_stop_started", 10);
   goal_failure_pub = node.advertise<std_msgs::msg::String>("/scan/goal_plan_failed", 10);
   tolerance_status_pub = node.advertise<std_msgs::msg::String>("/scan/goal_tolerance_status",10);
   reverse_result_pub = node.advertise<std_msgs::msg::String>(
@@ -1182,6 +1219,7 @@ int main(int argc, char **argv)
   execution_frozen_pub.shutdown();
   stop_status_pub.shutdown();
   goal_stop_ack_pub.shutdown();
+  goal_stop_started_pub.shutdown();
   goal_failure_pub.shutdown();
   tolerance_status_pub.shutdown();
   reverse_result_pub.shutdown();

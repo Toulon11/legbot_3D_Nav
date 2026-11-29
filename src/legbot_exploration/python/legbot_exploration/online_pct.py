@@ -81,6 +81,10 @@ class OnlinePct:
         layers=[k for k in range(primary,primary+s.ascent_lookahead_slices) if k in m.layers]
         if not layers:layers=[primary]
         previous=self._ascent_selection
+        if previous is not None:
+            for k,stamp in tuple(previous.get('failed_stamps',{}).items()):
+                if self._ascent_stamp(k)!=stamp:
+                    previous['failed'].discard(k);previous['failed_stamps'].pop(k)
         generation=m.support_targets.revision
         refresh=(previous is None or math.dist(previous['anchor'][:2],ground[:2])>.25 or
                  abs(previous['anchor'][2]-ground[2])>s.surface_noise_tolerance or
@@ -92,6 +96,7 @@ class OnlinePct:
                 set(previous['layers'])==set(layers))
             retained_failed=set(previous['failed']) if same_anchor else set()
             retained_blockers=previous.get('blockers',{}) if same_anchor else {}
+            retained_stamps=previous.get('failed_stamps',{}) if same_anchor else {}
             supports=m.support_targets.candidates(ground,minimum_height,
                 s.origin_z+max(layers)*s.slice_dh-1e-7,prefer_ascent=True)
             scores={k:-math.inf for k in layers}
@@ -108,7 +113,8 @@ class OnlinePct:
                         if float(c['frontier'][2])>=minimum_height),default=-math.inf))
             ordered=sorted(layers,key=lambda k:(-scores[k],k))
             previous=self._ascent_selection=dict(anchor=tuple(ground),generation=generation,
-                layers=ordered,failed=retained_failed,selected=None,blockers=retained_blockers)
+                layers=ordered,failed=retained_failed,failed_stamps=retained_stamps,
+                selected=None,blockers=retained_blockers)
         # Preserve the current cut while its bounded search/route is pending.
         if previous['selected'] not in previous['layers'] or previous['selected'] in previous['failed']:
             previous['selected']=next((k for k in previous['layers'] if k not in previous['failed']),None)
@@ -116,6 +122,13 @@ class OnlinePct:
         self.metadata['ascent_selection_slices']=dict(candidates=previous['layers'],selected=chosen,
             rejected=sorted(previous['failed']),height_limit=s.origin_z+max(layers)*s.slice_dh)
         return chosen
+
+    def _ascent_stamp(self, layer):
+        """Only changed cut dependencies reopen a failed ascent search."""
+        m=self.map;cut=m.layers.get(layer);frontier=m.frontier_index.slices.get(layer)
+        blocks=() if cut is None else tuple(sorted(
+            (xy,m.planning_block_versions.get((layer,*xy),0)) for xy in cut.blocks))
+        return (getattr(frontier,'revision',0),blocks)
 
     def configure(self, settings):
         if self.map.accepted_frames:
@@ -287,7 +300,8 @@ class OnlinePct:
 
     def frontiers(self, buffer, version, start=None, minimum_distance=0., window_size=None,
                   query_budget=0., continuation=None, floor=None, geometry_only=False, platform_floor=None,
-                  floor_selection=None, stair_heading=None, seek_ascent=False, review_remaining=None):
+                  floor_selection=None, stair_heading=None, seek_ascent=False, review_remaining=None,
+                  excluded_clusters=()):
         self.prepare(buffer, version)
         if isinstance(self.map,FixedLayerMap):
             ground=None if start is None else self._measured_ground(start)
@@ -334,7 +348,7 @@ class OnlinePct:
                         result['unknown_blockers']+nearest,ground)
                 # Observer search yields independently of already measured
                 # upward supports and the blockers those supports expose.
-                if ground is not None and not exhausted:
+                if ground is not None:
                     views,blockers,pending=self._support_views(ground,minimum_distance,
                         minimum_height=floor[0]+floor[1]+1e-7,budget=query_budget or .10,global_search=True,
                         selection_layer=selected,allow_partial=True)
@@ -357,7 +371,8 @@ class OnlinePct:
                 evaluate_observers=not geometry_only,fast=fast,
                 prune_disconnected=start_check.get('ready',False) and (floor is None or
                     abs(ground[2]-floor[0])<=floor[1]),
-                floor_selection=selection,review_remaining=review_remaining,**policy,**main)
+                floor_selection=selection,review_remaining=review_remaining,
+                excluded_clusters=excluded_clusters,**policy,**main)
             result.update(upward_support_targets=[],unknown_blockers=start_check.get('unknown_blockers',[]))
             if ground is not None and continuation is not None:
                 raised = floor is not None and ground[2] > floor[0] + floor[1] + 1e-7
@@ -387,6 +402,9 @@ class OnlinePct:
                           preferred=None, tolerance=.15, completed=(), minimum_gain=1,
                           max_results=3, motions=None, headings=None, version=None, diagnostics=False, purpose='arrival'):
         if version is not None:self.prepare(b'',version)
+        if purpose=='navigation_candidates':
+            return self.map.frontier_index.observation_model.pose_search.navigation_candidates(
+                base,attitude,targets,floor,tolerance)
         return self.map.frontier_index.observation_model.pose_search.observation_poses(
             base,attitude,targets,stances,floor,ascent,preferred,tolerance,completed,
             minimum_gain,max_results,motions,headings,diagnostics,purpose)
@@ -445,6 +463,7 @@ class OnlinePct:
                        selection_layer=None,allow_partial=False):
         """Prefer admitted stops; optionally nominate measured partial-route goals."""
         m,s=self.map,self.map.settings
+        recovery=self._support_recovery()
         deadline=time.monotonic()+min(max(budget,.005),.10)
         low=max(minimum_height,ground[2]-s.surface_noise_tolerance)
         high=(ground[2]+min(.16,s.step_max)+1e-7 if selection_layer is None else
@@ -465,7 +484,7 @@ class OnlinePct:
             self._support_passes[key]=progress
             while len(self._support_passes)>16:self._support_passes.pop(next(iter(self._support_passes)))
         candidates=progress['candidates']
-        views=[];blockers=[];rejections=progress['rejections'];checked=0;first_admitted=None
+        views=[];rejections=progress['rejections'];checked=0;first_admitted=None
         while progress['cursor']<len(candidates):
             if checked and time.monotonic()>=deadline:break
             _,_,_,point,k=candidates[progress['cursor']]
@@ -483,18 +502,27 @@ class OnlinePct:
                     self._support_admissions.pop(next(iter(self._support_admissions)))
             else:check=cached[1]
             if not check['ready']:
-                blockers.extend(check.get('unknown_blockers',()))
+                requirement=recovery.requirement(body) if allow_partial else None
+                repairable=(requirement is not None and not requirement['unsafe'] and
+                            bool(requirement['missing']) and recovery.available(requirement['missing']))
+                if requirement is not None:
+                    check=dict(check,unsafe_cells=len(requirement['unsafe']),
+                               recovery_eligible=repairable,
+                               recovery_reason='known_parking_conflict' if requirement['unsafe'] else
+                                   'no_missing_requirement' if not requirement['missing'] else
+                                   'missing_parking_evidence' if repairable else 'support_gap_exhausted')
                 rejections[point]=(check.get('unsafe_cells',1000),check.get('unobserved_cells',1000),
                                    point,check)
                 # This is a measured destination hint, not an admitted stop.
                 # Let the common planner find a safe partial endpoint before
                 # the missing footprint instead of requiring it before A*.
-                if allow_partial and check.get('unknown_blockers'):
+                if repairable and check.get('unknown_blockers'):
                     row=m.observed_cell((k,*m.indices(point)))
                     if (row is not None and not row['unknown'] and not row['solid'] and
                             row['g_mature'] and 0<=row['terrain_cost']<=20 and
                             m.surface_observation.is_ground_source(tuple(m.indices(point)),int(row['g_surface_id']))):
                         progress['progress_candidates'][point]=stamp
+                else:progress['progress_candidates'].pop(point,None)
                 continue
             progress['progress_candidates'].pop(point,None)
             rejections.pop(point,None)
@@ -527,23 +555,37 @@ class OnlinePct:
                     for r in column.values() if abs(r.height-point[2])<=s.step_max+s.surface_noise_tolerance]))
             rejected.append(dict(point=list(point),reason=check.get('reason','stopping_check_rejected'),
                 unobserved_cells=check.get('unobserved_cells'),unsafe_cells=check.get('unsafe_cells'),
-                columns=columns))
+                recovery_eligible=check.get('recovery_eligible',False),
+                recovery_reason=check.get('recovery_reason','not_a_progress_hint'),columns=columns))
         self.metadata['support_search']=dict(reference=list(map(float,ground)),candidates=len(candidates),
-            admitted=len(views),pending=pending,checked=checked_total,batch_checked=checked,rejected=rejected)
+            admitted=len(views),pending=pending,checked=checked_total,batch_checked=checked,rejected=rejected,
+            gap_regions=len(recovery.entries),exhausted_gap_regions=sum(
+                e['failures']>=2 for e in recovery.entries.values()))
         # Recover one concrete rejected support at a time. Combining all
         # footprints and keeping the nearest gaps can select unrelated walls.
         repairable=[r for r in rejections.values() if r[3].get('unknown_blockers') and
-                    not rejection_score(r)[0]]
-        best=min(repairable,key=rejection_score) if repairable else None
-        focused=list(best[3].get('unknown_blockers',())) if best else blockers
+                    not rejection_score(r)[0] and r[3].get('recovery_eligible',True)]
+        best=next((r for r in sorted(repairable,key=rejection_score)
+                   if not allow_partial or recovery.available(recovery.requirement(
+                       (*r[2][:2],r[2][2]+self.reference_height))['missing'])),None)
+        focused=list(best[3].get('unknown_blockers',())) if best else []
         if allow_partial and not views and not pending:
             for point,stamp in progress['progress_candidates'].items():
                 if self._arrival_geometry((*point[:2],point[2]+self.reference_height),.15)[2]!=stamp:continue
+                requirement=recovery.requirement((*point[:2],point[2]+self.reference_height))
+                if requirement['unsafe'] or not recovery.available(requirement['missing']):continue
                 if any(math.dist(point[:2],p[:2])<.30 for p in views):continue
                 views.append([*point,math.atan2(point[1]-ground[1],point[0]-ground[0])])
                 if len(views)>=6:break
             self.metadata['support_search']['progress_only_candidates']=len(views)
         return views,m.merge_unknown_blockers(focused,ground),pending
+
+    def _support_recovery(self):
+        from .support_recovery import SupportRecovery
+        state=getattr(self,'_support_recovery_state',None)
+        if state is None or state.map is not self.map:
+            state=self._support_recovery_state=SupportRecovery(self)
+        return state
 
     def complete_observation(self, buffer, version, cluster_id, revision, point):
         self.prepare(buffer,version)
@@ -567,6 +609,25 @@ class OnlinePct:
 
     def observation_task(self, buffer, version, operation, cid, xyz, yaw, half_angle, blockers=None):
         self.prepare(buffer,version)
+        if operation.startswith('support_recovery_'):
+            state=self._support_recovery()
+            if operation=='support_recovery_permit':
+                if not blockers or len(blockers)<2:return dict(ready=False,reason='support_progress_unavailable')
+                return state.permit(xyz,blockers[0],blockers[1],blockers[2:])
+            points=state.points(xyz,blockers)
+            if operation=='support_recovery_begin':
+                if not state.available(points):return dict(ready=False,reason='support_gap_exhausted')
+                if points:state.begin(points)
+                return dict(ready=True,reason='support_gap_tracked')
+            if operation=='support_recovery_available':
+                if self._arrival_area(xyz,.15,None)['ready']:
+                    return dict(ready=True,reason='support_parking_ready')
+                return dict(ready=state.available(points),reason='support_gap_availability')
+            if operation=='support_recovery_note' and self._arrival_area(xyz,.15,None)['ready']:
+                return dict(ready=True,reason='support_parking_ready',no_progress=0)
+            if operation in ('support_recovery_note','support_recovery_defer'):
+                return state.note(points,exhausted=operation=='support_recovery_defer')
+            raise ValueError('invalid support recovery operation')
         if operation=='refresh_ascent_search':
             self._ascent_selection=None
             self._support_passes.clear();self._support_admissions.clear()
@@ -576,6 +637,7 @@ class OnlinePct:
             if selection is None or selection['selected'] is None:
                 return dict(ready=False,reason='ascent_slices_exhausted')
             selection['failed'].add(selection['selected'])
+            selection.setdefault('failed_stamps',{})[selection['selected']]=self._ascent_stamp(selection['selected'])
             remaining=[k for k in selection['layers'] if k not in selection['failed']]
             return dict(ready=bool(remaining),reason='try_next_ascent_slice' if remaining else 'ascent_slices_exhausted',
                         rejected=sorted(selection['failed']))
@@ -790,6 +852,86 @@ class OnlinePct:
     def plan_surface(self, buffer, version, start, target, floor=None):
         return self.plan(buffer,version,start,target,floor,goal_height_tolerance=.02)
 
+    def _startup_escape(self,start,target,options,metadata):
+        """Authorize a bounded local SCAN attempt, never a PCT support route.
+
+        Stable contacts are transient origin evidence. Missing cells stay
+        missing; SCAN must generate/execute its own collision-checked motion.
+        """
+        check=dict(ready=False,reason='startup_contact_evidence_invalid',path_validated=False)
+        metadata['startup_escape']=check
+        contacts=np.asarray(options.get('startup_contacts',()),dtype=float)
+        a,b=np.asarray(start,float),np.asarray(target,float)
+        if contacts.shape!=(4,3) or not np.isfinite(contacts).all():return False
+        g=float(np.median(contacts[:,2]))
+        if (np.ptp(contacts[:,2])>.05 or np.max(np.linalg.norm(contacts[:,:2]-a[:2],axis=1))>.75 or
+                not .20<=a[2]-g<=.65):return False
+        if metadata['start_check'].get('reason') not in ('no_ground_sample','unknown_footprint'):
+            check['reason']='startup_origin_not_blind';return False
+        length=float(np.linalg.norm(b[:2]-a[:2]))
+        if not .25<=length<=2. or abs(b[2]-self.reference_height-g)>.05+1e-7:
+            check['reason']='startup_target_outside_local_level';return False
+        pose_search=self.map.frontier_index.observation_model.pose_search
+        tolerance=float(options.get('xy_tolerance',.15))
+        radius=self.map.settings.robot_radius+self.map.settings.safety_margin+tolerance
+        parking=pose_search._arrival_stop(b,radius)[2]
+        metadata['target_parking']=parking
+        if not parking['ready']:
+            check['reason']='startup_target_'+parking['reason'];return False
+        if options.get('stop_validator') is not None and not options['stop_validator'](tuple(b)):
+            check['reason']='startup_stop_constraint';return False
+        from .navigation_evidence import footprint_status
+        m=self.map;layer=math.floor((g-m.settings.origin_z)/m.settings.slice_dh)+1
+        cells=set();missing=0
+        for t in np.linspace(0.,1.,int(math.ceil(length/.05))+1):
+            body=a+t*(b-a)
+            for x,y,_ in m.footprint_cells(body,radius):cells.add((x,y))
+        for xy in cells:
+            state,row=footprint_status(m,layer,xy,g)
+            if m.ground_band_obstacle(xy,g) or state=='unsafe':
+                check.update(reason='startup_known_corridor_conflict',conflict=list(xy));return False
+            if state=='missing':
+                if np.linalg.norm(np.asarray(m.position((layer,*xy)))-a[:2])>1.25:
+                    check['reason']='startup_missing_outside_blind_region';return False
+                missing+=1
+            elif abs(float(row['G'])-g)>.05+1e-7 or row['passage_cost']>=50:
+                check.update(reason='startup_known_corridor_conflict',conflict=list(xy));return False
+        check.update(ready=True,reason='startup_scan_local_escape',contact_ground=g,
+                     missing_cells=missing,max_distance=2.,blind_radius=1.25)
+        metadata.update(path_validated=False,execution_mode='scan_startup_escape')
+        return True
+
+    def plan_navigation(self,buffer,version,start,target,options=None):
+        """Sole task-navigation entry: complete first, then maximum safe progress.
+
+        Task constraints filter candidate stops inside the native selection,
+        not after a single provisional endpoint has already been chosen.
+        """
+        options=dict(options or {})
+        reason,route,metadata=self.plan(buffer,version,start,target,options.get('floor'),
+            goal_height_tolerance=.02,collect_blockers=True,dense=True,
+            budget=options.get('budget'),allow_partial=True,
+            minimum_stop_ground=options.get('minimum_stop_ground'),navigation_options=options)
+        if (reason=='pct_unsafe_start' and options.get('startup_contacts') and
+                self._startup_escape(start,target,options,metadata)):
+            reason,route='pct_startup_escape',[list(target)]
+        parking=metadata.get('target_parking',{})
+        if reason!='ok' and not parking.get('ready',True):
+            metadata['unknown_blockers']=self.map.merge_unknown_blockers(
+                list(metadata.get('unknown_blockers',[]))+list(parking.get('unknown_blockers',[])),start)
+        arrival=metadata.get('arrival_area',{})
+        if reason!='ok' and not arrival.get('ready',True):
+            metadata['unknown_blockers']=self.map.merge_unknown_blockers(
+                list(metadata.get('unknown_blockers',[]))+list(arrival.get('unknown_blockers',[])),start)
+        if not route and reason!='pct_planning_timeout' and metadata.get('complete_rejection'):
+            reason=metadata['complete_rejection']
+        outcome='start_recovery' if reason=='pct_startup_escape' else 'complete' if reason=='ok' else 'partial' if reason=='pct_partial_route' else (
+            'invalid_start' if reason=='pct_unsafe_start' else
+            'retry' if reason in ('pct_planning_timeout','pct_backend_unavailable') else 'blocked')
+        metadata.update(navigation_interface='complete_then_maximum_progress',navigation_outcome=outcome,
+                        final_target=list(target),segment_target=route[-1] if route else None)
+        return reason,route,metadata
+
     def plan_surface_with_blockers(self, buffer, version, start, target, floor=None):
         return self.plan(buffer,version,start,target,floor,goal_height_tolerance=.02,collect_blockers=True)
 
@@ -824,7 +966,7 @@ class OnlinePct:
 
     def plan(self, buffer, version, start, target, floor=None, *, goal_height_tolerance=None,
              collect_blockers=False, dense=False, budget=None,allow_partial=False,accept_goal=True,
-             minimum_stop_ground=None):
+             minimum_stop_ground=None,navigation_options=None):
         deadline=None if budget is None else time.monotonic()+max(0.,budget)
         self.prepare(buffer, version)
         start_check=self._admission(start,floor=floor,collect_blockers=collect_blockers)
@@ -844,22 +986,49 @@ class OnlinePct:
         ground_goal = np.asarray(target, dtype=float).copy()
         ground_start[2] -= self.reference_height
         ground_goal[2] -= self.reference_height
-        def stopping(point):
+        options=navigation_options or {}
+        tolerance=float(options.get('xy_tolerance',.15))
+        def stopping(point,complete=False):
             body=(*point[:2],point[2]+self.reference_height)
             search=self.map.frontier_index.observation_model.pose_search
-            _,_,revision=search._arrival_geometry(body,.15)
-            radius=self.map.settings.robot_radius+self.map.settings.safety_margin+.15
+            _,_,revision=search._arrival_geometry(body,tolerance)
+            radius=self.map.settings.robot_radius+self.map.settings.safety_margin+tolerance
             result=search._arrival_stop(body,radius)[2]
+            if result['ready'] and options.get('stop_validator') is not None:
+                if not options['stop_validator'](body):
+                    result=dict(result,ready=False,reason='navigation_stop_constraint')
+            if result['ready'] and not complete and options.get('partial_stop_validator') is not None:
+                if not options['partial_stop_validator'](body):
+                    result=dict(result,ready=False,reason='partial_stop_constraint')
+            if complete:metadata['target_parking']=result
             return result['ready'],revision
+        def complete_check(points):
+            body=np.asarray(points[-1],float).copy();body[2]+=self.reference_height-.5
+            ready,_=stopping(body-[0.,0.,self.reference_height],complete=True)
+            result=dict(ready=ready,reason='navigation_parking_ready' if ready else 'navigation_stop_constraint')
+            if ready and options.get('require_observation',False):
+                heading=options.get('heading')
+                if heading is None:heading=math.atan2(target[1]-start[1],target[0]-start[0])
+                result=self._arrival_area(body,tolerance,heading)
+                if result['ready'] and len(points)>1:
+                    prior=next((p for p in reversed(points[:-1]) if np.linalg.norm(body[:2]-p[:2])>1e-6),points[0])
+                    approach=math.atan2(body[1]-prior[1],body[0]-prior[0])
+                    if abs(math.remainder(approach-heading,2*math.pi))>.35:
+                        result=self._arrival_area(body,tolerance,approach)
+            metadata['arrival_area']=result
+            if not result['ready']:
+                metadata['complete_rejection']=result['reason']
+            return bool(result['ready'])
         if allow_partial and accept_goal and goal_check['ready']:
-            parking,_=stopping(ground_goal)
+            parking,_=stopping(ground_goal,complete=True)
             metadata['goal_parking_ready']=parking
             accept_goal=parking
         route = self.planner.plan(ground_start, ground_goal, optimize=False,
                                   start_check=start_check, goal_check=goal_check, floor=floor,
                                   collect_blockers=collect_blockers, dense=dense, deadline=deadline,
                                   allow_partial=allow_partial,stop_check=stopping,accept_goal=accept_goal,
-                                  minimum_stop_ground=minimum_stop_ground)
+                                  minimum_stop_ground=minimum_stop_ground,
+                                  complete_check=complete_check if navigation_options is not None else None)
         metadata['anchor_search'] = self.planner.search_diagnostics
         if collect_blockers:
             metadata['unknown_blockers']=self.planner.search_diagnostics.get('unknown_blockers',[])
@@ -870,7 +1039,7 @@ class OnlinePct:
                     'pct_route_disconnected'), [], metadata
         route = np.asarray(route, dtype=float).copy()
         # Project wrapper exports ground + 0.50. Translate its reference once;
-        # RDP and native A* remain exactly the project's implementation.
+        # Native A* vertices remain unchanged; SCAN owns continuous execution.
         route[:, 2] += self.reference_height - 0.50
         if not np.isfinite(route).all():
             return 'pct_invalid_route', [], metadata

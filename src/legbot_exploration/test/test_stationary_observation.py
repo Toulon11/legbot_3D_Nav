@@ -41,6 +41,26 @@ def dispatched(m,keys):
 
 
 class StationaryObservationTest(unittest.TestCase):
+    def test_navigation_candidates_continue_past_the_first_128_rejected_stations(self):
+        import numpy as np
+        m=room();engine=m.frontier_index.observation_model.pose_search
+        poses=[(np.asarray((i*.001,0.,.42)),0,True) for i in range(160)]
+        tested=[]
+        def stop(body,*args):
+            tested.append(round(body[0],3))
+            return (),(),dict(ready=body[0]>.149,reason='arrival_missing_footprint')
+        with (patch.object(engine,'_stances',return_value=poses),
+              patch.object(engine,'_arrival_stop',side_effect=stop),
+              patch.object(engine.model,'visible',return_value=np.asarray([True]))):
+            first=engine.navigation_candidates((0.,0.,.42),(0.,0.,0.),[(1.3,0.,.1)])
+            self.assertTrue(first['pending']);self.assertFalse(first['poses'])
+            self.assertLessEqual(first['checked'],128)
+            for _ in range(20):
+                result=engine.navigation_candidates((0.,0.,.42),(0.,0.,0.),[(1.3,0.,.1)])
+                if result['poses']:break
+            self.assertTrue(result['poses'])
+            self.assertEqual(len(tested),len(set(tested)))
+
     def test_saved_route_keeps_its_task_scope_when_global_query_replaces_local_cursor(self):
         m=room();keys=members(m);a=OnlinePct(str(PCT));a.map=m;a.prepare(b'',1)
         index=m.frontier_index;cid=index.task_id(next(iter(keys)))

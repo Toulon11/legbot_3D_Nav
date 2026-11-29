@@ -29,6 +29,54 @@ def create(points,num=1):
 
 
 class FrontierIndexTest(unittest.TestCase):
+    def test_route_comparison_queries_distinct_tasks_without_consuming_attempts(self):
+        holes={(0,0),(7,0),(0,7)}
+        m=create(floor(hole=holes,bound=12));index=m.frontier_index
+        base=(0.,-.5,0.);band=(0.,.08)
+        def observes(members,*args,**kwargs):
+            index.observer_cache.last_views={base:dict(yaw=0.,gain=len(members))}
+            return [list(base)]
+        for window in ((1.,.5,.5),None):
+            with self.subTest(window=window),patch.object(index,'_observers',side_effect=observes):
+                args=dict(base=base,floor=band,window_size=window)
+                selected=[];attempts=[]
+                for _ in range(3):
+                    result=index.query(**args,excluded_clusters=selected)
+                    offered=[c for c in result['clusters'] if c['observations']]
+                    self.assertEqual(len(offered),1)
+                    cid=offered[0]['id']
+                    self.assertNotIn(cid,selected)
+                    self.assertEqual(offered[0]['attempt'],1)
+                    selected.append(cid);attempts.append(index.begin_floor_attempt(cid))
+                self.assertEqual(len(set(selected)),3)
+                self.assertTrue(all(attempt is not None for attempt in attempts))
+                self.assertFalse(index.floor_failures or index.floor_blacklist or index.floor_local_failures)
+                # Exclusions expire with this comparison, even if the saved
+                # long route is the only feasible route and must be used.
+                again=index.query(**args)
+                self.assertEqual(next(c['id'] for c in again['clusters'] if c['observations']),selected[0])
+
+    def test_comparison_excludes_slice_aliases_and_preserves_suspended_view(self):
+        from legbot_exploration.pct_frontier_index import FloorViewSearch
+        m=create(floor(hole={(0,0),(7,0)},bound=12));index=m.frontier_index
+        tasks,_,_,_=index.physical_tasks()
+        excluded=set(tasks)
+        cid=min(excluded);members=tasks[cid]['members']
+        search=FloorViewSearch(cid,(),{k:index.nodes[k] for k in members})
+        search.elapsed=.3
+        index.floor_view_searches[cid]=search
+        # An alternative cut of the same boundary must not count as a new
+        # physical cluster. Its excluded cached search cannot keep this query pending.
+        alias=max(excluded)+1
+        index.duplicate_groups[alias]=frozenset(excluded)
+        with patch.object(index,'_observers',side_effect=AssertionError('excluded task evaluated')):
+            result=index.query((0.,-.5,0.),floor=(0.,.08),excluded_clusters=[alias],
+                floor_selection=(None,None,.15,2.,4.,.4))
+        self.assertFalse(result['clusters'] or result['query_pending'])
+        self.assertIs(index.floor_view_searches[cid],search)
+        self.assertEqual(search.elapsed,.3)
+        self.assertFalse(index.floor_failures or index.floor_blacklist)
+
     def test_pose_visibility_cache_survives_a_base_cell_change(self):
         import time
         m=create(floor(hole={(0,0)},bound=15));index=m.frontier_index

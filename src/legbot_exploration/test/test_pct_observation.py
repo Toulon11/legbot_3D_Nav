@@ -7,6 +7,17 @@ from legbot_exploration.pct_observation import ObservationModel, ray_columns
 
 
 class ObservationTests(unittest.TestCase):
+    def test_target_surface_noise_is_not_occlusion_but_wall_in_target_column_is(self):
+        m=self.mapping();v=m.frontier_index.observation_model
+        sensor=np.asarray((.35,0.,.52));target=np.asarray((1.5,0.,0.))
+        original=v.column_blockers
+        with patch.object(v,'column_blockers',side_effect=lambda xy:
+                          ((-.1,.01),) if xy==(15,0) else original(xy)):
+            self.assertFalse(v.ray_blocked(sensor,target))
+        with patch.object(v,'column_blockers',side_effect=lambda xy:
+                          ((0.,.4),) if xy==(15,0) else original(xy)):
+            self.assertTrue(v.ray_blocked(sensor,target))
+
     def mapping(self,holes=((15,0),),**settings):
         m=FixedLayerMap(MapSettings(maturity_min_points=3,robot_radius=0.,safety_margin=0.,**settings))
         points=np.array([(x*.1,y*.1,0.) for x in range(-20,21) for y in range(-20,21)
@@ -155,14 +166,14 @@ class ObservationTests(unittest.TestCase):
 
     def test_known_wall_occludes_expected_ground(self):
         m=self.mapping();v=m.frontier_index.observation_model
-        m.integrate(np.array([[.8,0,.3]]*3));m.build()
+        m.columns[(8,0)].remember_obstacles([.2,.5],m.settings.minimum_clearance)
         self.assertFalse(v.visible([0,0,0],0,[[1.5,0,0]])[0])
 
     def test_cached_open_ray_is_invalidated_by_a_first_wall_hit(self):
         m=self.mapping();v=m.frontier_index.observation_model
         self.assertTrue(v.visible([0,0,0],0,[[1.5,0,0]])[0])
         self.assertTrue(v.visible([0,0,0],0,[[1.5,0,0]])[0])
-        m.integrate(np.array([[.8,0,.3]]));m.build()
+        m.columns[(8,0)].remember_obstacles([.2,.5],m.settings.minimum_clearance)
         self.assertFalse(v.visible([0,0,0],0,[[1.5,0,0]])[0])
 
     def grid_barrier(self,mapping,key):
@@ -172,24 +183,31 @@ class ObservationTests(unittest.TestCase):
         return patch.object(mapping,'observed_cell',side_effect=lambda candidate:
                             row if tuple(candidate)==key else original(candidate))
 
-    def test_known_obstacle_grid_blocks_even_when_lidar_ray_passes_above_returns(self):
+    def optical_barrier(self,mapping,key):
+        model=mapping.frontier_index.observation_model;original=model.column_blockers
+        return patch.object(model,'column_blockers',side_effect=lambda xy:
+                            ((0.,.8),) if tuple(xy[:2])==key[1:] else original(xy))
+
+    def test_mobility_cost_is_not_an_optical_wall_above_the_returns(self):
         m=self.mapping();v=m.frontier_index.observation_model
         sensor=np.array([m.settings.ground_lidar_x,0.,.52]);target=[1.5,0.,0.]
         self.assertFalse(v.ray_blocked(sensor,target))
         self.assertTrue(v.visible([0.,0.,0.],0.,[target])[0])
         with self.grid_barrier(m,(1,8,0)):
             self.assertFalse(v.ray_blocked(sensor,target),'optical ray alone cannot reject this view')
-            self.assertFalse(v.visible([0.,0.,0.],0.,[target])[0])
+            self.assertTrue(v.visible([0.,0.,0.],0.,[target])[0])
         self.assertTrue(v.visible([0.,0.,0.],0.,[target])[0],
                         'removing a grid obstacle must invalidate the rejected visibility cache too')
 
-    def test_lower_cut_wall_band_blocks_high_cut_view_and_invalidates_its_cache(self):
+    def test_only_wall_band_intersecting_sensor_ray_invalidates_visibility(self):
         m=self.mapping();v=m.frontier_index.observation_model;target=[[1.5,0.,0.]]
         self.assertTrue(v.visible([0.,0.,0.],0.,target)[0])
         column=m.columns[(4,0)]
         column.remember_obstacles([.18,.4],m.settings.minimum_clearance)
         self.assertIsNone(column.obstacle_at(.5),'wall stops below the selected cut')
         self.assertTrue(m.ground_band_obstacle((4,0),0.))
+        self.assertTrue(v.visible([0.,0.,0.],0.,target)[0],'ray passes above the low band')
+        column.remember_obstacles([.18,.6],m.settings.minimum_clearance)
         self.assertFalse(v.visible([0.,0.,0.],0.,target)[0])
 
     def test_ascending_view_does_not_treat_cumulative_tread_rise_as_a_wall(self):
@@ -221,13 +239,13 @@ class ObservationTests(unittest.TestCase):
         m=self.mapping();v=m.frontier_index.observation_model
         target=[[1.5,1.5,0.]]
         self.assertTrue(v.visible([0.,0.,0.],np.pi/4,target)[0])
-        with self.grid_barrier(m,(1,8,7)):
+        with self.optical_barrier(m,(1,8,7)):
             self.assertFalse(v.visible([0.,0.,0.],np.pi/4,target)[0])
 
     def test_pose_search_rejects_target_across_known_grid_obstacle(self):
         m=self.mapping();v=m.frontier_index.observation_model
         base=np.array([0.,0.,.32])
-        with self.grid_barrier(m,(1,8,0)):
+        with self.optical_barrier(m,(1,8,0)):
             result=v.pose_search.observation_poses(base,(0.,0.,0.),[[1.5,0.,0.]],
                 stances=[(base,0,True)],headings=[0.],diagnostics=True)
             self.assertFalse(result['poses'],result)
@@ -236,7 +254,7 @@ class ObservationTests(unittest.TestCase):
     def test_partial_cluster_only_credits_unblocked_targets(self):
         m=self.mapping();v=m.frontier_index.observation_model
         targets=[[1.5,0.,0.],[1.5,.7,0.]];base=np.array([0.,0.,.32])
-        with self.grid_barrier(m,(1,8,0)):
+        with self.optical_barrier(m,(1,8,0)):
             np.testing.assert_array_equal(v.visible([0.,0.,0.],0.,targets),[False,True])
             result=v.pose_search.observation_poses(base,(0.,0.,0.),targets,
                 stances=[(base,0,True)],headings=[0.])
@@ -248,7 +266,7 @@ class ObservationTests(unittest.TestCase):
         m=self.mapping(holes={(15,0),(15,1),(15,2)},fast_min_visible_cells=1);index=m.frontier_index
         v=index.observation_model;base=np.array([0.,0.,.32]);point=(0.,0.,0.)
         cid=index.task_id(next(iter(index.by_column[(15,0)])))
-        with self.grid_barrier(m,(1,8,0)):
+        with self.optical_barrier(m,(1,8,0)):
             found=v.pose_search.observation_poses(base,(0.,0.,0.),
                 [[1.5,0.,0.],[1.5,.2,0.]],stances=[(base,0,True)],headings=[0.])
             view=found['views'][tuple(base)]
@@ -269,7 +287,7 @@ class ObservationTests(unittest.TestCase):
         self.assertTrue(v.visible([0,0,0],0,[[1.5,0,0]])[0])
         column=m.columns[(8,0)]
         for _ in range(3):column.add(.26,.05,3,orientation=-2)
-        column.remember_obstacles([.26],m.settings.minimum_clearance)
+        column.remember_obstacles([.26,.4],m.settings.minimum_clearance)
         self.assertFalse(v.visible([0,0,0],0,[[1.5,0,0]])[0])
 
     def test_ray_checks_cells_touched_at_grid_corners(self):

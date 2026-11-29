@@ -32,7 +32,12 @@ ExplorationController::ExplorationController(
     ExplorationSettings options, ExplorationOutput output,
     std::shared_ptr<SharedLayerMap> shared, rclcpp::Clock::SharedPtr clock,
     rclcpp::Logger logger, tf2_ros::Buffer *foot_tf)
-    : options_(std::move(options)), output_(std::move(output)), clock_(std::move(clock)),
+    : options_([&] {
+        if(options.planner_mode_!="layer")
+          RCLCPP_WARN(logger,"Global navigation uses unified PCT planning; legacy planner_mode=%s normalized to layer.",
+                      options.planner_mode_.c_str());
+        options.planner_mode_="layer";return std::move(options);
+      }()), output_(std::move(output)), clock_(std::move(clock)),
       logger_(std::move(logger)), foot_tf_(foot_tf), policy_(options_.cross_layer),
       cfg_(options_.map), map_(cfg_), shared_layer_(std::move(shared)),
       goal_progress_gate_(options_.min_new_cells_) {}
@@ -1359,7 +1364,7 @@ void ExplorationController::end_observation(bool success,const std::string &reas
     recovery_settled=result.ready;
     if(recovery_.blocker_recovery_ && recovery_.blocker_recovery_->navigation &&
        reason!="paused" && reason!="manual_override")
-      recovery_exhausted=note_navigation_recovery(result.ready || result.gain>0);
+      recovery_exhausted=note_navigation_recovery(result.ready || result.gain>0,true);
   }
   const bool platform_frontier=observation_task_->platform_frontier;
   auto continuation=std::move(observation_task_->continuation);

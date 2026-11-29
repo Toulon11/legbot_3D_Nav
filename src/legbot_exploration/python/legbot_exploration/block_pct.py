@@ -1,5 +1,4 @@
-"""Native PCT A* backed by a borrowed sparse-map accessor, plus native RDP."""
-from types import SimpleNamespace
+"""Native PCT A* backed by a borrowed sparse-map accessor; preserve all vertices."""
 from collections import OrderedDict
 from functools import partial
 import time
@@ -8,13 +7,13 @@ import weakref
 import numpy as np
 from lib import a_star
 from .map_evidence import same_ground_surface
+from .maximum_progress import MaximumProgress
 
 
 class BlockPlanner:
     def __init__(self, mapping, wrapper_type):
         self.map = mapping
         self.wrapper_type = wrapper_type
-        self.cfg = SimpleNamespace(planner=SimpleNamespace(route_simplify_epsilon=.08))
         self.planner = a_star.Astar()
         if not hasattr(self.planner, 'init_surface_accessor'):
             raise RuntimeError('PCT surface accessor extension missing; rebuild pct_planner')
@@ -27,6 +26,7 @@ class BlockPlanner:
         self._read_blocks=set()
         self._dependency_tiles=set()
         self._progress_stops=OrderedDict()
+        self._previous_routes=OrderedDict()
         # A pybind std::function must not own a bound method that owns this
         # same native planner, which would form an uncollectable cycle.
         self._reader = lambda layer, row, col, floor=None, ref=weakref.ref(self): (
@@ -39,6 +39,58 @@ class BlockPlanner:
         history[tuple(np.round(endpoint,3))]=revision
         self._progress_stops.move_to_end(key)
         while len(self._progress_stops)>32:self._progress_stops.popitem(last=False)
+
+    def _previous_prefix(self, start, target, start_check, floor, stop_check,
+                         minimum_stop_ground, history, deadline, accept_goal,complete_check=None):
+        """Revalidate a forward prefix of an earlier reference in today's map.
+
+        Reuse only from the actual admitted start cell on the same support.
+        No chord to an arbitrary old vertex is invented. All retained edges
+        obey the native accessor's cost, step and shared-clearance conditions.
+        """
+        m=self.map;s=m.settings
+        saved=self._previous_routes.get((tuple(np.round(target,3)),floor))
+        if not saved or stop_check is None:return None
+        policy=MaximumProgress(stop_check,minimum_stop_ground,history)
+        xy=tuple(map(int,m.indices(start)))
+        anchor=next((i for i,(key,h) in enumerate(saved)
+                     if key[1:]==xy and abs(h-start_check['ground_z'])<=.02+1e-7),None)
+        if anchor is None:return None
+        reader=self._reader if floor is None else partial(self._reader,floor=floor)
+        points=[np.asarray((*start[:2],start_check['ground_z']+.5))]
+        previous=None;candidates=[];distance=0.
+        validation_deadline=None if deadline is None else time.monotonic()+max(0.,deadline-time.monotonic())*.7
+        for key,h in saved[anchor:]:
+            if validation_deadline is not None and time.monotonic()>=validation_deadline:break
+            if not(m.first_layer<=key[0]<=m.last_layer):break
+            x=key[1]-int(m.lower[0]);y=key[2]-int(m.lower[1])
+            if not(0<=x<m.upper[0]-m.lower[0] and 0<=y<m.upper[1]-m.lower[1]):break
+            row=reader(key[0]-m.first_layer,x,y)
+            if not(0<=row[0]<=20) or not math.isfinite(row[1]) or abs(row[1]-h)>.02+1e-7:break
+            ceiling=row[4] if self._intervals else float('inf')
+            if previous is not None:
+                old_key,old_height,old_ceiling=previous
+                if max(abs(key[j]-old_key[j]) for j in (1,2))>1:break
+                if abs(row[1]-old_height)>s.step_max+1e-5:break
+                if not(min(ceiling,old_ceiling)-max(row[1],old_height)+1e-7>=s.minimum_clearance):break
+            previous=key,row[1],ceiling
+            point=np.asarray((*m.position(key),row[1]))
+            reference=point.copy();reference[2]+=.5
+            distance+=float(np.linalg.norm(reference[:2]-points[-1][:2]))
+            if np.linalg.norm(reference-points[-1])>1e-7:points.append(reference)
+            if np.linalg.norm(point[:2]-start[:2])<.30:continue
+            final=accept_goal and np.linalg.norm(point-target)<=.021
+            score=(float(np.linalg.norm(point-target)),distance)
+            candidates.append((score,len(points),point,final))
+        # Check the closest validated endpoints first; do not run a full
+        # parking-disk query at every 10 cm vertex on a long cached route.
+        for _,count,point,final in sorted(candidates,key=lambda entry:entry[0]):
+            if deadline is not None and time.monotonic()>=deadline:break
+            if final and complete_check is not None and not complete_check(np.asarray(points[:count])):
+                final=False
+            if not policy.accepts(point,complete=final):continue
+            return np.asarray(points[:count]).copy()
+        return None
 
     def _read_interval(self, layer, row, column, floor=None):
         m=self.map
@@ -153,9 +205,9 @@ class BlockPlanner:
 
     def plan(self, start, target, optimize=False, *, start_check=None, goal_check=None, floor=None,
              collect_blockers=False, dense=False, deadline=None, allow_partial=False, stop_check=None,
-             accept_goal=True, minimum_stop_ground=None):
+             accept_goal=True, minimum_stop_ground=None,complete_check=None):
         if optimize:
-            raise ValueError('online PCT uses native A* and RDP; GPMP is disabled')
+            raise ValueError('online PCT preserves native A* geometry; GPMP is disabled')
         m = self.map
         # Adapter calls pass the checks made under this same map read lock.
         # Direct callers use ground coordinates (reference height zero).
@@ -218,26 +270,26 @@ class BlockPlanner:
         blockers = {}
         progress_key=(tuple(np.round(target,3)),floor)
         history=self._progress_stops.get(progress_key,{}) if allow_partial else {}
+        stopping=MaximumProgress(stop_check,minimum_stop_ground,history)
+        # Reserve a small part of the same request budget for revalidating a
+        # cached prefix, only when one exists. Full search still runs first.
+        prefix_budget=min(.05,max(0.,deadline-time.monotonic())*.1) if (
+            allow_partial and progress_key in self._previous_routes) else 0.
+        search_deadline=deadline-prefix_budget
         def can_stop(k,x,y):
             key=(k+m.first_layer,x+int(m.lower[0]),y+int(m.lower[1]))
             cell=m.observed_cell(key)
             if cell is None or not np.isfinite(cell['G']):return False
-            if minimum_stop_ground is not None and float(cell['G'])<minimum_stop_ground-1e-7:
-                return False
             point=np.asarray((*m.position(key),float(cell['G'])))
-            ready,revision=stop_check(point)
-            physical=tuple(np.round(point,3))
-            if not ready or history.get(physical)==revision:return False
-            if len(history)>=64 and physical not in history:return False
-            return True
+            return stopping.accepts(point)
         radius = m.settings.robot_radius+m.settings.safety_margin
         self.planner.set_blocked_edge_radius(int(np.ceil(3*radius/m.settings.resolution)) if collect_blockers else 0)
         self.planner.set_surface_step_limit(m.settings.step_max)
-        fallback=None
+        fallback=None;fallback_distance=float('inf')
         complete=False
         for first, last in pairs:
             began = time.monotonic()
-            remaining=deadline-began
+            remaining=search_deadline-began
             if remaining <= 0:
                 self.search_diagnostics['timed_out']=True
                 break
@@ -245,7 +297,7 @@ class BlockPlanner:
             initialize(20., m.last_layer-m.first_layer+1,
                 int(shape[0]), int(shape[1]), m.settings.resolution, 1., reader)
             if self._intervals:self.planner.set_passage_clearance(m.settings.minimum_clearance)
-            remaining=deadline-time.monotonic()
+            remaining=search_deadline-time.monotonic()
             if remaining <= 0:
                 self.search_diagnostics['timed_out']=True
                 break
@@ -264,10 +316,21 @@ class BlockPlanner:
                 planning_ms=1000*(time.monotonic()-began)))
             if self.planner.timed_out():self.search_diagnostics['timed_out']=True
             if found:
-                self.search_diagnostics.update(selected_start_layer=first, selected_goal_layer=last)
-                complete=True
-                break
-            partial_cells=self.planner.get_partial_result_matrix() if allow_partial else ()
+                candidate=[(*start[:2],start_check['ground_z']+.5)]
+                for k,x,y in (() if same else self.planner.get_result_matrix()):
+                    key=(int(k+m.first_layer),int(x+m.lower[0]),int(y+m.lower[1]))
+                    candidate.append((*m.position(key),float(m.observed_cell(key)['G'])+.5))
+                if complete_check is None or complete_check(np.asarray(candidate)):
+                    self.search_diagnostics.update(selected_start_layer=first, selected_goal_layer=last)
+                    complete=True
+                    break
+                self.search_diagnostics['complete_rejected']=True
+                if allow_partial and not same and deadline-time.monotonic()>0.:
+                    self.planner.select_maximum_progress(start_index,goal_index,float(target[2]),
+                        can_stop,deadline-time.monotonic())
+                elif deadline-time.monotonic()<=0.:
+                    self.search_diagnostics['timed_out']=True
+            partial_cells=self.planner.get_partial_result_matrix() if allow_partial and not (found and same) else ()
             if collect_blockers:
                 for k, x, y, parent_k, parent_x, parent_y in self.planner.get_blocked_edges().values():
                     key = (k+m.first_layer, x+int(m.lower[0]), y+int(m.lower[1]))
@@ -285,15 +348,46 @@ class BlockPlanner:
                 # A native search offers a partial only after its full search
                 # fails. Keep it while trying the other admitted endpoint
                 # pairs; a later complete route always takes precedence.
-                if fallback is None:
+                k,x,y=map(int,np.rint(partial_cells[-1]))
+                key=(k+m.first_layer,x+int(m.lower[0]),y+int(m.lower[1]))
+                endpoint=np.asarray((*m.position(key),float(m.observed_cell(key)['G'])))
+                distance=float(np.linalg.norm(endpoint-target))
+                if distance<fallback_distance:
                     fallback=(np.asarray(partial_cells).copy(),first,last)
-                if not accept_goal or not goal_check['ready']:
-                    break  # Full-goal admission has already failed.
+                    fallback_distance=distance
+                # Keep searching other admitted anchors within the same
+                # budget; even when final parking is unknown they can expose
+                # a reachable stop closer to the original target.
+        previous_points=None
+        if not complete and allow_partial:
+            previous_points=self._previous_prefix(start,target,start_check,floor,stop_check,
+                                                  minimum_stop_ground,history,deadline,
+                                                  accept_goal and goal_check['ready'],complete_check)
+            if previous_points is not None and fallback is not None:
+                saved_cells,_,_=fallback
+                k,x,y=map(int,np.rint(saved_cells[-1]))
+                key=(k+m.first_layer,x+int(m.lower[0]),y+int(m.lower[1]))
+                row=m.observed_cell(key)
+                endpoint=np.asarray((*m.position(key),float(row['G'])))
+                old_end=previous_points[-1].copy();old_end[2]-=.5
+                if np.linalg.norm(old_end-target)>=np.linalg.norm(endpoint-target)-1e-7:
+                    previous_points=None
+            if previous_points is not None:
+                first,last=start_check['layer'],goal_check['layer']
+                old_end=previous_points[-1].copy();old_end[2]-=.5
+                complete=bool(accept_goal and goal_check['ready'] and np.linalg.norm(old_end-target)<=.021 and
+                              (complete_check is None or complete_check(previous_points)))
+                self.search_diagnostics['route_source']='revalidated_previous_route'
+                self.search_diagnostics.update(selected_start_layer=first,selected_goal_layer=last)
+                if not complete:
+                    fallback=(None,first,last)
+                    self.search_diagnostics['partial_source']='revalidated_previous_route'
         if not complete and fallback is not None:
             partial_cells,first,last=fallback
             same=False
             self.search_diagnostics.update(partial=True,selected_start_layer=first,selected_goal_layer=last,
-                complete_failure='goal_admission' if not accept_goal or not goal_check['ready'] else
+                complete_failure='goal_acceptance' if self.search_diagnostics.get('complete_rejected') else
+                                 'goal_admission' if not accept_goal or not goal_check['ready'] else
                                  'timeout' if self.search_diagnostics.get('timed_out') or self.planner.timed_out() else
                                  'disconnected')
         elif not complete:
@@ -321,12 +415,15 @@ class BlockPlanner:
             key = (last, *map(int, m.indices(target)))
             return np.asarray([m.position(key)+[m.observed_cell(key)['G']+.5]])
         partial_route=self.search_diagnostics.get('partial',False)
-        cells = np.rint(partial_cells if partial_route else self.planner.get_result_matrix()).astype(np.int64)
+        cells = np.rint([] if previous_points is not None else
+                       partial_cells if partial_route else self.planner.get_result_matrix()).astype(np.int64)
         points = []
         for k, x, y in cells:
             key = (int(k+m.first_layer), int(x+m.lower[0]), int(y+m.lower[1]))
             points.append(m.position(key)+[float(m.observed_cell(key)['G'])+.5])
-        if not points:
+        if previous_points is not None:
+            points=previous_points
+        if len(points)==0:
             return None
         points = np.asarray(points)
         if partial_route:
@@ -349,8 +446,18 @@ class BlockPlanner:
                 if forward:missing=forward
             self.search_diagnostics['unknown_blockers']=m.merge_unknown_blockers(
                 missing,endpoint)
-        if allow_partial:
+        if allow_partial and previous_points is None:
             # Keep the actual admitted anchor in the reference, including
             # when A* returns only one new vertex before a stopping point.
             points=np.vstack((np.asarray((*start[:2],start_check['ground_z']+.5)),points))
-        return points if dense else self.wrapper_type._simplify_route(points, self.cfg.planner.route_simplify_epsilon)
+        if complete and previous_points is None and len(cells)<=8192:
+            saved=[((first,*map(int,m.indices(start))),start_check['ground_z'])]
+            for k,x,y in cells:
+                key=(int(k+m.first_layer),int(x+m.lower[0]),int(y+m.lower[1]))
+                saved.append((key,float(m.observed_cell(key)['G'])))
+            self._previous_routes[progress_key]=saved
+            self._previous_routes.move_to_end(progress_key)
+            while len(self._previous_routes)>16:self._previous_routes.popitem(last=False)
+        # Every native edge was checked in this map version. RDP would
+        # introduce new, unchecked chords across corners and stair treads.
+        return points

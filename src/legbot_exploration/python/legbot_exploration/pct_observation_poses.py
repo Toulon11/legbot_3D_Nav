@@ -12,6 +12,60 @@ class ObservationPoseSearch:
         self.model=model
         self.map=model.map
         self._cache=OrderedDict()
+        self._navigation_passes=OrderedDict()
+
+    def navigation_candidates(self, base, attitude, targets, floor=None, tolerance=.15):
+        """Finite, resumable parking search before A* and optical validation.
+
+        A batch is bounded; later ticks continue beyond the first 128 poses.
+        Geometry is revalidated on use. New evidence never restarts a live pass.
+        """
+        m,s=self.map,self.map.settings
+        targets=np.asarray(targets,dtype=float).reshape(-1,3)
+        if not len(targets):return dict(poses=[],pending=False,checked=0,total=0,rejections={})
+        key=(tuple(map(tuple,np.round(targets,3))),floor,float(tolerance))
+        generation=m.support_targets.revision
+        progress=self._navigation_passes.get(key)
+        if (progress is None or math.dist(base[:2],progress['anchor'][:2])>.25 or
+                abs(base[2]-progress['anchor'][2])>s.surface_noise_tolerance or
+                (progress['cursor']>=len(progress['poses']) and progress['generation']!=generation)):
+            progress=dict(anchor=tuple(base),generation=generation,cursor=0,
+                poses=self._stances(np.asarray(base),attitude,targets,floor,None,None,None,limit=None))
+            self._navigation_passes[key]=progress
+            self._navigation_passes.move_to_end(key)
+            while len(self._navigation_passes)>16:self._navigation_passes.popitem(last=False)
+        out=[];rejections={};rejected=[];checked=0;began=time.monotonic()
+        def reject(reason,stand,check=None):
+            rejections[reason]=rejections.get(reason,0)+1
+            if len(rejected)<3:
+                rejected.append(dict(stance=list(map(float,stand)),reason=reason,
+                    unknown_blockers=[list(map(float,p)) for p in (check or {}).get('unknown_blockers',())[:8]]))
+        while progress['cursor']<len(progress['poses']) and checked<128:
+            if checked and time.monotonic()-began>.05:break
+            stand,_,_=progress['poses'][progress['cursor']]
+            progress['cursor']+=1;checked+=1
+            # Cheap optical feasibility before spending an A* attempt. Full
+            # heading-dependent blind-area acceptance remains after routing.
+            ground=stand-[0.,0.,self.reference_height]
+            heading=None;in_field=False
+            margin=tolerance+s.resolution/math.sqrt(2.)
+            for yaw in self._headings(stand,targets,attitude[2],None,True):
+                sensor=self._sensor_pose(stand,attitude[0],attitude[1],yaw)
+                field=self.model.visible(ground,yaw,targets,False,sensor_pose=sensor,range_margin=margin)
+                in_field |= bool(field.any())
+                if field.any() and self.model.visible(ground,yaw,targets,True,
+                        sensor_pose=sensor,range_margin=margin).any():heading=yaw;break
+            if heading is None:
+                reason='lidar_occluded' if in_field else 'no_admissible_lidar_view'
+                reject(reason,stand);continue
+            stop=self._arrival_stop(stand,s.robot_radius+s.safety_margin+tolerance)[2]
+            if not stop['ready']:
+                reject(stop['reason'],stand,stop);continue
+            gap=targets[np.argmin(np.linalg.norm(targets[:,:2]-stand[:2],axis=1))]
+            out.append([*map(float,gap),*map(float,stand),heading,0])
+            if len(out)>=3:break
+        return dict(poses=out,pending=progress['cursor']<len(progress['poses']),
+                    checked=checked,total=len(progress['poses']),rejections=rejections,rejected_poses=rejected)
 
     @property
     def reference_height(self):
@@ -95,12 +149,7 @@ class ObservationPoseSearch:
                 if self.model._tried_heading(ground,heading,completed):
                     if diagnostics:result['view_counts']['repeated_headings']+=1
                     continue
-                sensor_pose=None
-                if roll or pitch:
-                    body=Rotation.from_euler('xyz',(roll,pitch,heading))
-                    mount=Rotation.from_euler('y',s.ground_lidar_pitch)
-                    sensor=stand+body.apply([s.ground_lidar_x,0.,s.ground_lidar_z])
-                    sensor_pose=(*map(float,sensor),*((body*mount).as_matrix().ravel()))
+                sensor_pose=self._sensor_pose(stand,roll,pitch,heading)
                 visible=timed('fov_ms',self.model.visible,ground,heading,targets,False,
                               sensor_pose=sensor_pose,range_margin=range_margin)
                 if diagnostics:
@@ -149,7 +198,15 @@ class ObservationPoseSearch:
             angles.extend((ascent,ascent-.30,ascent+.30,ascent-.60,ascent+.60))
         return tuple(dict.fromkeys(float(math.remainder(h,2*math.pi)) for h in angles))
 
-    def _stances(self, base, attitude, targets, floor, ascent, preferred, motions):
+    def _sensor_pose(self, stand, roll, pitch, heading):
+        if not roll and not pitch:return None
+        s=self.map.settings
+        body=Rotation.from_euler('xyz',(roll,pitch,heading))
+        mount=Rotation.from_euler('y',s.ground_lidar_pitch)
+        sensor=stand+body.apply([s.ground_lidar_x,0.,s.ground_lidar_z])
+        return (*map(float,sensor),*((body*mount).as_matrix().ravel()))
+
+    def _stances(self, base, attitude, targets, floor, ascent, preferred, motions,limit=128):
         m,s=self.map,self.map.settings
         if motions is not None:
             if not motions:return [(base,0,True)]
@@ -201,12 +258,12 @@ class ObservationPoseSearch:
             ring=int(math.hypot(dx,dy)/.4)
             buckets.setdefault((sector,ring),[]).append(point)
         ordered=[]
-        for at in range(128):
+        for at in range(max(map(len,buckets.values()),default=0)):
             batch=[points[at] for points in buckets.values() if len(points)>at]
             if not batch:break
             ordered.extend(sorted(batch,key=lambda p:(choices[p],p)))
-            if len(ordered)>=128:break
-        return [(np.asarray((x,y,z+self.reference_height)),0,True) for x,y,z in ordered[:128]]
+            if limit is not None and len(ordered)>=limit:break
+        return [(np.asarray((x,y,z+self.reference_height)),0,True) for x,y,z in ordered[:limit]]
 
     def _arrival_geometry(self, xyz, xy_tolerance):
         m,s=self.map,self.map.settings
@@ -327,6 +384,15 @@ class ObservationPoseSearch:
         m,s=self.map,self.map.settings
         check=self._admission(xyz,height_tolerance=.02,collect_blockers=True)
         if not check['ready']:
+            # Centre admission can fail on missing support before inspecting
+            # a measured wall in the same stopping disk. Known conflict wins
+            # over missing evidence; it must not nominate a partial approach.
+            height=xyz[2]-self.reference_height
+            occupied=[(x,y) for x,y,_ in m.footprint_cells(xyz,radius)
+                      if m.ground_band_obstacle((x,y),height)]
+            if occupied:
+                return (),(),dict(check,ready=False,reason='arrival_obstacle_footprint',
+                    unsafe_cells=len(occupied),unknown_blockers=[])
             return (),(),dict(check,reason='arrival_'+check['reason'])
         stopping={(x,y) for x,y,_ in m.footprint_cells(xyz,radius)}
         layers=[]

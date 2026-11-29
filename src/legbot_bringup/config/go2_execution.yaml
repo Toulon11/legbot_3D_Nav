@@ -13,7 +13,7 @@ go2_demo_sequencer:
 scan_go2_cmd_adapter:
   ros__parameters:
     # Normal arrival/action completion ramps to zero before reporting success.
-    stop_deceleration: 0.35           # m/s^2, vector magnitude
+    stop_deceleration: 0.30           # m/s^2, same as terminal_deceleration
     stop_yaw_deceleration: 1.0        # rad/s^2
     stop_stable_seconds: 0.30
     stop_max_linear_speed: 0.03       # measured from 0.2 s body-pose history

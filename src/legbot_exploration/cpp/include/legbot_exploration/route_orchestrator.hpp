@@ -43,9 +43,8 @@ struct PlanningGoal {
   bool require_observation = true; // Known support navigation still checks the full stopping disk.
   // Permit a safe intermediate stop only after complete-goal planning fails.
   // Complete routes always outrank partial results, across backends and views.
-  bool allow_partial = false;
   std::optional<double> minimum_stop_ground; // Ascent-only partial endpoint constraint.
-  bool validate_delegate_route=false;
+  std::optional<PctResult> navigation_proposal; // Same-version checked recovery route; no second search.
 };
 
 struct PlannerResult {

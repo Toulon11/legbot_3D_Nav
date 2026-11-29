@@ -1364,7 +1364,7 @@ class PctAdapterTest(unittest.TestCase):
         self.assertEqual(metadata['anchor_search']['goal_layers'], [1])
         self.assertTrue(route)
 
-    def test_native_rdp_output_is_returned_without_post_simplification_map_checks(self):
+    def test_native_vertices_are_preserved_without_rdp_chords(self):
         adapter=OnlinePct(str(PCT),reference_height=.38)
         adapter.configure({'robot_radius':.2,'safety_margin':.05,'maturity_min_points':1})
         floor=np.asarray([(i*.1,j*.1,z) for i in range(-20,21) for j in range(-20,21)
@@ -1372,14 +1372,15 @@ class PctAdapterTest(unittest.TestCase):
         adapter.integrate(memoryview(floor));adapter.prepare(b'',1)
         start=np.asarray([-.8,0.,.38]);target=np.asarray([.8,0.,.38])
         expected=np.asarray(adapter.planner.plan(start-[0,0,.38],target-[0,0,.38],optimize=False)).copy()
+        self.assertGreater(len(expected),10)
         expected[:,2]+=.38-.5
         point_check=adapter.map.point_safe_check
 
         def endpoints_only(point, *args, **kwargs):
             if np.allclose(point,start) or np.allclose(point,target):
                 return point_check(point,*args,**kwargs)
-            # A separate online edge gate would reject this route. Native RDP
-            # output must be passed through without consulting such a gate.
+            # Reuse native node/edge validation in this locked map version.
+            # All native vertices, not newly simplified chords, pass through.
             return {'ready':False,'reason':'unknown_footprint'}
 
         with patch.object(adapter.map,'point_safe_check',side_effect=endpoints_only) as checks:

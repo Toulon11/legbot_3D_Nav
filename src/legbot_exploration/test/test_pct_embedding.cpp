@@ -68,6 +68,14 @@ int main(int argc,char **argv) {
   const auto frontiers=backend.frontiers(1);
   assert(frontiers.valid && frontiers.version==1);
   assert(frontiers.frontier_cells>0 && !frontiers.clusters.empty());
+  std::vector<std::uint64_t> compared_clusters;
+  for(const auto &cluster:frontiers.clusters)compared_clusters.push_back(cluster.id);
+  const auto excluded=backend.frontiers(1,{},0.,std::nullopt,0.,std::nullopt,std::nullopt,
+      false,std::nullopt,std::nullopt,std::nullopt,false,compared_clusters);
+  assert(excluded.valid && excluded.clusters.empty());
+  // A temporary comparison filter must not remove map/frontier evidence.
+  const auto offered_again=backend.frontiers(1);
+  assert(offered_again.valid && offered_again.clusters.size()==frontiers.clusters.size());
   bool observation_planned=false;
   for(const auto &c:frontiers.clusters) for(const auto &point:c.observations) {
     const le::Point body{point[0],point[1],point[2]+0.32};

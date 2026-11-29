@@ -124,7 +124,6 @@ def setup(context):
                 'robot_radius': LaunchConfiguration('scan_robot_radius').perform(context),
                 # 保留近目标的航向与进展判定范围。速度由轨迹跟踪给出。
                 'goal_slowdown_distance': '0.55',
-                'min_walk_speed': '0.08',
             })]),
     ])
     if LaunchConfiguration('start_rviz').perform(context) == 'true':

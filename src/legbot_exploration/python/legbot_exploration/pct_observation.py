@@ -59,6 +59,9 @@ class ObservationModel:
     def column_blockers(self, xy):
         cell=tuple(xy[:2])
         bands=self.map.surface_relations.physical_blockers(cell)
+        column=self.map.columns.get(cell)
+        if column is not None:
+            bands=(*bands,*column.obstacle_intervals)
         if len(xy)>2:
             barrier=self.map.surface_relations.fresh_clearance_barrier(cell,float(xy[2]))
             if barrier is not None:bands=(*bands,barrier)
@@ -124,8 +127,8 @@ class ObservationModel:
         target=np.asarray(target,dtype=float)
         target_xy=tuple(self.map.indices(target))
         for xy,first,last in ray_columns(sensor,target,self.map.settings):
-            if xy==target_xy:
-                continue
+            # Exclude the endpoint, not its whole XY column: a wall earlier
+            # in that last cell still occludes the target surface.
             first,last=max(first,1e-7),min(last,1.-1e-7)
             if first>last:
                 continue
@@ -133,7 +136,9 @@ class ObservationModel:
             if dependencies is not None:
                 dependencies[xy]=bands
             z0,z1=sorted((sensor[2]+first*(target[2]-sensor[2]),sensor[2]+last*(target[2]-sensor[2])))
-            if any(lo<=z1 and hi>=z0 for lo,hi in bands):
+            tolerance=self.map.settings.surface_noise_tolerance+1e-7
+            if any(lo<=z1 and hi>=z0 and not (
+                    xy==target_xy and hi<=target[2]+tolerance) for lo,hi in bands):
                 return True
         return False
 
@@ -174,7 +179,7 @@ class ObservationModel:
             dependencies={(*map(float,point),'selection_layer'):layer}
             for at in np.flatnonzero(valid):
                 target=targets[at]
-                if self.grid_view_blocked(point,target,layer,dependencies):
+                if self.ray_blocked(sensor,target,dependencies):
                     valid[at]=False
                     continue
             self.visibility_cache[key]=(valid.copy(),dependencies)

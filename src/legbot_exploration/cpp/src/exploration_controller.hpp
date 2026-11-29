@@ -289,7 +289,7 @@ class ExplorationController {
   NavigationRun run_navigation_goal(double current);
   NavigationRun defer_navigation_goal(const std::string &reason);
   bool navigation_ascent_superseded();
-  bool note_navigation_recovery(bool useful);
+  bool note_navigation_recovery(bool useful,bool verify_requirement=false);
   PctObservation navigation_dependency(const NavigationGoal &goal);
   bool navigation_target_available(const Point &ground);
   bool resume_deferred_navigation(double current);

@@ -169,6 +169,10 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_native_accessor.py)
   add_test(NAME exploration_navigation_cache COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_navigation_cache.py)
+  add_test(NAME exploration_unified_navigation COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_unified_navigation.py)
+  set_tests_properties(exploration_unified_navigation PROPERTIES TIMEOUT 60
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/test:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:${CMAKE_CURRENT_BINARY_DIR}:$ENV{PYTHONPATH}")
   add_test(NAME exploration_pct_controller COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp>)
   add_test(NAME exploration_pct_observation_ros COMMAND ${Python3_EXECUTABLE}
@@ -240,6 +244,12 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --floor-no-observation)
   add_test(NAME exploration_pct_ordinary_floor_trial COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --ordinary-floor-trial)
+  add_test(NAME exploration_pct_detour_comparison COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --detour-comparison)
+  add_test(NAME exploration_pct_detour_global_comparison COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --detour-global-comparison)
+  set_tests_properties(exploration_pct_detour_comparison exploration_pct_detour_global_comparison PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
   add_test(NAME exploration_pct_bounded_floor_review COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --bounded-floor-review)
   add_test(NAME exploration_pct_low_yield_floor COMMAND ${Python3_EXECUTABLE}
@@ -336,9 +346,11 @@ if(BUILD_TESTING)
     ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH}")
   add_test(NAME exploration_goal_progress COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_goal_progress.py)
-  set_tests_properties(exploration_navigation_cache exploration_goal_progress exploration_pct_adapter exploration_pct_shared_adapter exploration_fixed_layer_map exploration_pct_native_accessor PROPERTIES
+  add_test(NAME exploration_support_recovery COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_support_recovery.py)
+  set_tests_properties(exploration_support_recovery exploration_navigation_cache exploration_goal_progress exploration_pct_adapter exploration_pct_shared_adapter exploration_fixed_layer_map exploration_pct_native_accessor PROPERTIES
     ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH}")
-  set_property(TEST exploration_navigation_cache exploration_goal_progress exploration_pct_adapter exploration_pct_shared_adapter exploration_fixed_layer_map exploration_pct_native_accessor
+  set_property(TEST exploration_support_recovery exploration_navigation_cache exploration_goal_progress exploration_pct_adapter exploration_pct_shared_adapter exploration_fixed_layer_map exploration_pct_native_accessor
     exploration_pct_frontiers exploration_pct_observation exploration_pct_frontier_index exploration_frontier_component_updates
     exploration_pct_local_window exploration_pct_connectivity exploration_pct_gpu_equivalence exploration_parallel_slices
     APPEND PROPERTY ENVIRONMENT_MODIFICATION

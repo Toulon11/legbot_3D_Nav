@@ -27,8 +27,18 @@ class ExplorationPolicy {
   RankedFrontiers rank_frontiers(double current, const Point &ground,
                                 std::optional<double> yaw, const Settings &settings,
                                 double direction_weight);
-  const char *check_ascent(const Point &start, const std::vector<Point> &route,
-                           std::optional<double> departure_height, bool starts_climb) const;
+  const char *check_ascent(
+      const Point &start, const std::vector<Point> &route,
+      std::optional<double> departure_height, bool starts_climb) const {
+    if (starts_climb && !cross_task_.engaged() &&
+        !cross_task_.starts_above_departure(start, route, departure_height))
+      return "stair_route_does_not_climb";
+    // Complete routes already passed native motion/clearance admission. A
+    // historical maximum is not a floor for every vertex of a new route:
+    // even the actual departure support can be below that noisy maximum.
+    // Automatic ascent's partial-stop lower bound is enforced during search.
+    return cross_task_.route_allowed(start, route, departure_height) ? nullptr : "cross_layer_route_regresses";
+  }
   bool observer_failed(const Point &point,double current) const;
   bool adopt_ascent(const Point &start, const std::vector<Point> &route,
                     std::optional<double> departure_height, std::optional<double> yaw, bool scheduled_ascent=false);
@@ -154,6 +164,7 @@ class RecoveryController {
 
  private:
   friend class ExplorationController;
+  bool startup_finished_=false; // Process lifetime: never reopen startup recovery on another floor.
   std::string recovery_last_failure_;
   double recovery_last_target_distance_=0.;
   std::optional<StairReposition> stair_reposition_;

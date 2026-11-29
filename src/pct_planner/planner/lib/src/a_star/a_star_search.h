@@ -100,6 +100,10 @@ class Astar {
   bool SearchTowards(const Eigen::Vector3i& start, const Eigen::Vector3i& goal,
                      double goal_height, StopReader stop, bool accept_goal=true);
   Eigen::MatrixXd GetPartialResultMatrix() const;
+  // Reuse this search's connected states after a complete route fails a
+  // task's final acceptance. No second A* or straight-line connector.
+  void SelectMaximumProgress(const Eigen::Vector3i &start,const Eigen::Vector3i &goal,
+                             double height,StopReader stop,double budget=0.);
 
   std::vector<PathPoint> GetPathPoints() const;
 

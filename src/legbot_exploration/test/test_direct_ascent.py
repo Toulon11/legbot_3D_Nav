@@ -34,6 +34,18 @@ def stepped_ground():
 
 
 class DirectAscentTest(unittest.TestCase):
+    def test_relevant_cut_change_reopens_exhausted_search_but_global_version_does_not(self):
+        a=adapter(stepped_ground());anchor=(-1.,0.,0.)
+        while (layer:=a._ascent_layer(anchor,.08)) is not None:
+            a.observation_task(b'',1,'advance_ascent_slice',0,(-1.,0.,.32),0.,0.)
+        self.assertIsNone(a._ascent_layer(anchor,.08))
+        a.map.support_targets.revision+=1
+        self.assertIsNone(a._ascent_layer(anchor,.08))
+        k=a._ascent_selection['layers'][0]
+        xy=next(iter(a.map.layers[k].blocks))
+        a.map.planning_block_versions[(k,*xy)]=a.map.planning_block_versions.get((k,*xy),0)+1
+        self.assertEqual(a._ascent_layer(anchor,.08),k)
+
     def test_current_known_intervals_remove_cached_markers_and_finish_resolved_route_work(self):
         a=adapter([(x*.1,y*.1,z) for x in range(-15,16) for y in range(-12,13)
                    if (x,y) not in ((2,0),(3,0)) for z in (.1,2.8)])

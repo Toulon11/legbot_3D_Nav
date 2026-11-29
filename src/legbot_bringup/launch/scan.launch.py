@@ -27,10 +27,6 @@ def generate_launch_description():
     actions.append(DeclareLaunchArgument('kp_pos', default_value='0.70'))
     actions.append(DeclareLaunchArgument('kp_yaw', default_value='1.20'))
     actions.append(DeclareLaunchArgument('steer_with_position_error', default_value='false', choices=['true', 'false']))
-    actions.append(DeclareLaunchArgument('min_stair_speed', default_value='0.0'))
-    # Leave policy dead-zone compensation disabled by default.  It must be
-    # measured for each replacement policy before it is enabled.
-    actions.append(DeclareLaunchArgument('min_walk_speed', default_value='0.0'))
     actions.append(DeclareLaunchArgument('goal_slowdown_distance', default_value='0.80'))
     actions.append(DeclareLaunchArgument('max_acc', default_value='0.30'))
     actions.append(DeclareLaunchArgument('finish_dist', default_value='0.40'))
@@ -118,8 +114,6 @@ def generate_launch_description():
             'kp_pos': ParameterValue(LaunchConfiguration('kp_pos'), value_type=float),
             'kp_yaw': ParameterValue(LaunchConfiguration('kp_yaw'), value_type=float),
             'steer_with_position_error': ParameterValue(LaunchConfiguration('steer_with_position_error'), value_type=bool),
-            'min_stair_speed': ParameterValue(LaunchConfiguration('min_stair_speed'), value_type=float),
-            'min_walk_speed': ParameterValue(LaunchConfiguration('min_walk_speed'), value_type=float),
             'goal_slowdown_distance': ParameterValue(LaunchConfiguration('goal_slowdown_distance'), value_type=float),
             'turn_slowdown_angle': ParameterValue(LaunchConfiguration('turn_slowdown_angle'), value_type=float),
             'min_turn_speed_scale': ParameterValue(LaunchConfiguration('min_turn_speed_scale'), value_type=float),

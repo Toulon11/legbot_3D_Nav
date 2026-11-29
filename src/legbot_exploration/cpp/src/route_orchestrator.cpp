@@ -28,6 +28,13 @@ RouteEffort route_effort(const PlannerResult &plan,const XY &start,double gain,
 }
 
 namespace {
+bool startup_escape(const PlanningGoal &goal,const PlannerResult &result) {
+  return result.kind==PlannerKind::scan_direct && goal.mode==ExplorationMode::recovery &&
+      goal.recovery_request==RecoveryRequest::delegate && goal.navigation_proposal &&
+      goal.navigation_proposal->outcome==PctResult::Outcome::start_recovery &&
+      result.reason=="pct_startup_escape" && result.route.points.empty() && result.xyz.size()==1 &&
+      result.xyz==goal.navigation_proposal->points;
+}
 PlannerFailureClass classify_failure(const std::string &reason) {
   if (reason == "ok" || reason=="pct_partial_route")
     return PlannerFailureClass::none;
@@ -94,27 +101,9 @@ std::vector<PlannerResult> plan_candidates(
 std::vector<PlannerResult> plan_map_candidates(
     const PlanningGoal &goal, const PlanningSnapshot &snapshot) {
   std::vector<PlannerResult> results;
-  // Both independent planners receive the same observation position.
-  const XY start{snapshot.base[0], snapshot.base[1]};
-  if (goal.request_occupancy) {
-    PlannerResult occupancy_result;
-    occupancy_result.goal = goal;
-    occupancy_result.kind = PlannerKind::occupancy;
-    occupancy_result.source = "occupancy";
-    occupancy_result.route = plan_occupancy_route(
-        snapshot.grid, start, goal.observation, snapshot.settings,
-        snapshot.scan_obstacles, snapshot.free_observations);
-    occupancy_result.reason = occupancy_result.route.reason;
-    if (occupancy_result.reason == "ok") {
-      occupancy_result.waypoints.assign(
-          occupancy_result.route.points.begin() + 1,
-          occupancy_result.route.points.end());
-    }
-    occupancy_result.failure_class = classify_failure(occupancy_result.reason);
-    results.push_back(std::move(occupancy_result));
-  }
-
-  if (goal.request_layer) {
+  // Task navigation has one geometry backend. Legacy occupancy flags cannot
+  // choose a second global algorithm or bypass interval support admission.
+  {
     PlannerResult layer_result;
     layer_result.goal = goal;
     layer_result.kind = PlannerKind::layer;
@@ -138,64 +127,18 @@ std::vector<PlannerResult> plan_map_candidates(
         } else {
         const Point target=goal.observation_xyz.value_or(Point{goal.observation[0],goal.observation[1],
                            goal.candidate.frontier[2]+snapshot.body_height});
-        PctResult pct;
-        const bool explicit_surface=goal.candidate.source==CandidateSource::layer_frontier;
-        const auto version=shared.current_version.load();
-        const double arrival_heading=goal.observation_yaw.value_or(
-            std::atan2(target[1]-snapshot.base[1],target[0]-snapshot.base[0]));
-        const auto arrival=explicit_surface?(goal.require_observation?
-            shared.pct->arrival_area(version,target,goal.xy_tolerance.value_or(0.),arrival_heading):
-            shared.pct->observation_task(version,"navigation_arrival",0,target,arrival_heading,goal.xy_tolerance.value_or(0.))):
-            PctObservation{};
-        if(explicit_surface && !arrival.ready && !goal.allow_partial) {
-          pct.reason=arrival.reason;
-          pct.metadata="{\"arrival_area\":"+arrival.metadata+"}";
-          pct.goal_safe=false;
-          pct.unknown_blockers=arrival.unknown_blockers;
-        } else {
-          std::optional<double> budget;
-          if(goal.pct_planning_deadline) {
-            const auto now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-            budget=std::max(0.,*goal.pct_planning_deadline-now);
-          }
-          pct=shared.pct->plan(version,snapshot.base,target,explicit_surface,goal.pct_floor,
-                               goal.collect_unknown_blockers || goal.mode==ExplorationMode::cross_layer,
-                               goal.stair_segment,budget,goal.allow_partial,
-                               explicit_surface && !arrival.ready,goal.minimum_stop_ground);
-          layer_result.partial=pct.reason=="pct_partial_route";
-          if(layer_result.partial && !pct.points.empty()) {
-            const auto stop=shared.pct->observation_task(version,"navigation_arrival",0,pct.points.back(),
-                0.,goal.xy_tolerance.value_or(.15));
-            if(!stop.ready) {
-              pct.reason=stop.reason;pct.points.clear();layer_result.partial=false;
-              pct.unknown_blockers=stop.unknown_blockers;
-            }
-          }
-          if(layer_result.partial && !arrival.ready)
-            pct.unknown_blockers.insert(pct.unknown_blockers.end(),arrival.unknown_blockers.begin(),arrival.unknown_blockers.end());
-          if(explicit_surface) {
-            std::string arrival_metadata="\"arrival_area\":"+arrival.metadata;
-            if(pct.reason=="ok" && !pct.points.empty()) {
-              const auto &end=pct.points.back();
-              Point from=snapshot.base;
-              for(auto i=pct.points.rbegin()+1;i!=pct.points.rend();++i) {
-                if(std::hypot(end[0]-(*i)[0],end[1]-(*i)[1])>1e-6) {from=*i;break;}
-              }
-              const double approach=std::atan2(end[1]-from[1],end[0]-from[0]);
-              if(goal.require_observation && std::abs(std::remainder(approach-arrival_heading,2*std::acos(-1.)))>.35) {
-                const auto stop=shared.pct->arrival_area(version,end,goal.xy_tolerance.value_or(0.),approach);
-                arrival_metadata+=",\"arrival_approach_area\":"+stop.metadata;
-                if(!stop.ready) {
-                  pct.reason=stop.reason;
-                  pct.goal_safe=false;
-                  pct.unknown_blockers=stop.unknown_blockers;
-                  pct.points.clear();
-                }
-              }
-            }
-            pct.metadata="{"+arrival_metadata+(pct.metadata.size()>2?","+pct.metadata.substr(1):"}");
-          }
+        PctNavigationOptions options;
+        options.floor=goal.pct_floor;
+        options.minimum_stop_ground=goal.minimum_stop_ground;
+        options.xy_tolerance=goal.xy_tolerance.value_or(.15);
+        options.require_observation=goal.candidate.source==CandidateSource::layer_frontier && goal.require_observation;
+        options.heading=goal.observation_yaw;
+        if(goal.pct_planning_deadline) {
+          const auto now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+          options.budget=std::max(0.,*goal.pct_planning_deadline-now);
         }
+        auto pct=shared.pct->navigate(shared.current_version.load(),snapshot.base,target,options);
+        layer_result.partial=pct.outcome==PctResult::Outcome::partial;
         layer_result.xyz=std::move(pct.points);
         layer_result.start_ground_z=pct.start_ground_z;
         layer_result.unknown_blockers=std::move(pct.unknown_blockers);
@@ -294,18 +237,20 @@ const PlannerResult *select_plan(
         result.goal.attempt_id != goal.attempt_id ||
         result.goal.occupancy_version != goal.occupancy_version ||
         result.goal.layer_version != goal.layer_version || result.goal.recovery_request!=goal.recovery_request ||
-        (result.partial && !goal.allow_partial) || !result.usable())
+        !result.usable())
       continue;
+    if(result.kind==PlannerKind::scan_direct) {
+      if(startup_escape(goal,result))best=&result;
+      continue;
+    }
     if (goal.mode == ExplorationMode::cross_layer &&
         result.kind!=PlannerKind::layer && result.kind!=PlannerKind::observation_turn) continue;
     if (goal.mode == ExplorationMode::recovery) {
       if (result.kind==PlannerKind::observation_turn && goal.recovery_request==RecoveryRequest::turn) {best=&result;continue;}
-      if (result.kind==PlannerKind::scan_direct && goal.recovery_request==RecoveryRequest::delegate) {best=&result;continue;}
       if (result.kind==PlannerKind::recovery_layer && goal.request_layer) best=&result;
       continue;
     }
-    const bool eligible=(result.kind==PlannerKind::layer && goal.request_layer) ||
-        (result.kind==PlannerKind::occupancy && goal.request_occupancy) ||
+    const bool eligible=(result.kind==PlannerKind::layer) ||
         (result.kind==PlannerKind::observation_turn && goal.recovery_request==RecoveryRequest::turn);
     if(!eligible)continue;
     // Backend preference never overrides completion of the requested goal.
@@ -314,10 +259,7 @@ const PlannerResult *select_plan(
       best=nullptr;
     }
     if(result.kind==PlannerKind::observation_turn && goal.recovery_request==RecoveryRequest::turn)best=&result;
-    else if (result.kind == PlannerKind::layer && goal.request_layer)
-      best = &result;
-    else if (result.kind == PlannerKind::occupancy &&
-             goal.request_occupancy && best == nullptr)
+    else if (result.kind == PlannerKind::layer)
       best = &result;
   }
   return best;
@@ -325,7 +267,7 @@ const PlannerResult *select_plan(
 
 bool PathProcessor::load(const PlanningGoal &goal, const PlannerResult &result,
                          bool recovery, const PlanningSnapshot *snapshot) {
-  if (!result.usable() || result.goal.goal_id != goal.goal_id ||
+  if ((result.kind==PlannerKind::scan_direct && !startup_escape(goal,result)) || !result.usable() || result.goal.goal_id != goal.goal_id ||
       result.goal.attempt_id != goal.attempt_id ||
       result.goal.occupancy_version != goal.occupancy_version ||
       result.goal.layer_version != goal.layer_version || result.goal.recovery_request!=goal.recovery_request)
@@ -345,47 +287,14 @@ bool PathProcessor::load(const PlanningGoal &goal, const PlannerResult &result,
   references_.clear();
   shift_start_.reset();
   if(goal.recovery_request==RecoveryRequest::shift) shift_start_=result.route.points.front();
-  if(goal.stair_segment && result.kind==PlannerKind::layer && xyz_.size()>1) {
+  if((result.kind==PlannerKind::layer ||
+      result.kind==PlannerKind::recovery_layer) && xyz_.size()>1) {
+    // One reference, one stopped receipt. Native intermediate vertices,
+    // including sharp corners and treads, belong to SCAN rather than to
+    // separate navigation missions. The actual pose is prepended by SCAN.
+    references_.push_back(xyz_);
     const auto stop=xyz_.back();
-    // SCAN accepts a target alone or a reference with at least two points.
-    if(xyz_.size()>2) references_.emplace_back(xyz_.begin()+1,xyz_.end());
-    xyz_={stop};
-    waypoints_={{stop[0],stop[1]}};
-  } else if(((result.kind==PlannerKind::layer && !recovery) ||
-             (result.kind==PlannerKind::recovery_layer && goal.validate_delegate_route)) && snapshot && xyz_.size()>1) {
-    // Admission has already checked the starting cell. Avoid a stopped mission
-    // to its own grid anchor, then preserve the complete geometry in each run.
-    // Native A* returns its admitted start cell as the first vertex. SCAN
-    // starts the reference at the measured pose instead of stopping at that
-    // cell center. A single-point route still owns its final arrival below.
-    const std::size_t first=1;
-    std::vector<Point> endpoints,run;
-    std::optional<Point> join_anchor;
-    for(std::size_t i=first;i<xyz_.size();++i) {
-      run.push_back(xyz_[i]);
-      bool stop=i+1==xyz_.size();
-      if(!stop) {
-        const auto &previous=i?xyz_[i-1]:snapshot->base;
-        const double ax=xyz_[i][0]-previous[0],ay=xyz_[i][1]-previous[1];
-        const double bx=xyz_[i+1][0]-xyz_[i][0],by=xyz_[i+1][1]-xyz_[i][1];
-        const double length=std::hypot(ax,ay)*std::hypot(bx,by);
-        // Height changes alone are reference geometry, not stop requests.
-        // Keep genuine sharp turns (>75 degrees) as controlled-stop boundaries.
-        stop=length>1e-8 && (ax*bx+ay*by)<std::cos(5.*std::acos(-1.)/12.)*length;
-      }
-      if(stop) {
-        endpoints.push_back(xyz_[i]);
-        // A stop can finish within its XY tolerance before reaching the exact
-        // corner. Retain that corner in the following reference so the new
-        // trajectory cannot shortcut from the actual stop to the next leg.
-        if(join_anchor)run.insert(run.begin(),*join_anchor);
-        references_.push_back(run.size()>1?std::move(run):std::vector<Point>{});
-        join_anchor=xyz_[i];
-        run.clear();
-      }
-    }
-    xyz_=std::move(endpoints);waypoints_.clear();
-    for(const auto &p:xyz_)waypoints_.push_back({p[0],p[1]});
+    xyz_={stop};waypoints_={{stop[0],stop[1]}};
   }
   index_ = 0;
   source_ = result.source;

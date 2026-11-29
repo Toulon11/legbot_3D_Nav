@@ -33,6 +33,8 @@ def main():
     os.environ['ROS_DOMAIN_ID']=str(150+os.getpid()%70)
     os.environ['ROS_LOG_DIR']=tempfile.mkdtemp(prefix='pct_controller_ros_')
     publication_load_test='--publication-load' in sys.argv
+    detour_global_comparison_test='--detour-global-comparison' in sys.argv
+    detour_comparison_test='--detour-comparison' in sys.argv or detour_global_comparison_test
     flat_escape_test='--flat-support-escape' in sys.argv
     home_retry_test='--home-retry' in sys.argv
     home_progress_test='--home-progress' in sys.argv
@@ -76,7 +78,7 @@ def main():
     floor_exploration_test='--floor-exploration' in sys.argv
     fast_floor_test='--fast-floor' in sys.argv
     fast_floor_observation_test='--fast-floor-observation' in sys.argv
-    floor_test=(flat_escape_test or home_mission_test or floor_exploration_test or floor_descent_arrival_test or floor_deferred_test or floor_blacklist_test or
+    floor_test=(detour_comparison_test or flat_escape_test or home_mission_test or floor_exploration_test or floor_descent_arrival_test or floor_deferred_test or floor_blacklist_test or
                 floor_unavailable_test or floor_skip_test or fast_floor_test or fast_floor_observation_test or flat_gap_test or local_stair_probe_test or startup_low_body_test or multilevel_support_test)
     observation_timeout_test='--observation-timeout' in sys.argv
     observation_resolved_test='--observation-resolved' in sys.argv
@@ -97,6 +99,12 @@ def main():
     if publication_load_test:
         command+=['-p','publish_period:=0.1','-p','full_snapshot_period:=0.35',
                   '-p','online_layer_map:graph_preview_enabled:=false']
+    if detour_comparison_test:
+        command+=['-p','legbot_explorer:pct_candidate_round_budget:=3.0',
+                  '-p','legbot_explorer:pct_detour_ratio:=1.05',
+                  '-p','legbot_explorer:pct_detour_excess:=0.1']
+        if detour_global_comparison_test:
+            command+=['-p','legbot_explorer:local_search_radius:=0.2']
     if home_mission_test:
         command+=['-p','legbot_explorer:mission_return_home:=true',
                   '-p','legbot_explorer:mission_target_height:=0.0',
@@ -284,6 +292,16 @@ def main():
                 if expanded_global_first_test:
                     holes={(1.3,j*.1,0.) for j in range(-2,3)}
                 points=[p for p in closed_lower if p not in holes]
+            if detour_comparison_test:
+                # The closest boundary is across the wall. Other physical
+                # clusters include a directly approachable boundary to its left.
+                holes={(13,j,0.) for center in (-10,0,10) for j in range(center-1,center+2)}
+                holes.update({(-25,j,0.) for j in range(24,27)})
+                points=[(i*.1,j*.1,z) for i in range(-35,36) for j in range(-35,36)
+                        for z in (0.,1.5) if (i,j,z) not in holes]*3
+                points += [(i*.1,j*.1,k*.1) for i in range(-36,37) for j in range(-36,37)
+                           if abs(i)==36 or abs(j)==36 for k in range(16)]*3
+                points += [(0.,j*.1,k*.1) for j in range(-22,23) for k in range(16)]*3
             if floor_blind_test:
                 # The actual start has a full body footprint. Every distant
                 # observer's larger near-blind disc extends outside this patch.
@@ -339,6 +357,7 @@ def main():
         base_speed=0.
         base_pause_until=0.
         if floor_test:base_position[:]=[0.,0.,.38]
+        if detour_comparison_test:base_position[:]=[-1.,0.,.38]
         if route_resolved_test:base_position[:]=[-1.3,0.,.38]
         if floor_descent_arrival_test:base_position[:]=[0.,0.,1.86]
         if startup_low_body_test:base_position[:]=[0.,0.,.084]
@@ -402,6 +421,23 @@ def main():
                     return
             raise AssertionError('timeout; last states='+str(states[-2:]))
         try:
+            if detour_comparison_test:
+                import re
+                loaded_feet=4
+                spin_until(lambda:bool(requests) and bool(goals),25)
+                log.flush();log.seek(0);output=log.read()
+                comparison=re.search(r'Floor route comparison clusters=(\d+).*',output)
+                assert comparison and int(comparison[1])==3,output[-6000:]
+                complete=[p for p in plans if p['usable'] and not p['partial']]
+                assert len({p['goal_id'] for p in complete})>=3,complete
+                chosen=next(p for p in complete if p['attempt_id']==requests[0].attempt_id)
+                assert not chosen['partial']
+                if detour_global_comparison_test:
+                    assert any(s.get('pct_selection_scope')=='global' and s.get('pct_frontier_valid') for s in states)
+                assert not any(s.get('pct_reviewing') for s in states)
+                assert not any(s['state']=='pct_floor_handoff_with_deferred_frontiers' for s in states)
+                print('PASS distinct-cluster detour comparison before dispatch; '+comparison[0])
+                return 0
             if stationary_frontier_test:
                 spin_until(lambda:any(s['observation_task_active'] for s in states),15)
                 assert not requests,'safe current stance should not publish a navigation waypoint'
@@ -505,7 +541,12 @@ def main():
                     spin_until(lambda:time.monotonic()>=until,2)
                     ack.publish(request.target);complete.publish(Bool(data=True))
                     if home_progress_test and planned['selection_policy']=='pct_return_home' and partial:
-                        spin_until(lambda:any(s['state']=='navigation_segment_reached' for s in states),8)
+                        # Status has depth 1 and a subsequent replan can replace
+                        # the transient reached state. Assert this task's actual
+                        # matched execution receipt, not a timing-sensitive UI state.
+                        spin_until(lambda:any(e.get('goal_id')==request.goal_id and
+                            e.get('attempt_id')==request.attempt_id and e.get('status')=='succeeded'
+                            for e in executions),8)
                         assert not states[-1]['mission']['returned_home']
                         assert any(s.get('navigation_segment',{}).get('final_goal_pending') for s in states)
                         assert not math.hypot(base_position[0]+1,base_position[1])<=.2
@@ -543,20 +584,50 @@ def main():
                 assert not requests,'untrusted support must not authorize a destination'
                 geometry=states[-1]['pct_map']['geometry_version']
                 loaded_feet=4
-                spin_until(lambda:bool(requests),15)
-                request=requests[0]
-                p=request.target.pose.position
-                assert abs(p.z-.38)<.02,(p.x,p.y,p.z)
-                assert math.hypot(p.x,p.y)>.8,'unknown footprint was fabricated as safe'
+                until=time.monotonic()+1.
+                spin_until(lambda:time.monotonic()>=until,3)
+                assert not requests,'foot forces cannot fabricate the blind footprint or a route'
                 assert states[-1]['pct_map']['geometry_version']==geometry,states[-1]
+                # Only stand up. The .8 m blind disk remains unobserved;
+                # the startup recovery must not depend on invented ground.
+                base_position[2]=.38
+                spin_until(lambda:bool(requests),20)
+                request=requests[0]
+                chosen=next(p for p in plans if p['goal_id']==request.goal_id and
+                            p['attempt_id']==request.attempt_id)
+                assert chosen['planner']=='scan_direct' and chosen['reason']=='pct_startup_escape',chosen
+                assert chosen['backend']['path_validated'] is False,chosen
+                assert not request.reference_points,'local SCAN escape must not carry a fabricated PCT connector'
+                assert states[-1]['pct_map']['geometry_version']==geometry,states[-1]
+                # SCAN failure is matched, retires this endpoint and selects
+                # another local station; a stale failure cannot cancel it.
                 forward(request.target)
+                stamp=request.target.header.stamp.sec*1000000000+request.target.header.stamp.nanosec
+                failure.publish(String(data=str(stamp-1)+'|local_replan_exhausted'))
+                until=time.monotonic()+.2
+                spin_until(lambda:time.monotonic()>=until,2)
+                assert not any(e['status']=='failed' for e in executions),executions
+                failure.publish(String(data=str(stamp)+'|local_replan_exhausted'))
+                spin_until(lambda:len(requests)>=2,12)
+                second=requests[1];p=second.target.pose.position;q=request.target.pose.position
+                assert math.hypot(p.x-q.x,p.y-q.y)>.3,(p,q)
+                forward(second.target)
+                # A success receipt alone cannot fake an actual safe stop.
+                ack.publish(second.target)
+                until=time.monotonic()+.5
+                spin_until(lambda:time.monotonic()>=until,3)
+                assert not any(s['state']=='pct_blocker_delegation_reached' for s in states),states[-1]
+                spin_until(lambda:len(requests)>=3,12)
+                third=requests[2];forward(third.target);p=third.target.pose.position
                 base_position[:]=[p.x,p.y,p.z]
                 until=time.monotonic()+.4
                 spin_until(lambda:time.monotonic()>=until,2)
-                ack.publish(request.target)
-                spin_until(lambda:any(s.get('pct_floor',{}).get('number')==1 for s in states),12)
-                assert abs(states[-1]['pct_floor']['height'])<.02,states[-1]
-                print('PASS crouched startup wakes recovery on stable support without filling the blind footprint')
+                ack.publish(third.target)
+                complete.publish(Bool(data=True))
+                spin_until(lambda:any(s['state'] in ('pct_blocker_start_recovered','pct_blocker_delegation_reached')
+                                     for s in states),15)
+                assert states[-1]['pct_map']['geometry_version']==geometry,states[-1]
+                print('PASS blind startup escapes via SCAN without fabricated G; matched failure retries and actual safe stop resumes PCT')
                 return 0
             if floor_test:
                 spin_until(lambda:any(s.get('pct_floor',{}).get('number')==1 for s in states),20)
@@ -1224,81 +1295,43 @@ def main():
                 print('PASS local timeout stays pending; no global fallback or false completion')
                 return 0
             if occupied_recovery_test:
-                spin_until(lambda:bool(requests),12)
-                assert any(s.get('detail') in ('solid_or_steep_surface','obstacle_footprint',
-                                               'surface_height_mismatch')
-                           for s in states),states[-1]
-                handled=0
-                while True:
-                    request=requests[handled]
-                    forward(request.target)
-                    stamp=request.target.header.stamp
-                    before=len(states)
-                    failure.publish(String(data=f'{stamp.sec*1000000000+stamp.nanosec}|local_replan_exhausted'))
-                    handled+=1
-                    spin_until(lambda:len(requests)>handled or any(
-                        s.get('detail')=='no_other_safe_delegate_goal' for s in states[before:]),10)
-                    if len(requests)==handled:
-                        break
-                    assert handled<8, 'delegation must exhaust the finite observed patch'
+                spin_until(lambda:any(s.get('detail') in ('solid_or_steep_surface','obstacle_footprint',
+                    'surface_height_mismatch') for s in states),20)
                 until=time.monotonic()+1.
                 spin_until(lambda:time.monotonic()>=until,3)
-                assert len(requests)==handled and states[-1]['recovery_phase']=='pct_blocker',states[-1]
-                points=points+[(i*.1,j*.1,1.5) for i in range(-47,-23) for j in range(-11,12)]*3
-                spin_until(lambda:len(requests)>handled,10)
-                assert requests[handled].target.pose.position.x<-2.,requests[handled]
-                assert all(g['recovery_request']=='delegate' for g in goals),goals
-                print('PASS occupied start delegates, waits on exhaustion, and retries a new target after map changes')
+                assert not requests,'an unsafe start cannot delegate an unchecked connection to SCAN'
+                assert states[-1]['pct_safe_cells']>0,'fixture must include a disconnected safe destination'
+                # Test an externally corrected actual pose on the measured
+                # safe patch. This is not a route authorizing escape from the
+                # occupied start; it verifies recovery can wake after repair.
+                base_position[:]=[3.4,0.,1.88]
+                spin_until(lambda:any(s['state']=='pct_blocker_start_recovered' for s in states),12)
+                spin_until(lambda:states[-1]['recovery_phase']=='idle',5)
+                assert not any(p['planner']=='scan_direct' for p in plans),plans
+                # This small isolated patch has no useful observer; restored
+                # start admission must release recovery without inventing one.
+                assert not requests,'safe-start repair does not imply an executable exploration target'
+                print('PASS occupied start blocks unchecked motion; corrected actual pose releases recovery for normal scheduling')
                 return 0
             if recovery_test:
                 spin_until(lambda:any(s['state'] in ('pct_unsafe_start','pct_map_without_safe_surface')
                                       for s in states),20)
-                assert not waypoints, 'sparse strip must not become an unverified weak destination'
-                points=[(i*.1,j*.1,1.5) for i in range(20,81) for j in range(-25,26)]
-                spin_until(lambda:bool(waypoints),25)
-                spin_until(lambda:bool(plans) and bool(goals))
-                delegated=[p for p in plans if p['planner']=='scan_direct']
-                assert delegated and delegated[-1]['usable'],plans[-3:]
-                assert delegated[-1]['backend']['path_validated'] is False,delegated[-1]
-                assert delegated[-1]['recovery_request']=='delegate'
-                assert delegated[-1]['backend']['goal_check']['ready']
-                assert 'parking_radius' not in delegated[-1]['backend']
-                assert requests[0].has_xy_tolerance and abs(requests[0].xy_tolerance-.15)<1e-9
-                assert ((waypoints[0].pose.position.x-base_position[0])**2+
-                        (waypoints[0].pose.position.y-base_position[1])**2)**.5>requests[0].xy_tolerance, 'delegated goal cannot produce displacement'
-                assert not any(p['planner']=='recovery_layer' and p.get('recovery_request')=='position' for p in plans), 'blind start repeatedly entered position A*'
-                assert not routes[-1].poses or len(routes[-1].poses)==1,'fabricated validated line'
-                first=waypoints[0];forward(first)
-                until=time.monotonic()+.15;spin_until(lambda:time.monotonic()>=until,2)
-                stamp=first.header.stamp.sec*1000000000+first.header.stamp.nanosec
-                failure.publish(String(data=str(stamp-1)+'|execution_no_progress'))
-                until=time.monotonic()+.15;spin_until(lambda:time.monotonic()>=until,2)
-                assert not any(e['status']=='failed' for e in executions)
-                failure.publish(String(data=str(stamp)+'|execution_no_progress'))
-                spin_until(lambda:any(e['status']=='failed' for e in executions))
-                assert executions[-1]['requested_xy_tolerance']==.15,executions[-1]
-                assert executions[-1]['source']=='recovery_scan_direct',executions[-1]
-                spin_until(lambda:len(waypoints)>=2,8)
-                second=waypoints[1]
-                assert math.hypot(second.pose.position.x-first.pose.position.x,
-                                  second.pose.position.y-first.pose.position.y)>=.39,waypoints
-                forward(second)
-                # A validly stamped goal receipt cannot end recovery if
-                # fresh odometry still shows the robot at the unsafe start.
-                ack.publish(second)
-                spin_until(lambda:len(waypoints)>=3,8)
-                third=waypoints[2]
-                assert any(s['state']=='pct_delegate_stop_unverified' for s in states),states[-1]
-                assert not any(s['state']=='pct_blocker_delegation_reached' for s in states)
-                assert all(g['recovery_request']=='delegate' for g in goals),goals
-                forward(third)
-                stop=third.pose.position
-                base_position[:]=[stop.x,stop.y,stop.z]
-                ack.publish(third)
-                spin_until(lambda:any(s['state']=='pct_blocker_delegation_reached' for s in states),8)
-                assert next(s for s in reversed(states) if s['state']=='pct_blocker_delegation_reached')[
-                    'recovery_phase']=='idle'
-                print('PASS matched SCAN failure and unsafe stop both retry, and a verified actual stop ends recovery')
+                assert not waypoints,'sparse strip must not become an unverified destination'
+                points=[(i*.1,j*.1,1.5) for i in range(20,81) for j in range(-25,26)]*3
+                spin_until(lambda:states and states[-1]['pct_safe_cells']>100,20)
+                until=time.monotonic()+1.
+                spin_until(lambda:time.monotonic()>=until,3)
+                assert not requests,'disconnected patch cannot bypass actual-start admission'
+                points += [(i*.1,j*.1,1.5) for i in range(-15,22) for j in range(-15,16)]*3
+                spin_until(lambda:bool(requests),25)
+                request=requests[0]
+                chosen=next(p for p in plans if p['goal_id']==request.goal_id and
+                            p['attempt_id']==request.attempt_id)
+                assert chosen['planner'] in ('layer','recovery_layer') and chosen['usable'],chosen
+                assert len(request.reference_points)>1,request
+                assert not any(p['planner']=='scan_direct' for p in plans),plans
+                assert all(abs(p.z-1.88)<.06 for p in request.reference_points),request
+                print('PASS missing start waits; measured connected support resumes the single verified navigation interface')
                 return 0
             if completion_test:
                 # Retaining all slices also retains the exposed roof. Its

@@ -5,6 +5,7 @@ The coordinator intentionally settles longer than the old 20*10ms failure
 window. No Gazebo, external motion commands or production ROS domain is used.
 """
 import json
+import math
 import os
 from pathlib import Path
 import signal
@@ -30,6 +31,7 @@ from visualization_msgs.msg import Marker
 def main():
     budget_test='--init-budget' in sys.argv
     failure_clear_test='--failure-clear' in sys.argv
+    terminal_motion_test='--terminal-motion' in sys.argv
     rclpy.init()
     node = rclpy.create_node('near_goal_regression')
     statuses, failures, acks, commands, forwarded = [], [], [], [], []
@@ -47,6 +49,8 @@ def main():
     request = node.create_publisher(GoalRequest, '/scan/waypoint_request', 10)
     cloud = node.create_publisher(PointCloud2, '/grid_map/cloud', 10)
     external_failure=node.create_publisher(String,'/scan/goal_plan_failed',10)
+    external_stop=node.create_publisher(PoseStamped,'/scan/goal_stop_ack',10)
+    external_braking=node.create_publisher(PoseStamped,'/scan/goal_stop_started',10)
     done = []
     node.create_subscription(Bool, '/scan/mission_complete', lambda m: done.append(m.data),
                              QoSProfile(depth=10, durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -55,6 +59,10 @@ def main():
     next_odom = 0.
     next_cloud = 0.
     obstacle_points = None
+    simulate_response=False
+    response_velocity=[0.,0.]
+    response_time=time.monotonic()
+    response_samples=[]
 
     def start(command):
         log = tempfile.TemporaryFile(mode='w+')
@@ -63,16 +71,27 @@ def main():
         processes.append(process)
 
     def pump(seconds):
-        nonlocal next_odom,next_cloud
+        nonlocal next_odom,next_cloud,response_time
         until = time.monotonic()+seconds
         while time.monotonic() < until:
             assert all(p.poll() is None for p in processes), 'test process exited'
             if time.monotonic() >= next_odom:
+                now=time.monotonic();dt=min(.05,max(0.,now-response_time));response_time=now
+                if simulate_response and commands:
+                    cmd=commands[-1];alpha=1.-math.exp(-dt/.20)
+                    response_velocity[0]+=alpha*(cmd.linear.x-response_velocity[0])
+                    response_velocity[1]+=alpha*(cmd.linear.y-response_velocity[1])
+                    position[0]+=response_velocity[0]*dt;position[1]+=response_velocity[1]*dt
+                    response_samples.append(dict(x=position[0],y=position[1],
+                        command_speed=math.hypot(cmd.linear.x,cmd.linear.y),
+                        actual_speed=math.hypot(*response_velocity)))
                 m = Odometry()
                 m.header.frame_id = 'map'
                 m.header.stamp = node.get_clock().now().to_msg()
                 m.pose.pose.position = Point(x=position[0], y=position[1], z=position[2])
                 m.pose.pose.orientation.w = 1.
+                if simulate_response:
+                    m.twist.twist.linear.x=response_velocity[0];m.twist.twist.linear.y=response_velocity[1]
                 odom.publish(m)
                 next_odom = time.monotonic()+.01
                 if obstacle_points is not None and time.monotonic()>=next_cloud:
@@ -135,9 +154,30 @@ def main():
                '--dwell-seconds', '0.30'])
         wait(lambda: odom.get_subscription_count() >= 3 and request.get_subscription_count() > 0)
         pump(1.2)  # FSM startup sleeps for one second before spinning callbacks.
+        if terminal_motion_test:
+            moving=send(2.,.15)
+            simulate_response=True
+            wait(lambda:bool(records(moving,'executor','arrived')),28.)
+            wait(lambda:bool(records(moving,'planner','execution_stop_confirmed')))
+            assert not any(m.data.startswith(str(moving)+'|') for m in failures)
+            entry=next(p for p in response_samples if abs(2.-p['x'])<=.15)
+            peak=max(p['command_speed'] for p in response_samples)
+            assert peak>.15,peak
+            assert entry['command_speed']<.25 and entry['actual_speed']<.25,entry
+            assert abs(2.-position[0])<=.15 and abs(position[1])<=.15,position
+            print('PASS real SCAN planner/executor with 200ms response '+json.dumps(dict(
+                peak_command_speed=peak,entry=entry,final_position=position)),flush=True)
+            return
         if failure_clear_test:
             stamp=send(1.0,.15)
             wait(lambda:bool(local_targets),10)
+            stale=PoseStamped();stale.header.frame_id='map'
+            stale.header.stamp.sec=(stamp-1)//1_000_000_000
+            stale.header.stamp.nanosec=(stamp-1)%1_000_000_000
+            stale.pose.position=Point(x=1.,y=0.,z=.32)
+            external_stop.publish(stale);external_braking.publish(stale);pump(.15)
+            assert not records(stamp,'planner','execution_stop_started')
+            assert not records(stamp,'planner','execution_stop_confirmed')
             external_failure.publish(String(data=str(stamp-1)+'|execution_timeout'))
             pump(.2)
             assert not records(stamp,'planner','terminated'),'stale failure canceled a new goal'
@@ -163,6 +203,7 @@ def main():
                                     (.399, None), (.149, .15), (0., .15)):
             stamp = send(distance, tolerance)
             wait(lambda: bool(records(stamp, 'executor', 'arrived')))
+            wait(lambda: bool(records(stamp,'planner','execution_stop_confirmed')))
             wait(lambda: statefile.exists() and json.loads(statefile.read_text())['state'] == 'direct_goal_complete')
             pump(.4)  # Observe beyond the original false-failure window.
             assert any(ns(m.header.stamp) == stamp for m in acks)
@@ -191,6 +232,8 @@ def main():
             assert not any(ns(m.header.stamp)==outside for m in acks)
             assert not any(m.data.startswith(str(outside)+'|') for m in failures)
             assert any(abs(m.linear.x)+abs(m.linear.y)+abs(m.angular.z)>1e-4 for m in commands[-20:]), 'no short-goal execution'
+            assert max(math.hypot(m.linear.x,m.linear.y) for m in commands[-20:])>.075, \
+                'terminal look-ahead suppressed native short-route startup into the test policy dead zone'
             position[0]=distance-.14  # Just inside the 0.15 m arrival tolerance.
             pump(.2)
             assert not records(outside,'executor','arrived'), 'acknowledged before settling'
@@ -236,7 +279,9 @@ def main():
         pump(1.0)
         previous_targets=len(local_targets)
         blocked=send(.179,.15)
-        wait(lambda:any(m.data.startswith(str(blocked)+'|') for m in failures))
+        # The executor's unchanged no-progress budget is 8 seconds; allow
+        # discovery/first-spline time in addition to that bounded interval.
+        wait(lambda:any(m.data.startswith(str(blocked)+'|') for m in failures),12.)
         blocked_reasons=[m.data.split('|',1)[1] for m in failures if m.data.startswith(str(blocked)+'|')]
         # Existing SCAN policy may plan a free prefix before an occupied final
         # endpoint, then report executor no-progress. It must not plan through

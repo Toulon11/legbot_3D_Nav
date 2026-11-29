@@ -956,7 +956,7 @@ class FrontierIndex:
     def query(self, base=None, minimum_distance=0., window_size=None, query_budget=0., continuation=None,
               floor=None, stairs=(), evaluate_observers=True, fast=False, prune_disconnected=False,
               floor_selection=None, attempt_scope=None, max_attempts=2, ascent_limits=None,
-              ordinary_floor=True, review_remaining=None, selection_layer=None):
+              ordinary_floor=True, review_remaining=None, selection_layer=None, excluded_clusters=()):
         began=time.monotonic()
         if getattr(self.map,'radar_frontier_layer',None) is not None:
             selection_layer=self.map.radar_frontier_layer
@@ -980,6 +980,11 @@ class FrontierIndex:
         unreachable=0
         window=None
         clusters, spatial, _, aliases = self.physical_tasks()
+        # A route comparison excludes physical tasks before ranking or
+        # resuming observer searches. This is temporary, not failure history.
+        excluded=set(excluded_clusters)
+        excluded.update(other for cid in tuple(excluded)
+                        for other in self.duplicate_groups.get(cid,()))
         ids=clusters.keys()
         if window_size is not None:
             if base is None:raise ValueError('pct_local_window_requires_base')
@@ -1042,6 +1047,7 @@ class FrontierIndex:
                     source[2]>=min_height for source in node.sources)
             floor_members=cross_member
         for cid in sorted(ids):
+            if cid in excluded:continue
             cluster=clusters[cid]
             members=cluster['members']
             if selection_layer is not None:
@@ -1201,7 +1207,8 @@ class FrontierIndex:
                 if overlap and cid not in active_searches:
                     search.cluster=cid
                     active_searches[cid]=search
-            self.floor_view_searches=active_searches
+            held={cid:search for cid,search in self.floor_view_searches.items() if cid in excluded}
+            self.floor_view_searches=held | active_searches
             route_retries=[cid for cid,search in active_searches.items()
                            if search.direction_center is not None and search.rejected]
             if route_retries:
@@ -1430,7 +1437,8 @@ class FrontierIndex:
                 self.query_visited[cid]=(revision,members,not observations)
         if bounded_floor:
             pending=(self.floor_pending is not None or
-                     (floor_selection is not None and bool(self.floor_view_searches)) or checked<len(prepared))
+                     (floor_selection is not None and any(cid not in excluded for cid in self.floor_view_searches)) or
+                     checked<len(prepared))
         else:
             pending=bool(evaluate_observers and query_budget and any(
                 self.query_visited.get(cid,(None,None))[:2]!=(clusters[cid]['revision'],members)
