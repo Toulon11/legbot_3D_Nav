@@ -1,0 +1,140 @@
+论文统一量化协议（2026-11-30）
+
+本轮只准备代码，不启动正式仿真或外部基线。
+基线：TARE、FAEL、HPHS；同一机器人和SCAN执行器，保留各自探索与全局规划。
+上游源码锁定在 upstream_lock.json。桥接器尚未完成，不声称已复现成功。
+
+统一入口
+  source /opt/ros/jazzy/setup.bash
+  source /home/likai/legbot_3D_Nav/install/setup.bash
+  ros2 launch legbot_exploration paper_benchmark.launch.py
+
+默认编号从 paper_benchmark.json 的 trial_id 读取，当前为1。下一次独立测试将其改为2，第三次改为3。也可选用命令行 trial_id:=2 覆盖。
+每轮重新启动仿真，不能把同一次运行的重开任务作为独立重复。
+本机未锁定Gazebo随机种子，trial_id只是重复编号，不冒充随机种子。
+普通 cross_layer_test.launch.py 保留原默认设置；本次统一参数由专用论文入口提供。
+
+历史协议v7：building_four_floors_pct020_scan010_native_completion_050mps_v7。
+恢复作者SCAN普通导航的时间到期完成语义；删除项目附加到达/停稳门槛，exploration只接收匹配任务结果。原生完成不等同实际到达/停稳，独立评测仍按实测位姿和返航条件统计；不可把该事件直接记为物理成功。速度0.5m/s、PCT/评测0.2m和SCAN0.1m保持v6设置。
+
+历史协议v8：building_four_floors_pct020_scan010_serial_handoff_050mps_v8。
+SCAN原生完成判据保持v7；GO2旋转/短移采用“导航终结→执行释放→新鲜位姿稳定→动作许可→动作结束→稳定释放”的串行交接。新导航在动作期间暂存，超时报告动作失败且不强制放行；稳定门槛来自go2_execution.yaml，可由运行参数快照核验。所有基线须使用同一交接配置。
+
+协议文件
+  src/legbot_exploration/config/paper_benchmark.json
+默认：四层全部探索、返回出生点，定位Gazebo真值，主雷达和辅助雷达均启用；
+0.2m在线PCT水平栅格、独立0.1m SCAN局部三维碰撞网格、0.2m独立参考及评测分辨率，SCAN速度上限0.5m/s、
+加速度0.3m/s²；7200s仿真时间上限，每方法首轮3次。
+速度为上限而非强制速度，无最低速度兜底；终点速度保持SCAN原方案。
+历史协议v6：building_four_floors_pct020_scan010_native_050mps_v6，仅将v5的速度上限从1.0m/s恢复为本项目原配置0.5m/s，供减速对照测试；其他运行条件保持v5设置。作者原仓库advanced_param.xml默认max_vel为1.0m/s，两者不能混称。新结果按协议及哈希分组。
+辅助地面雷达不能只给本方法，后续三个基线必须接相同传感器证据。
+共同覆盖评测使用0.7～5m内的实测回波；这不是更改仿真雷达硬件最大量程。
+机器人半径0.35m、安全余量、16cm单步及0.5m净空仍以米定义，不随分辨率缩放。
+0.2m下地形核用5格，膨胀核用7格，避免原7/13格直接变为两倍物理作用范围；
+地形半径0.4m（原0.3m，因奇数格量化保守取整）、膨胀半径0.6m（保持）。
+
+同一个JSON包含两种明确分开的口径
+1. floors及metrics：现有本方法分层探索、规划成功、上楼和控制器收尾统计。
+   每层首次普通探索窗口独立冻结，不把楼梯高度带当建筑楼层；缺失/跳过明确标注。
+2. comparison_metrics：共用传感器评测，不读取本方法或基线的建图已知标志。
+   各传感器点云与自身传感器位姿按同一时间戳配对，在同一map坐标中检查量程。
+   参考来自静态碰撞几何，只供评测，不送入规划。匹配同一XY参考地面且高度误差
+   不超过5cm即记为见到该物理参考格；别名与重复回波只计一次。
+   此指标是参考支撑面的实测命中覆盖，不是成熟安全地面覆盖或三维占据体积。
+   参考为出生点连通的点机器人四邻域支撑范围，不能声称足迹可停区域真值。
+   总覆盖包括楼梯等参考支撑；四个楼层面积分别按标定高度±8cm筛选。
+   保留1s仿真采样覆盖曲线、50/80/90/95%首次时间、每层覆盖及物理到达情况。
+   all_floors_coverage_sim_seconds是四层均达到95%的首次时间；没有达到就为null。
+   实际XY路程：10Hz位姿、1cm死区，丢弃>2s间断和>3m/s+0.5m位置跳变并记异常。
+   机身XYZ路程另记，包含楼梯和机身姿态引起的变化，不当作纯地面路程。
+   整场时间/路程包含跨层及返航；达到四层覆盖时的时间/路程单独记录，不能混用。
+   开始：机器人执行就绪且已有位姿；主指标用仿真秒，墙钟秒和实时时率另报。
+   成功：四层各达到95%实测覆盖，真实访问四层，并在出生点XY30cm/高度16cm内
+   线速度≤0.05m/s、角速度≤0.10rad/s稳定2s。控制器报完成不自动满足此标准。
+   中断/超时保留覆盖和路程并计失败，不能只选择成功结果。
+
+可追溯与核对
+metadata保存协议、配置原文、源码/参考/机器人资产哈希、硬件、方法和重复编号。
+runtime_parameters通过ROS参数服务只读抓取实际参数（含机器人URDF）。
+comparison_conditions复核PCT/SCAN分辨率和速度；服务缺失或不一致不会算合格对比。
+comparison_sensor_pairing及data_quality保存缺配、重复、时间跳变、位姿异常。
+diagnostics保存本方法内部耗时、进程CPU/RSS和最新计算后端状态。
+CPU/RSS只代表指定探索进程，不声称包含整个系统或Gazebo/SCAN；GPU型号为静态清单。
+参考构建版本已升到3，旧参考缓存会自动重建。
+
+输出及汇总
+默认每轮一个JSON：src/legbot_exploration/result/。运行中原子刷新，退出保留实际进度。
+不删除历史结果；不同协议/参考/源码/配置单独分组。
+手工运行 ros2 run legbot_exploration summarize_exploration_metrics 后：
+  comparison.json 保留现有分层统计；paper_comparison.json汇总共用评测。
+均值、样本标准差、中位数、P95、最小/最大按独立试验统计。
+不合格条件、缺传感器、未开始、运行中、部分测试单列，不混入合格结果。
+重复trial_id显式标注并排除该编号的所有重复项，避免挑结果覆盖。
+后续完整试验目录应保留失败/超时，不能把失败记录从分母中删除。
+
+与RAEM论文关系
+对比方法一致，但这里先做统一执行平台下的适配比较；不复制论文表格结果。
+RAEM报告占据体积，此处报告独立支撑面命中覆盖，不能直接横向对比数值。
+若后续加三维占据体积，需给四种方法使用同一个独立体素射线积分器和分母。
+论文参数相同不代表已验证1m/s在本机楼梯上稳定；正式结果由用户重启后实测。
+
+参数修改与优先级（2026-11-30补充核查）
+论文入口读取 paper_benchmark.json，不在代码中固定0.2或1.0。修改配置后重新启动即可。
+  map_resolution：在线PCT水平分辨率。
+  map_resolution：PCT与SCAN统一分辨率，论文协议默认0.2m；旧独立SCAN分辨率参数已删除。
+  scan_execution_profile：论文使用online，新增原生参数集中在online_scan.launch.py；旧YAML及普通入口保留legacy。
+  metric_resolution：独立参考及覆盖评测分辨率。两者分开命名，需统一时都修改。
+  scan_max_vel：同时传给SCAN manager、optimization和执行适配器max_vx。
+  scan_max_acc：同时传给SCAN manager与optimization。
+  map_traversability_kernel_size / map_inflation_kernel_size：奇数格数，可独立调整。
+  scan_robot_radius：同时传给SCAN碰撞半径和PCT/探索器足迹半径。
+  robot_reference_height：同时传给探索器/在线地图和评测器。
+  floors / target_floor / spawn_ground / spawn_body_z / spawn_yaw：由协议贯穿启动链。
+  return_home / skip_start_floor_exploration：实际任务与评测均按协议生效。
+  max_sim_seconds / repetitions / coverage_thresholds / success_coverage_ratio / path_* / return_*：评测配置。
+  reference_*：独立参考构建条件，不是修改机器人真实能力的参数。
+  sensor_min_range / sensor_max_range：共同评测使用的回波范围，不改变传感器硬件量程。
+
+可复制JSON另存参数组后使用：
+  ros2 launch legbot_exploration paper_benchmark.launch.py protocol_file:=/绝对路径/配置.json trial_id:=1
+每次运行保存实际协议内容与哈希；修改配置会另行分组，不覆盖历史结果。
+
+普通入口未显式给 mapping_* 时，使用 multi_layer_map.yaml，避免Launch默认值遮住YAML。
+普通SCAN入口 max_vel / max_acc / map_resolution 的默认值读取 scan.yaml：
+scan_planner_node.ros__parameters 下的 manager.max_vel、manager.max_acc、grid_map.resolution。
+显式Launch参数优先。论文入口则以JSON协议为准，按节点名称生成精确覆盖。
+一个进程内的/legbot_explorer和/online_layer_map分别接收覆盖，避免ROS指定节点参数
+覆盖通配字典的优先级导致请求值与实际值不同。运行时参数复核仍保留。
+
+当前仿真全局坐标固定为map；把协议frame_id改成其他值会明确报错，不会假装生效。
+随机种子接线尚未实现，random_seed只能是null；trial_id仍只是重复编号。
+
+trial_id仅作为启动/重复编号，不纳入comparison_protocol_sha256；调整编号不会拆散同一协议的重复试验。其实际值仍保存于metadata.trial_id。修改其他实验条件仍会改变协议哈希并分组。重复编号不会自动递增。
+
+历史协议v2（已由统一0.2m的v3替代，以下仅保留历史说明）：SCAN局部碰撞网格从0.2m分离为0.1m，避免20cm体素把踏面占据高度扩展到机身高度；PCT与评测保持0.2m、速度上限仍1m/s。所有基线应共用这份执行侧配置。新旧结果按协议哈希分组。平层未收尾时，普通路线意外踩上较高踏面不重置原平层上下文；允许从真实位姿继续选择原层任务，完成后再按实测高度进行上行。
+
+历史协议v3：building_four_floors_uniform020_100mps_v3，PCT与SCAN共用map_resolution=0.2m，评测metric_resolution=0.2m。旧YAML保持0.1m；论文入口启用online_scan.launch.py生成的原生参数配置。新增高度证据、连续几何、参考形状保留、转角跟踪的默认值只放在新启动文件中，实际参数由记录器快照保存，所有基线统一使用该执行配置。
+
+历史协议v4：building_four_floors_uniform020_100mps_v4。
+保留统一0.2m、1m/s上限及相同传感器评测口径；执行器对照SCAN原生闭环控制律，
+删除额外速度包络与正常制动曲线；PCT任务增加实际样条的支撑/净空验收，删除固定0.2m偏离否决。
+所有基线继续共用同一执行侧。由于执行行为改变，新结果按v4协议独立分组，不能与v3合并。
+
+历史协议v5：building_four_floors_pct020_scan010_native_100mps_v5。
+PCT map_resolution=0.2m，SCAN独立scan_map_resolution=0.1m，评测metric_resolution=0.2m。
+SCAN执行设置回退至统一0.2m实验前的局部规划/占据避障；不启用主优化PCT贴合或地形验收RPC。
+保持原生速度跟踪、零终速及实际停稳回执，不恢复速度托底。
+旧JSON未携带scan_map_resolution时按其原map_resolution补齐，防止误改历史协议条件；新协议明确设定独立值。
+所有基线共用相同SCAN设置，日志审计分别核对PCT与SCAN分辨率。新旧协议结果单独分组。
+
+历史协议v9：building_four_floors_pct020_scan010_main_restore_050mps_v9。
+SCAN规划、占据避障及普通跟踪恢复项目main f60606a；保留ROS2/GO2接口和串行旋转。PCT/评测0.2m，SCAN0.1m，速度0.5m/s、加速度配置0.3m/s²不变。控制参数按main：kp_pos=0.9、航向门槛0.8rad、执行停车XY/Z=0.25/0.20m；恢复main楼梯min_stair_speed=0.30m/s。实际机器人尺寸仍按GO2/协议配置。所有基线须共享此SCAN执行版本，结果与v8及更早协议独立分组。main退化旧轨迹采样的停滞风险已单独记录，不能将正常回归视作已修复证明。
+
+历史协议v10：building_four_floors_pct020_scan010_ros2_f5766_050mps_v10。
+SCAN恢复本地ROS2 f5766f2（develop起点），非ROS1 main。恢复GO2原目标到达锁存、末段减速、输出变化率限制、转向处理；min_walk_speed/min_stair_speed默认0，XY到达容差0.40m。PCT/评测0.2m、SCAN0.1m、速度0.5m/s、加速度配置0.3m/s²及协议机器人几何不变。匹配完成反馈后仅按执行权与任务身份串行旋转，不再附加物理停稳窗口。所有基线必须共享此执行版本；原有结果按协议哈希分组，不混合v9。原始采样风险仍未另行修复。
+
+历史协议v11：building_four_floors_pct020_scan010_adaptive_arrival_050mps_v11。
+局部SCAN规划核心仍为ROS2 f5766f2；任务指定XY容差在执行器/规划器统一生效。末段限速改为min(v_max,min(arrival_boundary_speed,v_max)*d/r_goal)，arrival_boundary_speed初始配置0.10m/s（go2_execution.yaml，可调），不作为最低速度。PCT/评测0.2m、SCAN0.1m、总限速0.5m/s及加速度配置0.3m/s²不变。到达锁存及串行旋转协议不变，原有变化率限制保留。v11与v10及更早结果分组；测试通过不等于已完成整栋探索或所有物理停车验证。
+
+当前协议v12：building_four_floors_pct020_scan010_bounded_replan_050mps_v12。
+在v11基础上，修复旧样条过期/单点/零弧长复用卡死，取消固定0.2m短距离规划拒绝。新初始化受steady-clock时间、次数及样本上限约束，连续失败回传现有类别及具体诊断。GO2策略、v11末段限速、0.1m SCAN、0.2m PCT/评测与速度/加速度配置不变。新增预算位于go2_execution.yaml中scan_planner_node段，可配置；标准执行参数文件可覆盖其默认值。所有对比基线应共享v12，旧协议独立分组。

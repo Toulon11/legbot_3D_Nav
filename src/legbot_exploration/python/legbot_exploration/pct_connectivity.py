@@ -86,7 +86,7 @@ class ConnectivityIndex:
         dirty=set()
         for tile in candidates:
             mask=np.zeros((b,b),bool)
-            for k in range(m.first_layer,m.last_layer+1):
+            for k in sorted(m._tile_layers.get(tile,())):
                 block=m.blocks.get((k,*tile))
                 if block is None:continue
                 mask |= m.traversable_block((k,*tile),block,self.floor)

@@ -18,6 +18,8 @@ class BlockPlanner:
         if not hasattr(self.planner, 'init_surface_accessor'):
             raise RuntimeError('PCT surface accessor extension missing; rebuild pct_planner')
         self._intervals=hasattr(mapping,'_interval_nodes')
+        self._record_cache=a_star.RecordCache() if self._intervals and hasattr(a_star,'RecordCache') else None
+        mapping._native_record_cache=self._record_cache
         if self._intervals and not hasattr(self.planner,'init_interval_accessor'):
             raise RuntimeError('PCT interval accessor extension missing; rebuild pct_planner')
         self.search_nodes = 0
@@ -267,6 +269,7 @@ class BlockPlanner:
                                     pair != primary, pair[0] != pair[1], abs(pair[0]-pair[1]),
                                     starts.index(pair[0]), goals.index(pair[1])))
         reader=self._reader if floor is None else partial(self._reader,floor=floor)
+        if self._record_cache is not None:self._record_cache.begin(repr(floor),m.settings.block_size)
         blockers = {}
         progress_key=(tuple(np.round(target,3)),floor)
         history=self._progress_stops.get(progress_key,{}) if allow_partial else {}
@@ -293,9 +296,14 @@ class BlockPlanner:
             if remaining <= 0:
                 self.search_diagnostics['timed_out']=True
                 break
-            initialize=self.planner.init_interval_accessor if self._intervals else self.planner.init_surface_accessor
-            initialize(20., m.last_layer-m.first_layer+1,
-                int(shape[0]), int(shape[1]), m.settings.resolution, 1., reader)
+            if self._record_cache is not None and hasattr(self.planner,'init_cached_interval_accessor'):
+                self.planner.init_cached_interval_accessor(20.,m.last_layer-m.first_layer+1,
+                    int(shape[0]),int(shape[1]),m.settings.resolution,1.,reader,self._record_cache,
+                    m.first_layer,int(m.lower[0]),int(m.lower[1]))
+            else:
+                initialize=self.planner.init_interval_accessor if self._intervals else self.planner.init_surface_accessor
+                initialize(20., m.last_layer-m.first_layer+1,
+                    int(shape[0]), int(shape[1]), m.settings.resolution, 1., reader)
             if self._intervals:self.planner.set_passage_clearance(m.settings.minimum_clearance)
             remaining=search_deadline-time.monotonic()
             if remaining <= 0:
@@ -311,6 +319,10 @@ class BlockPlanner:
                 if allow_partial else self.planner.search(start_index,goal_index))
             nodes = 0 if same else self.planner.get_search_node_count()
             self.search_nodes += nodes
+            if self._record_cache is not None:
+                for k,bx,by in self._record_cache.read_tiles():
+                    self._track_dependencies((k,bx*m.settings.block_size,by*m.settings.block_size))
+                self.search_diagnostics['native_records']=self._record_cache.stats()
             self.search_diagnostics['attempts'].append(dict(start_layer=first, goal_layer=last,
                 found=bool(found), search_nodes=nodes, timed_out=bool(self.planner.timed_out()),
                 planning_ms=1000*(time.monotonic()-began)))

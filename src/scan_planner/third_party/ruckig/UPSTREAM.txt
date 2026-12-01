@@ -1,0 +1,7 @@
+Ruckig Community v0.15.3, MIT license.
+https://github.com/pantor/ruckig/tree/v0.15.3
+Source archive: https://codeload.github.com/pantor/ruckig/tar.gz/refs/tags/v0.15.3
+SHA256: 949c8b0b3227cf3f71a9750126b2952ba3a7af43e3be85505a853ebd17671166
+Vendored include/ruckig and core C++ src/ruckig only. No cloud client, Python,
+network, intermediate-waypoint API, or build-time downloads are compiled.
+Local integration adds vector-norm certification around per-DOF trajectories.

@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "status": "integration_preparation_no_experimental_results",
+  "user_selected_execution": "same_robot_and_SCAN_keep_each_baseline_exploration_and_global_planner",
+  "first_baseline": "FAEL",
+  "other_baselines": [
+    "TARE",
+    "HPHS"
+  ],
+  "execution_side": "existing_SCAN_adapter_with_explicit_goal_and_result_mapping",
+  "do_not_inject_into_baselines": [
+    "our_interval_mapping",
+    "our_frontier_and_viewpoint_selection",
+    "our_PCT_Astar",
+    "our_maximum_progress_fallback",
+    "our_cross_floor_target_scheduler"
+  ],
+  "required_equal_conditions": [
+    "world_and_collision_geometry",
+    "robot_and_controller",
+    "spawn_position_and_orientation",
+    "lidar_mount_FOV_range_rate_and_noise",
+    "localization_source_and_coordinate_frames",
+    "velocity_and_acceleration_limits",
+    "simulation_clock_and_stopping_policy",
+    "independent_measurement_pipeline"
+  ],
+  "required_disclosures": [
+    "common_SCAN_execution_platform_is_an_adapted_comparison_not_original_end_to_end_reproduction",
+    "baseline_published_path_versus_waypoint_semantics_must_be_preserved",
+    "ROS1_ROS2_bridge_latency_must_be_measured_separately",
+    "baseline_native_map_and_exploration_logic_remain_unchanged",
+    "any_build_or_interface_patches_require_a_separate_diff_and_revision_record"
+  ],
+  "measurement": {
+    "status": "common_sensor_recorder_implemented_baseline_bridges_pending",
+    "existing_recorder_limitation": "Legacy algorithm-specific floor metrics retained separately; comparison_metrics uses common paired sensors and independent collision reference.",
+    "do_not_copy_from_published_tables": true,
+    "support_area_coverage_and_occupied_volume_coverage_are_distinct": true,
+    "repetitions": 3,
+    "random_seeds": null,
+    "comparison_resolution_m": 0.2,
+    "sensor_range_m": 5.0,
+    "max_speed_mps": 1.0,
+    "note": "Dedicated paper_benchmark.launch.py applies frozen parameters; trial IDs are not simulator seeds. Baseline bridges remain pending.",
+    "independent_protocol_file": "../src/legbot_exploration/config/paper_benchmark.json"
+  }
+}

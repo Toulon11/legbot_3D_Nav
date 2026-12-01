@@ -29,6 +29,8 @@ def main():
     plans=node.create_publisher(String,'/exploration/planning_results',10)
     feedback=node.create_publisher(String,'/exploration/execution_feedback',10)
     updates_test='--updates' in sys.argv
+    comparison_test='--comparison' in sys.argv
+    sensor_pose=node.create_publisher(Odometry,'/test/metric_sensor_pose',10)
     updates=node.create_publisher(String,'/test/benchmark_updates',QoSProfile(depth=100,durability=DurabilityPolicy.TRANSIENT_LOCAL))
     process=None
     with tempfile.TemporaryDirectory(prefix='benchmark_trial_') as temporary:
@@ -42,6 +44,19 @@ def main():
             '-p','target_floor:=second','-p','floor_dwell_seconds:=0.15',
             '-p','odometry_topic:=/test/benchmark_odom','-p','surfaces_topic:=/test/benchmark_surfaces']
         if updates_test:args+=['-p','surface_updates_topic:=/test/benchmark_updates']
+        if comparison_test:
+            protocol=json.loads((script.parents[2]/'config/paper_benchmark.json').read_text())
+            protocol.update(world='fixture.sdf',metric_resolution=.1,map_resolution=.1,
+                floors=json.loads(floors),target_floor='second',spawn_ground=[0.,0.,0.],
+                sensors=[dict(name=n,cloud_topic='/test/benchmark_surfaces',pose_topic='/test/metric_sensor_pose')
+                         for n in ('main','ground')])
+            protocol_path=root/'protocol.json';protocol_path.write_text(json.dumps(protocol))
+            world=root/'fixture.sdf';world.write_text('<sdf/>')
+            np.savez(reference,xyz=np.asarray([[0.,0.,0.],[.1,0.,.5],[.2,0.,.5]]),resolution=.1,
+                metadata=json.dumps(dict(step_max=.16,minimum_clearance=.5,max_slope_radians=.4)))
+            args+=['-p','comparison_protocol_file:='+str(protocol_path),'-p','world:='+str(world),
+                   '-p',"start_floor_skip_option:='false'",'-p','max_sim_seconds:=7200.0',
+                   '-p','spawn_ground:=[0.0,0.0,0.0]']
         floor_begin=[None,None];floor_end=[None,None];late_surface=[False]
         def publish(height):
             msg=Odometry();msg.header.stamp=node.get_clock().now().to_msg();msg.header.frame_id='map'
@@ -57,9 +72,11 @@ def main():
                 pct_low_yield_deferred_clusters=2,pct_low_yield_deferred_cells=3))))
             fields=[PointField(name=name,offset=offset,datatype=kind,count=1) for name,offset,kind in
                     [('x',0,PointField.FLOAT32),('y',4,PointField.FLOAT32),('z',8,PointField.FLOAT32),('flags',12,PointField.UINT32)]]
-            surface.publish(point_cloud2.create_cloud(Header(frame_id='map'),fields,
+            surface.publish(point_cloud2.create_cloud(Header(frame_id='map',stamp=msg.header.stamp),fields,
                 [(0.,0.,0.,32),(.1,0.,.5,32),(0.,0.,0.,32)]+
                 ([(.2,0.,.5,32)] if late_surface[0] else [])))
+            pose=Odometry();pose.header=msg.header;pose.pose.pose.position.z=1.5
+            sensor_pose.publish(pose)
             if updates_test:
                 version=2 if late_surface[0] else 1
                 rows=[[0.,0.,0.,32],[.1,0.,.5,32]]+([ [.2,0.,.5,32] ] if late_surface[0] else [])
@@ -104,6 +121,14 @@ def main():
             assert 'single_floor' not in result and 'coverage_percent' not in values,result
             assert result['termination']=='manual_finish' and result['finalized'],result
             assert len(list(out.iterdir()))==1,list(out.iterdir())
+            if comparison_test:
+                common=result['comparison_metrics']
+                assert common['finalized'] and common['measurement_valid'],result
+                assert common['coverage_ratio']==1.,result
+                assert all(common['sensor_frames'][n]>0 for n in ('main','ground')),result
+                assert result['metadata']['comparison_protocol_sha256'],result
+                assert result['metadata']['config_snapshot'],result
+                assert not result['comparison_conditions']['valid'],result # No real SCAN nodes in this fixture.
             first=set(out.glob('*.json'))
             floor_begin[:]=[None,None];floor_end[:]=[None,None];late_surface[0]=False
             with log.open('a') as handle:process=subprocess.Popen(args,stdout=handle,stderr=handle)

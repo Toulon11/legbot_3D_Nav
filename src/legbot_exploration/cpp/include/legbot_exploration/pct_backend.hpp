@@ -152,6 +152,8 @@ class PctBackend {
                      const PctNavigationOptions &options={});
   bool commit_progress(std::uint64_t version,const Point &target,const Point &endpoint,
                        std::optional<XY> floor=std::nullopt);
+  bool route_ready(std::uint64_t version,const Point &start,const std::vector<Point> &path,
+                   std::optional<XY> floor=std::nullopt,double tolerance=.15);
   PctResult plan_shift(std::uint64_t version,const Point &start,const Point &target);
   PctResult plan_stair_reverse(std::uint64_t version,const Point &start,const Point &target);
   // Body XYZ and roll/pitch/yaw in; surface XYZ targets in. A fixed stance

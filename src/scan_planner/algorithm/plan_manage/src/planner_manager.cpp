@@ -1,7 +1,7 @@
 // #include <fstream>
 #include <plan_manage/planner_manager.h>
-#include <plan_manage/bounded_sampling.h>
 #include <thread>
+#include <plan_manage/trajectory_sampling.h>
 
 namespace scan_planner
 {
@@ -57,10 +57,13 @@ namespace scan_planner
     nh.param("manager/feasibility_tolerance", pp_.feasibility_tolerance_, 0.0);
     nh.param("manager/control_points_distance", pp_.ctrl_pt_dist, -1.0);
     nh.param("manager/planning_horizon", pp_.planning_horizon_, 5.0);
-    nh.param("manager/initialization_timeout", initialization_timeout_, .1);
-    if(!std::isfinite(initialization_timeout_) || initialization_timeout_<=0.)
-      initialization_timeout_=.1;
     nh.param("fsm/global_reference_mode", global_reference_mode_, std::string("piecewise_linear"));
+    nh.param("manager/initialization_max_iterations",initialization_max_iterations_,32);
+    nh.param("manager/initialization_max_samples",initialization_max_samples_,4096);
+    nh.param("manager/initialization_timeout",initialization_timeout_,0.05);
+    if(initialization_max_iterations_<=0 || initialization_max_samples_<7 ||
+       !std::isfinite(initialization_timeout_) || initialization_timeout_<=0.0)
+      throw std::invalid_argument("Invalid SCAN initialization budget");
 
     local_data_.traj_id_ = 0;
     grid_map_.reset(new GridMap);
@@ -91,20 +94,21 @@ namespace scan_planner
     cout << "start: " << start_pt.transpose() << ", " << start_vel.transpose() << "\ngoal:" << local_target_pt.transpose() << ", " << local_target_vel.transpose()
          << endl;
 
-    const double target_distance = (start_pt - local_target_pt).norm();
-    clearInitializationStatus();
-    const bool short_segment = target_distance < 0.2;
-    // Arrival belongs to the FSM/executor and its per-goal tolerance. A short
-    // but unreached segment still needs an optimized, collision-checked path.
-    if (!start_pt.allFinite() || !local_target_pt.allFinite() || !start_vel.allFinite() ||
-        !start_acc.allFinite() || !local_target_vel.allFinite() ||
-        target_distance < 1e-6 || pp_.max_vel_ <= 0 || pp_.max_acc_ <= 0 ||
-        pp_.ctrl_pt_dist <= 0)
-    {
-      ROS_WARN("Invalid or degenerate local trajectory initialization.");
-      continuous_failures_count_++;
-      return false;
-    }
+    last_replan_failure_.clear();
+    const auto fail=[&](const std::string& reason) {
+      last_replan_failure_=reason;++continuous_failures_count_;
+      ROS_WARN_THROTTLE(1.0,"[SCAN initialization] %s",reason.c_str());return false;
+    };
+    if(!start_pt.allFinite() || !start_vel.allFinite() || !start_acc.allFinite() ||
+       !local_target_pt.allFinite() || !local_target_vel.allFinite() ||
+       !std::isfinite(pp_.max_vel_) || pp_.max_vel_<=0.0 ||
+       !std::isfinite(pp_.max_acc_) || pp_.max_acc_<=0.0 ||
+       !std::isfinite(pp_.ctrl_pt_dist) || pp_.ctrl_pt_dist<=0.0)
+      return fail("invalid_replan_state");
+    // Arrival belongs to the task's original-goal latch. Short local motions
+    // outside that tolerance remain plannable; reject numerical coincidence only.
+    if((start_pt-local_target_pt).norm()<=1e-6)return fail("zero_length_local_target");
+    SamplingBudget budget(initialization_max_iterations_,initialization_max_samples_,initialization_timeout_);
 
     legbot::Time t_start = legbot::Time::now();
     legbot::Duration t_init, t_opt, t_refine;
@@ -112,24 +116,18 @@ namespace scan_planner
     /*** STEP 1: INIT ***/
     double ts = (start_pt - local_target_pt).norm() > 0.1 ? pp_.ctrl_pt_dist / pp_.max_vel_ * 1.2 : pp_.ctrl_pt_dist / pp_.max_vel_ * 5; // pp_.ctrl_pt_dist / pp_.max_vel_ is too tense, and will surely exceed the acc/vel limits
     vector<Eigen::Vector3d> point_set, start_end_derivatives;
-    const InitializationBudget init_budget(initialization_timeout_);
-    bool flag_force_polynomial = !have_goal_trajectory_ ||
-        trajectory_goal_stamp_ns_ != current_goal_stamp_ns_;
-    unsigned generation_attempts = 0;
+    static bool flag_first_call = true, flag_force_polynomial = false;
     bool flag_regenerate = false;
     do
     {
-      if (++generation_attempts > 2 || init_budget.expired()) {
-        initialization_budget_exhausted_=true;
-        ROS_WARN("Local trajectory initialization timed out or exhausted fallback.");
-        continuous_failures_count_++; return false;
-      }
+      if(!budget.iteration())return fail(budget.reason);
       point_set.clear();
       start_end_derivatives.clear();
       flag_regenerate = false;
 
-      if (short_segment || flag_polyInit || flag_force_polynomial)
+      if (flag_first_call || flag_polyInit || flag_force_polynomial /*|| ( start_pt - local_target_pt ).norm() < 1.0*/) // Initial path generated from a min-snap traj by order.
       {
+        flag_first_call = false;
         flag_force_polynomial = false;
 
         PolynomialTraj gl_traj;
@@ -137,25 +135,14 @@ namespace scan_planner
         double dist = (start_pt - local_target_pt).norm();
         double time = pow(pp_.max_vel_, 2) / pp_.max_acc_ > dist ? sqrt(dist / pp_.max_acc_) : (dist - pow(pp_.max_vel_, 2) / pp_.max_acc_) / pp_.max_vel_ + 2 * pp_.max_vel_ / pp_.max_acc_;
 
-        if (short_segment)
-        {
-          // Give the quintic enough time to move/brake; refinement below still
-          // enforces the configured physical limits after optimization.
-          time = std::max({time, 0.1, std::sqrt(6.0 * dist / pp_.max_acc_),
-                           2.0 * dist / pp_.max_vel_,
-                           2.0 * std::max(start_vel.norm(), local_target_vel.norm()) / pp_.max_acc_});
-          if (pp_.max_jerk_ > 0)
-            time = std::max(time, std::cbrt(60.0 * dist / pp_.max_jerk_));
-          ts = std::min(ts, time / 8.0);
-        }
-
-        if (short_segment || !flag_randomPolyTraj)
+        if (!flag_randomPolyTraj)
         {
           gl_traj = PolynomialTraj::one_segment_traj_gen(start_pt, start_vel, start_acc, local_target_pt, local_target_vel, Eigen::Vector3d::Zero(), time);
         }
         else
         {
           Eigen::Vector3d horizon_dir = ((start_pt - local_target_pt).cross(Eigen::Vector3d(0, 0, 1))).normalized();
+          if(!horizon_dir.allFinite() || horizon_dir.squaredNorm()<1e-12)horizon_dir=Eigen::Vector3d::UnitX();
           Eigen::Vector3d vertical_dir = ((start_pt - local_target_pt).cross(horizon_dir)).normalized();
           Eigen::Vector3d random_inserted_pt = (start_pt + local_target_pt) / 2 +
                                                (((double)rand()) / RAND_MAX - 0.5) * (start_pt - local_target_pt).norm() * horizon_dir * 0.8 * (-0.978 / (continuous_failures_count_ + 0.989) + 0.989) +
@@ -171,31 +158,22 @@ namespace scan_planner
 
         double t;
         bool flag_too_far;
-        unsigned sample_attempts = 0;
         ts *= 1.5; // ts will be divided by 1.5 in the next
         do
         {
+          if(!budget.iteration())return fail(budget.reason);
           ts /= 1.5;
-          if (++sample_attempts > init_budget.max_attempts || init_budget.expired() || !std::isfinite(time) || !std::isfinite(ts) ||
-              ts < 1e-6 || time / ts > 20000)
-          {
-            ROS_WARN("Local polynomial sampling exceeded initialization bounds.");
-            initialization_budget_exhausted_=init_budget.expired() || sample_attempts>init_budget.max_attempts ||
-                (std::isfinite(time) && std::isfinite(ts) && (ts<1e-6 || time/ts>init_budget.max_samples));
-            continuous_failures_count_++;
-            return false;
-          }
+          if(!std::isfinite(ts) || ts<=0.0 || !std::isfinite(time) || time<=0.0)
+            return fail("initialization_invalid_time");
           point_set.clear();
           flag_too_far = false;
           Eigen::Vector3d last_pt = gl_traj.evaluate(0);
           for (t = 0; t < time; t += ts)
           {
+            if(!budget.sample(point_set.size()))return fail(budget.reason);
+            if(!(t+ts>t))return fail("initialization_sampling_no_progress");
             Eigen::Vector3d pt = gl_traj.evaluate(t);
-            if (init_budget.expired() || !pt.allFinite()) {
-              initialization_budget_exhausted_=init_budget.expired();
-              ROS_WARN("Invalid or timed out polynomial initialization.");
-              continuous_failures_count_++; return false;
-            }
+            if(!pt.allFinite())return fail("initialization_nonfinite_sample");
             if ((last_pt - pt).norm() > pp_.ctrl_pt_dist * 1.5)
             {
               flag_too_far = true;
@@ -214,68 +192,73 @@ namespace scan_planner
       else // Initial path generated from previous trajectory.
       {
 
-        const double t_cur = (legbot::Time::now() - local_data_.start_time_).toSec();
-        std::vector<Eigen::Vector3d> segment_point;
-        bool reusable = std::isfinite(t_cur) && t_cur >= 0. &&
-            std::isfinite(local_data_.duration_) && t_cur < local_data_.duration_-1e-6 &&
-            std::isfinite(ts) && ts >= 1e-6 &&
-            (local_data_.duration_-t_cur)/ts <= init_budget.max_samples;
-        double last_t = t_cur;
-        if (reusable) {
-          for (double t=t_cur; t<local_data_.duration_; t+=ts) {
-            if (init_budget.expired() || segment_point.size() >= init_budget.max_samples) {
-              reusable=false; break;
-            }
-            const auto pt=local_data_.position_traj_.evaluateDeBoorT(t);
-            if(!pt.allFinite()) { reusable=false; break; }
-            segment_point.push_back(pt);last_t=t;
+        double t;
+        double t_cur = (legbot::Time::now() - local_data_.start_time_).toSec();
+        if(local_data_.traj_id_<=0 || !std::isfinite(t_cur) || t_cur<0.0 ||
+           !std::isfinite(local_data_.duration_) || t_cur>=local_data_.duration_)
+          return fail("reuse_expired_or_missing");
+
+        vector<double> pseudo_arc_length;
+        vector<Eigen::Vector3d> segment_point;
+        pseudo_arc_length.push_back(0.0);
+        for (t = t_cur; t < local_data_.duration_ + 1e-3; t += ts)
+        {
+          if(!budget.sample(segment_point.size()))return fail(budget.reason);
+          if(!(t+ts>t))return fail("reuse_sampling_no_progress");
+          segment_point.push_back(local_data_.position_traj_.evaluateDeBoorT(t));
+          if(!segment_point.back().allFinite())return fail("reuse_nonfinite_sample");
+          if (t > t_cur)
+          {
+            pseudo_arc_length.push_back((segment_point.back() - segment_point[segment_point.size() - 2]).norm() + pseudo_arc_length.back());
           }
         }
-        if (reusable && segment_point.size() >= 2) {
-          const double poly_time=(segment_point.back()-local_target_pt).norm()/pp_.max_vel_*2.;
-          reusable=std::isfinite(poly_time) && poly_time/ts <= init_budget.max_samples;
-          if(reusable && poly_time > ts) {
-            const auto vel=local_data_.velocity_traj_.evaluateDeBoorT(last_t);
-            const auto acc=local_data_.acceleration_traj_.evaluateDeBoorT(last_t);
-            reusable=vel.allFinite() && acc.allFinite();
-            if(reusable) {
-              auto extension=PolynomialTraj::one_segment_traj_gen(segment_point.back(),
-                  vel,acc,local_target_pt,local_target_vel,Eigen::Vector3d::Zero(),poly_time);
-              for(double t=ts;t<poly_time;t+=ts) {
-                if(init_budget.expired() || segment_point.size()>=init_budget.max_samples) {
-                  reusable=false;break;
-                }
-                const auto pt=extension.evaluate(t);
-                if(!pt.allFinite()) { reusable=false;break; }
-                segment_point.push_back(pt);
-              }
+        t -= ts;
+        if(segment_point.size()<2)return fail("reuse_insufficient_points");
+
+        double poly_time = (local_data_.position_traj_.evaluateDeBoorT(t) - local_target_pt).norm() / pp_.max_vel_ * 2;
+        if(!std::isfinite(poly_time))return fail("reuse_invalid_time");
+        if (poly_time > ts)
+        {
+          PolynomialTraj gl_traj = PolynomialTraj::one_segment_traj_gen(local_data_.position_traj_.evaluateDeBoorT(t),
+                                                                        local_data_.velocity_traj_.evaluateDeBoorT(t),
+                                                                        local_data_.acceleration_traj_.evaluateDeBoorT(t),
+                                                                        local_target_pt, local_target_vel, Eigen::Vector3d::Zero(), poly_time);
+
+          for (t = ts; t < poly_time; t += ts)
+          {
+            if(!budget.sample(segment_point.size()))return fail(budget.reason);
+            if(!(t+ts>t))return fail("reuse_sampling_no_progress");
+            if (!pseudo_arc_length.empty())
+            {
+              segment_point.push_back(gl_traj.evaluate(t));
+              pseudo_arc_length.push_back((segment_point.back() - segment_point[segment_point.size() - 2]).norm() + pseudo_arc_length.back());
+            }
+            else
+            {
+              ROS_ERROR("pseudo_arc_length is empty, return!");
+              continuous_failures_count_++;
+              return false;
             }
           }
-        } else reusable=false;
-        reusable = reusable && resampleInitialPolyline(segment_point,local_target_pt,
-            pp_.ctrl_pt_dist,init_budget,point_set);
-        if(reusable) {
-          start_end_derivatives={local_data_.velocity_traj_.evaluateDeBoorT(t_cur),
-              local_target_vel,local_data_.acceleration_traj_.evaluateDeBoorT(t_cur),
-              Eigen::Vector3d::Zero()};
-          for(const auto &d:start_end_derivatives)reusable=reusable && d.allFinite();
-          reusable=reusable && point_set.size() <= pp_.planning_horizon_/pp_.ctrl_pt_dist*3;
         }
-        if(!reusable) {
-          ROS_WARN("Old spline expired, degenerate or over budget; use one polynomial fallback.");
-          flag_force_polynomial=true;
-          flag_regenerate=true;
+
+        std::string sampling_reason;
+        if(!sampleRemainingArc(segment_point,pseudo_arc_length,local_target_pt,
+                               pp_.ctrl_pt_dist,budget,point_set,sampling_reason))
+          return fail(sampling_reason);
+
+        start_end_derivatives.push_back(local_data_.velocity_traj_.evaluateDeBoorT(t_cur));
+        start_end_derivatives.push_back(local_target_vel);
+        start_end_derivatives.push_back(local_data_.acceleration_traj_.evaluateDeBoorT(t_cur));
+        start_end_derivatives.push_back(Eigen::Vector3d::Zero());
+
+        if (point_set.size() > pp_.planning_horizon_ / pp_.ctrl_pt_dist * 3) // The initial path is abnormally too long!
+        {
+          flag_force_polynomial = true;
+          flag_regenerate = true;
         }
       }
     } while (flag_regenerate);
-
-    if(init_budget.expired() || point_set.size()<7 || start_end_derivatives.size()!=4 ||
-       !std::all_of(start_end_derivatives.begin(),start_end_derivatives.end(),
-                    [](const Eigen::Vector3d &v){return v.allFinite();})) {
-      ROS_WARN("Incomplete, non-finite or timed out trajectory initialization.");
-      initialization_budget_exhausted_=init_budget.expired();
-      continuous_failures_count_++;return false;
-    }
 
     applyLinearZReference(point_set, start_pt(2), local_target_pt(2));
 
@@ -284,12 +267,6 @@ namespace scan_planner
 
     vector<vector<Eigen::Vector3d>> a_star_paths;
     a_star_paths = bspline_optimizer_rebound_->initControlPoints(ctrl_pts, true);
-    if (!bspline_optimizer_rebound_->initialPathValid())
-    {
-      ROS_WARN("Initial A-star collision segment has no valid bypass; skip this trajectory.");
-      continuous_failures_count_++;
-      return false;
-    }
 
     t_init = legbot::Time::now() - t_start;
 
@@ -305,8 +282,7 @@ namespace scan_planner
     if (!flag_step_1_success)
     {
       // visualization_->displayOptimalList( ctrl_pts, vis_id );
-      continuous_failures_count_++;
-      return false;
+      return fail("optimization_failed");
     }
     //visualization_->displayOptimalList( ctrl_pts, vis_id );
 
@@ -332,16 +308,13 @@ namespace scan_planner
     if (!flag_step_2_success || !checkDynamicFeasibility(pos))
     {
       printf("\033[34mThis refined trajectory is unsafe or dynamically infeasible. Skip publishing it.\n\033[0m");
-      continuous_failures_count_++;
-      return false;
+      return fail("trajectory_feasibility_failed");
     }
 
     t_refine = legbot::Time::now() - t_start;
 
     // save planned results
     updateTrajInfo(pos, legbot::Time::now());
-    have_goal_trajectory_ = true;
-    trajectory_goal_stamp_ns_ = current_goal_stamp_ns_;
 
     cout << "total time:\033[42m" << (t_init + t_opt + t_refine).toSec() << "\033[0m,optimize:" << (t_init + t_opt).toSec() << ",refine:" << t_refine.toSec() << endl;
 

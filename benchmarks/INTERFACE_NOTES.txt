@@ -1,0 +1,40 @@
+同一机器人 / SCAN 执行器接入注意事项
+
+FAEL 点云
+planner/src/perception/ufomap.cpp::pointCloudOdomCallback 将输入点云乘以
+sensor_odometry 位姿，因此该输入应为雷达坐标，而不是已注册的世界点云。
+本项目 /slam/global_cloud_registered 不能仅通过 remap 传给它。
+应使用与其配对的 /slam/odometry_lidar，将世界点还原为雷达坐标；或从共同
+传感器前端同时提供相同证据的局部点云。禁止重复变换；禁止用最近但不配对
+的运动位姿转换楼梯点云。FAEL 地形分析另需要注册世界点云和机体位姿。
+两个输入分支必须使用相同传感器证据，不私自加入完整环境模型。
+
+FAEL 任务语义
+ExplorerPlanner action 返回 Path[]，不是一个孤立终点。VehicleExecute action
+负责执行和成功反馈。path_execution.cpp 原生会处理段落及局部可达点。
+exploration_manager/src/explorer.cpp 的原生循环约每 0.1s 触发下一次规划，
+不能直接套用本项目“接受路线后不因簇变化而中断”的探索调度逻辑。
+SCAN 接入须验证连续路线更新 / preempt / stop 与 action 回执一致，不能在每次
+路线更新后错误回执成功，也不能用本项目 PCT 搜索代替 FAEL 输出。
+具体桥接器尚未完成，不把源码审查当作动作接口验证通过。
+
+TARE
+必须区分 exploration_path、local_path、global_path 等可视化 / 搜索结果和原生
+way_point 的执行语义。路线/目标与完成反馈须按原生调度关系接入并记录。
+
+HPHS
+不提供与 PCT 同等语义的三维全局参考路径，原生依赖二维 map 和 move_base。
+公共执行器应接收它原生可提供的信息，不额外赠予本项目跨层搜索能力。
+无三维路线时只下发目标的实验条件必须在论文中明确披露。
+
+统一评测
+现有本项目量化器依赖本项目地图与控制器内部话题，不可未经适配就作中立
+评价器。优先从公共传感器与真实运动反馈独立采集，参考几何仅供评测，不能
+进入规划器。ROS1/ROS2 的 /clock、时间戳、frame_id、QoS 和传输耗时均需核对。
+目前这些项目仍属于待完成的联调验收，不表示已经跑通外部基线。
+
+辅助雷达一致性
+本项目 multi_layer_exploration_demo 默认启用辅助地面雷达，普通 demo 默认关闭。
+正式比较不能让本方法使用两个传感器，而基线只接主雷达。须冻结共同传感器
+配置；如保留辅助雷达，每帧应使用自身的位姿和射线原点，不能把两路点云
+合并后假称都来自同一个雷达原点。

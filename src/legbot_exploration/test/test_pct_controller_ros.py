@@ -18,7 +18,7 @@ import time
 def main():
     import rclpy
     from rclpy.qos import QoSProfile,DurabilityPolicy
-    from geometry_msgs.msg import PoseStamped
+    from geometry_msgs.msg import PoseStamped, Point
     from geometry_msgs.msg import TransformStamped
     from control_msgs.msg import DynamicJointState, InterfaceValue
     from tf2_msgs.msg import TFMessage
@@ -32,9 +32,11 @@ def main():
     source=Path(__file__).resolve().parents[1]
     os.environ['ROS_DOMAIN_ID']=str(150+os.getpid()%70)
     os.environ['ROS_LOG_DIR']=tempfile.mkdtemp(prefix='pct_controller_ros_')
+    native_completion_test='--native-completion' in sys.argv
     publication_load_test='--publication-load' in sys.argv
+    detour_pending_test='--detour-pending' in sys.argv
     detour_global_comparison_test='--detour-global-comparison' in sys.argv
-    detour_comparison_test='--detour-comparison' in sys.argv or detour_global_comparison_test
+    detour_comparison_test='--detour-comparison' in sys.argv or detour_global_comparison_test or detour_pending_test
     flat_escape_test='--flat-support-escape' in sys.argv
     home_retry_test='--home-retry' in sys.argv
     home_progress_test='--home-progress' in sys.argv
@@ -76,9 +78,10 @@ def main():
     floor_skip_test=('--floor-skip' in sys.argv or stair_reverse_test or stair_scout_test or
                      stair_priority_test or stair_gap_test or short_floor_test or floor_ascent_handoff_test or stair_start_refresh_test)
     floor_exploration_test='--floor-exploration' in sys.argv
+    preserved_floor_test='--preserve-floor-on-tread' in sys.argv
     fast_floor_test='--fast-floor' in sys.argv
     fast_floor_observation_test='--fast-floor-observation' in sys.argv
-    floor_test=(detour_comparison_test or flat_escape_test or home_mission_test or floor_exploration_test or floor_descent_arrival_test or floor_deferred_test or floor_blacklist_test or
+    floor_test=(preserved_floor_test or detour_comparison_test or flat_escape_test or home_mission_test or floor_exploration_test or floor_descent_arrival_test or floor_deferred_test or floor_blacklist_test or
                 floor_unavailable_test or floor_skip_test or fast_floor_test or fast_floor_observation_test or flat_gap_test or local_stair_probe_test or startup_low_body_test or multilevel_support_test)
     observation_timeout_test='--observation-timeout' in sys.argv
     observation_resolved_test='--observation-resolved' in sys.argv
@@ -105,6 +108,9 @@ def main():
                   '-p','legbot_explorer:pct_detour_excess:=0.1']
         if detour_global_comparison_test:
             command+=['-p','legbot_explorer:local_search_radius:=0.2']
+        if detour_pending_test:
+            command+=['-p','legbot_explorer:pct_query_budget_seconds:=0.02',
+                      '-p','legbot_explorer:pct_compare_wait_budget:=8.0']
     if home_mission_test:
         command+=['-p','legbot_explorer:mission_return_home:=true',
                   '-p','legbot_explorer:mission_target_height:=0.0',
@@ -209,7 +215,7 @@ def main():
                     base_yaw=math.atan2(dy,dx)
             request=next(r for r in requests if r.target.header.stamp==pose.header.stamp)
             forwarded.publish(request)
-        ack=node.create_publisher(PoseStamped,'/scan/goal_stop_ack',10)
+        ack=node.create_publisher(PoseStamped,'/scan/goal_completed',10)
         complete=node.create_publisher(Bool,'/scan/mission_complete',qos)
         failure=node.create_publisher(String,'/scan/goal_plan_failed',10)
         if floor_test:
@@ -245,6 +251,9 @@ def main():
         if floor_test:
             points=[(i*.1,j*.1,z) for i in range(-21,22) for j in range(-21,22)
                     for z in (0.,1.5)]*3
+            if preserved_floor_test:
+                points=[(i*.1,j*.1,z) for i in range(-30,31) for j in range(-25,26)
+                        for z in ((.13 if i>=8 else 0.),1.5)]*3
             if stair_gap_test:
                 points=[(i*.1,j*.1,0.) for i in range(-20,8) for j in range(-18,19)]*3
             if local_stair_probe_test:
@@ -357,6 +366,7 @@ def main():
         base_speed=0.
         base_pause_until=0.
         if floor_test:base_position[:]=[0.,0.,.38]
+        if preserved_floor_test:base_position[:]=[-1.,0.,.38]
         if detour_comparison_test:base_position[:]=[-1.,0.,.38]
         if route_resolved_test:base_position[:]=[-1.3,0.,.38]
         if floor_descent_arrival_test:base_position[:]=[0.,0.,1.86]
@@ -421,6 +431,28 @@ def main():
                     return
             raise AssertionError('timeout; last states='+str(states[-2:]))
         try:
+            if preserved_floor_test:
+                spin_until(lambda:bool(requests) and any(s.get('pct_floor',{}).get('ordinary_started_sim') is not None for s in states),20)
+                original=next(s['pct_floor'] for s in states if s.get('pct_floor',{}).get('ordinary_started_sim') is not None)
+                request=requests[0];forward(request.target)
+                until=time.monotonic()+.35;spin_until(lambda:time.monotonic()>=until,2)
+                # A failed ordinary route leaves the body on a real 13 cm
+                # higher patch. It must not turn that patch into a new task.
+                base_position[:]=[1.4,0.,.51]
+                failure.publish(String(data=str(request.target.header.stamp.sec*10**9+request.target.header.stamp.nanosec)+'|local_replan_exhausted'))
+                spin_until(lambda:any(s.get('pct_floor',{}).get('confirmation_reason')=='unfinished_floor_preserved_on_tread' for s in states),12)
+                current=states[-1]['pct_floor']
+                assert current['number']==original['number'],current
+                assert abs(current['height']-original['height'])<1e-6,current
+                assert current['ordinary_started_sim']==original['ordinary_started_sim'],current
+                assert current['ordinary_ended_sim'] is None,current
+                assert not any(s.get('state')=='pct_height_band_changed' and s.get('pct_floor',{}).get('number',0)>original['number'] for s in states)
+                spin_until(lambda:len(requests)>1,12)
+                resumed=requests[1]
+                assert abs(resumed.target.pose.position.z-.38)<.03,resumed
+                assert resumed.reference_points and abs(resumed.reference_points[0].z-.51)<.03,resumed
+                print('PASS higher tread retains ordinary floor and timing; safe route resumes from actual elevated pose to original floor')
+                return 0
             if detour_comparison_test:
                 import re
                 loaded_feet=4
@@ -436,6 +468,13 @@ def main():
                     assert any(s.get('pct_selection_scope')=='global' and s.get('pct_frontier_valid') for s in states)
                 assert not any(s.get('pct_reviewing') for s in states)
                 assert not any(s['state']=='pct_floor_handoff_with_deferred_frontiers' for s in states)
+                if detour_pending_test:
+                    assert 'Floor comparison pending reason=' in output,output[-8000:]
+                    pending=output.index('Floor comparison pending reason=')
+                    sent=output.index('Goal diagnostic: {"event":"sent"')
+                    assert pending<sent,'long route dispatched before unfinished comparison resumed'
+                    assert 'comparison_continuation' in output or any(
+                        s['state']=='pct_local_search_pending' for s in states)
                 print('PASS distinct-cluster detour comparison before dispatch; '+comparison[0])
                 return 0
             if stationary_frontier_test:
@@ -1349,6 +1388,24 @@ def main():
                 return 0
             spin_until(lambda:bool(waypoints))
             spin_until(lambda:bool(goals) and bool(plans) and bool(markers) and bool(routes))
+            if native_completion_test:
+                request=copy.deepcopy(requests[0])
+                forward(request.target)
+                until=time.monotonic()+.2
+                spin_until(lambda:time.monotonic()>=until,2)
+                stale=copy.deepcopy(request.target);stale.header.stamp.sec-=1
+                ack.publish(stale)
+                until=time.monotonic()+.15
+                spin_until(lambda:time.monotonic()>=until,2)
+                assert not any(e['status']=='succeeded' for e in executions)
+                native=copy.deepcopy(request.target)
+                native.pose.position.x+=10.0
+                ack.publish(native)
+                spin_until(lambda:any(e['status']=='succeeded' for e in executions),5)
+                result=next(e for e in executions if e['status']=='succeeded')
+                assert result['goal_distance']>9.9,result
+                print('PASS exploration accepts matching native completion without secondary distance/stop checks; stale results remain ignored')
+                return 0
             first_is_final=requests[0].has_xy_tolerance
             if first_is_final:assert abs(requests[0].xy_tolerance-.15)<1e-9
             assert goals[-1]['candidate_source']=='layer_frontier',goals[-1]

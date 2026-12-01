@@ -224,7 +224,17 @@ class SliceFrontiers:
         began=time.monotonic()
         self.revision=self._catalog().revision+1
         self.auxiliary_checked_sources=self.auxiliary_rejected_sources=0
-        cache={};observer_changes=set();observer_heights=set()
+        batch=getattr(self.map,'frontier_summaries',None)
+        # The boundary pass reads a second 8-neighbour ring. Batch the same
+        # summaries once; only real changed columns drive observer invalidation.
+        cache={}
+        if (batch is not None and getattr(self.map,'_interval_query_backend',None) is not None
+                and getattr(self.map,'frontier_query_height',None) is not None):
+            first=set(changed_columns)
+            first.update((x+dx,y+dy) for x,y in changed_columns for dx,dy in DIRECTIONS)
+            region=first | {(x+dx,y+dy) for x,y in first for dx,dy in DIRECTIONS}
+            cache=batch(self.layer,region)
+        observer_changes=set();observer_heights=set()
         boundary_dirty=set(force_columns)
         # Raw hits and soft costs do not necessarily alter a boundary. Compare
         # only the fields read by boundary checks before expanding the 3x3.
@@ -531,16 +541,20 @@ class FrontierIndex:
         touched=defaultdict(list)
         for layer,x,y,height in changes:
             row=self.map.cell((layer,x,y))
+            if row is None or row['unknown']:continue
+            h=float(row['G'])
+            seen=self.floor_seen_safe_ground.get((x,y),())
+            if any(abs(h-old)<=s.surface_noise_tolerance+1e-7 for old in seen):continue
             if (row is not None and not row['unknown'] and
                     0<=self.map.planning_cost((layer,x,y))<=20 and
                     self.map.surface_observation.is_ground_source((x,y),int(row['g_surface_id']))):
                 # A cut alias or a known cell returning below the cost limit
                 # does not add coverage. Only newly available physical ground
                 # can reopen nearby failures caused by missing observations.
-                seen=self.floor_seen_safe_ground.setdefault((x,y),[])
-                h=float(row['G'])
-                if any(abs(h-old)<=s.surface_noise_tolerance+1e-7 for old in seen):continue
-                seen.append(h)
+                # Heights are values, not mutable task objects. Immutable
+                # histories also stop long-lived map columns from adding a
+                # tracked list to every garbage-collection traversal.
+                self.floor_seen_safe_ground[x,y]=(*seen,h)
                 for token in self.floor_retry_tiles.get((x//b,y//b),()):
                     touched[token].append((x,y,height))
         radius=self.radius+max(s.robot_radius+s.safety_margin,s.ground_lidar_min_range)+.15

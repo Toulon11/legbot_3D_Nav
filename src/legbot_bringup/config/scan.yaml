@@ -8,10 +8,6 @@ scan_planner_node:
     # Coarse same-floor gate (the bundled PCT route has about 4 m floor
     # spacing); arrival itself is always decided in XY.
     fsm.finish_dist_z: 1.5
-    # Same rest-to-rest braking profile as scan_go2_cmd_adapter below.
-    fsm.terminal_deceleration: 0.30
-    fsm.terminal_jerk: 4.0
-    fsm.terminal_delay: 0.30
     fsm.align_reference_height_to_odom: true
     fsm.max_reference_height_alignment: 0.8
     fsm.odom_twist_in_body_frame: true
@@ -109,12 +105,11 @@ scan_go2_cmd_adapter:
     slope_up_threshold: 0.3
     slope_down_threshold: -0.3
     stair_speed_scale: 1.0
-    recovery_shift_speed: 0.22  # Verified fixed-heading shift speed in m/s.
-    goal_slowdown_distance: 0.80  # Terminal feedback/heading blend distance; braking may start earlier.
-    terminal_deceleration: 0.30   # m/s^2; shared with fsm.terminal_deceleration
-    terminal_jerk: 4.0           # m/s^3; command acceleration transition limit
-    terminal_delay: 0.30        # s; command smoothing + body-response margin in braking distance
-    terminal_stop_speed: 0.05   # m/s; enter final stop only at low actual/command speed
+    min_stair_speed: 0.0
+    # Disabled by default.  A non-zero floor makes short replanned splines
+    # overshoot corners and the final goal.
+    min_walk_speed: 0.0
+    goal_slowdown_distance: 0.80
     turn_slowdown_angle: 0.30
     min_turn_speed_scale: 0.30
     cmd_accel_limit: 0.75

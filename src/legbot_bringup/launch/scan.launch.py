@@ -1,4 +1,5 @@
 import os
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
@@ -10,6 +11,14 @@ def generate_launch_description():
     actions = []
     actions.append(DeclareLaunchArgument("sensor_pose_topic", default_value="/fast_lio/odometry_lidar"))
     config = os.path.join(get_package_share_directory("legbot_bringup"), "config", "scan.yaml")
+    with open(config) as stream:
+        settings=yaml.safe_load(stream)
+    planner_settings=settings['scan_planner_node']['ros__parameters']
+    control_settings=settings['scan_go2_cmd_adapter']['ros__parameters']
+    action_config=os.path.join(get_package_share_directory('legbot_bringup'),'config','go2_execution.yaml')
+    with open(action_config) as stream:
+        action_settings=yaml.safe_load(stream)['scan_go2_cmd_adapter']['ros__parameters']
+    actions.append(DeclareLaunchArgument('execution_config',default_value=config))
     empty_keypoints = os.path.join(
         get_package_share_directory('legbot_bringup'), 'config', 'scan_keypoints_empty.yaml')
     actions.append(DeclareLaunchArgument('odom_topic', default_value='/fast_lio/odometry_base'))
@@ -19,32 +28,43 @@ def generate_launch_description():
     actions.append(DeclareLaunchArgument('lidar_horizontal_fov_deg', default_value='240.0'))
     actions.append(DeclareLaunchArgument(
         'lidar_clear_outside_fov', default_value='true', choices=['true', 'false']))
-    actions.append(DeclareLaunchArgument('max_vel', default_value='0.50'))
-    actions.append(DeclareLaunchArgument('max_vy', default_value='0.22'))
-    actions.append(DeclareLaunchArgument('max_vyaw', default_value='1.00'))
-    actions.append(DeclareLaunchArgument('heading_error_threshold', default_value='1.20'))
-    actions.append(DeclareLaunchArgument('rotate_exit_ratio', default_value='0.75'))
-    actions.append(DeclareLaunchArgument('kp_pos', default_value='0.70'))
-    actions.append(DeclareLaunchArgument('kp_yaw', default_value='1.20'))
+    actions.append(DeclareLaunchArgument('max_vel', default_value=str(planner_settings['manager.max_vel'])))
+    actions.append(DeclareLaunchArgument('max_vy', default_value=str(control_settings['max_vy'])))
+    actions.append(DeclareLaunchArgument('max_vyaw', default_value=str(control_settings['max_vyaw'])))
+    actions.append(DeclareLaunchArgument('heading_error_threshold', default_value=str(control_settings['heading_error_threshold'])))
+    actions.append(DeclareLaunchArgument('rotate_exit_ratio', default_value=str(control_settings['rotate_exit_ratio'])))
+    actions.append(DeclareLaunchArgument('kp_pos', default_value=str(control_settings['kp_pos'])))
+    actions.append(DeclareLaunchArgument('kp_yaw', default_value=str(control_settings['kp_yaw'])))
     actions.append(DeclareLaunchArgument('steer_with_position_error', default_value='false', choices=['true', 'false']))
-    actions.append(DeclareLaunchArgument('goal_slowdown_distance', default_value='0.80'))
-    actions.append(DeclareLaunchArgument('max_acc', default_value='0.30'))
-    actions.append(DeclareLaunchArgument('finish_dist', default_value='0.40'))
+    actions.append(DeclareLaunchArgument('min_stair_speed', default_value=str(control_settings['min_stair_speed'])))
+    # Leave policy dead-zone compensation disabled by default.  It must be
+    # measured for each replacement policy before it is enabled.
+    actions.append(DeclareLaunchArgument('min_walk_speed', default_value=str(control_settings['min_walk_speed'])))
+    actions.append(DeclareLaunchArgument('goal_slowdown_distance', default_value=str(control_settings['goal_slowdown_distance'])))
+    actions.append(DeclareLaunchArgument('arrival_boundary_speed', default_value=str(action_settings['arrival_boundary_speed'])))
+    for name in ('normal_stop_deceleration', 'normal_stop_max_linear_speed',
+                 'normal_stop_max_angular_speed', 'normal_stop_stable_seconds', 'normal_stop_timeout',
+                 'cmd_jerk_limit', 'cmd_yaw_jerk_limit', 'reference_lead_distance',
+                 'progress_timeout', 'progress_min_distance', 'progress_max_retries',
+                 'terminal_brake_margin_ratio'):
+        actions.append(DeclareLaunchArgument(name, default_value=str(action_settings[name])))
+    actions.append(DeclareLaunchArgument('max_acc', default_value=str(planner_settings['manager.max_acc'])))
+    actions.append(DeclareLaunchArgument('finish_dist', default_value=str(control_settings['finish_dist'])))
     actions.append(DeclareLaunchArgument(
-        'finish_dist_z', default_value='1.5',
+        'finish_dist_z', default_value=str(control_settings['finish_dist_z']),
         description='Same-floor Z tolerance; waypoint arrival itself is decided in XY'))
-    actions.append(DeclareLaunchArgument('map_resolution', default_value='0.1'))
+    actions.append(DeclareLaunchArgument('map_resolution', default_value=str(planner_settings['grid_map.resolution'])))
     actions.append(DeclareLaunchArgument('inflation_z_up', default_value='0.03'))
     actions.append(DeclareLaunchArgument('inflation_z_down', default_value='0.03'))
-    actions.append(DeclareLaunchArgument('robot_radius', default_value='0.20'))
-    actions.append(DeclareLaunchArgument('robot_half_length', default_value='0.07'))
-    actions.append(DeclareLaunchArgument('turn_slowdown_angle', default_value='0.30'))
-    actions.append(DeclareLaunchArgument('min_turn_speed_scale', default_value='0.30'))
-    actions.append(DeclareLaunchArgument('cmd_accel_limit', default_value='0.75'))
-    actions.append(DeclareLaunchArgument('cmd_yaw_accel_limit', default_value='2.00'))
-    actions.append(DeclareLaunchArgument('planning_horizon', default_value='3.0'))
-    actions.append(DeclareLaunchArgument('replan_thresh', default_value='0.2'))
-    actions.append(DeclareLaunchArgument('no_replan_thresh', default_value='0.10'))
+    actions.append(DeclareLaunchArgument('robot_radius', default_value=str(planner_settings['grid_map.double_cylinder_radius'])))
+    actions.append(DeclareLaunchArgument('robot_half_length', default_value=str(planner_settings['grid_map.double_cylinder_offset'])))
+    actions.append(DeclareLaunchArgument('turn_slowdown_angle', default_value=str(control_settings['turn_slowdown_angle'])))
+    actions.append(DeclareLaunchArgument('min_turn_speed_scale', default_value=str(control_settings['min_turn_speed_scale'])))
+    actions.append(DeclareLaunchArgument('cmd_accel_limit', default_value=str(control_settings['cmd_accel_limit'])))
+    actions.append(DeclareLaunchArgument('cmd_yaw_accel_limit', default_value=str(control_settings['cmd_yaw_accel_limit'])))
+    actions.append(DeclareLaunchArgument('planning_horizon', default_value=str(planner_settings['manager.planning_horizon'])))
+    actions.append(DeclareLaunchArgument('replan_thresh', default_value=str(planner_settings['fsm.thresh_replan'])))
+    actions.append(DeclareLaunchArgument('no_replan_thresh', default_value=str(planner_settings['fsm.thresh_no_replan'])))
     actions.append(DeclareLaunchArgument('enable_collision_check', default_value='true'))
     actions.append(DeclareLaunchArgument('reference_mode', default_value='piecewise_linear'))
     actions.append(DeclareLaunchArgument('z_projection_weight', default_value='8.0'))
@@ -54,7 +74,7 @@ def generate_launch_description():
     actions.append(DeclareLaunchArgument('manual_goal_use_message_z', default_value='false', choices=['true', 'false']))
     actions.append(DeclareLaunchArgument('odom_twist_in_body_frame', default_value='true', choices=['true', 'false']))
     actions.append(Node(package='scan_planner', executable='scan_planner_node', name='scan_planner_node', output="screen",
-        parameters=[config, LaunchConfiguration('keypoints_yaml'), {
+        parameters=[action_config, LaunchConfiguration('execution_config'), LaunchConfiguration('keypoints_yaml'), {
             'fsm.global_reference_mode': ParameterValue(LaunchConfiguration('reference_mode'), value_type=str),
             'fsm.planning_horizon': ParameterValue(LaunchConfiguration('planning_horizon'), value_type=float),
             'fsm.thresh_replan': ParameterValue(LaunchConfiguration('replan_thresh'), value_type=float),
@@ -105,7 +125,7 @@ def generate_launch_description():
             ('/move_base_simple/goal', '/scan/goal'),
         ]))
     actions.append(Node(package='scan_planner', executable='scan_go2_cmd_adapter', name='scan_go2_cmd_adapter', output="screen",
-        parameters=[config, os.path.join(get_package_share_directory('legbot_bringup'), 'config', 'go2_execution.yaml'), {
+        parameters=[action_config, LaunchConfiguration('execution_config'), {
             'max_vx': ParameterValue(LaunchConfiguration('max_vel'), value_type=float),
             'max_vy': ParameterValue(LaunchConfiguration('max_vy'), value_type=float),
             'max_vyaw': ParameterValue(LaunchConfiguration('max_vyaw'), value_type=float),
@@ -114,7 +134,23 @@ def generate_launch_description():
             'kp_pos': ParameterValue(LaunchConfiguration('kp_pos'), value_type=float),
             'kp_yaw': ParameterValue(LaunchConfiguration('kp_yaw'), value_type=float),
             'steer_with_position_error': ParameterValue(LaunchConfiguration('steer_with_position_error'), value_type=bool),
+            'min_stair_speed': ParameterValue(LaunchConfiguration('min_stair_speed'), value_type=float),
+            'min_walk_speed': ParameterValue(LaunchConfiguration('min_walk_speed'), value_type=float),
             'goal_slowdown_distance': ParameterValue(LaunchConfiguration('goal_slowdown_distance'), value_type=float),
+            'arrival_boundary_speed': ParameterValue(LaunchConfiguration('arrival_boundary_speed'), value_type=float),
+            'cmd_jerk_limit': ParameterValue(LaunchConfiguration('cmd_jerk_limit'), value_type=float),
+            'cmd_yaw_jerk_limit': ParameterValue(LaunchConfiguration('cmd_yaw_jerk_limit'), value_type=float),
+            'reference_lead_distance': ParameterValue(LaunchConfiguration('reference_lead_distance'), value_type=float),
+            'progress_timeout': ParameterValue(LaunchConfiguration('progress_timeout'), value_type=float),
+            'progress_min_distance': ParameterValue(LaunchConfiguration('progress_min_distance'), value_type=float),
+            'progress_max_retries': ParameterValue(LaunchConfiguration('progress_max_retries'), value_type=int),
+            'terminal_brake_margin_ratio': ParameterValue(LaunchConfiguration('terminal_brake_margin_ratio'), value_type=float),
+            'normal_stop_deceleration': ParameterValue(LaunchConfiguration('normal_stop_deceleration'), value_type=float),
+            'normal_stop_max_linear_speed': ParameterValue(LaunchConfiguration('normal_stop_max_linear_speed'), value_type=float),
+            'normal_stop_max_angular_speed': ParameterValue(LaunchConfiguration('normal_stop_max_angular_speed'), value_type=float),
+            'normal_stop_stable_seconds': ParameterValue(LaunchConfiguration('normal_stop_stable_seconds'), value_type=float),
+            'normal_stop_timeout': ParameterValue(LaunchConfiguration('normal_stop_timeout'), value_type=float),
+            'manager.max_acc': ParameterValue(LaunchConfiguration('max_acc'), value_type=float),
             'turn_slowdown_angle': ParameterValue(LaunchConfiguration('turn_slowdown_angle'), value_type=float),
             'min_turn_speed_scale': ParameterValue(LaunchConfiguration('min_turn_speed_scale'), value_type=float),
             'cmd_accel_limit': ParameterValue(LaunchConfiguration('cmd_accel_limit'), value_type=float),
@@ -125,6 +161,7 @@ def generate_launch_description():
             'use_sim_time': ParameterValue(LaunchConfiguration('use_sim_time'), value_type=bool),
             'body_pose_topic': ParameterValue(LaunchConfiguration('odom_topic'), value_type=str),
         }], remappings=[
+            ('/initial_path', LaunchConfiguration('global_path_topic')),
             ('/planning/bspline', '/scan/planning/bspline'),
             ('/cmd_vel', '/cmd_vel'),
             ('/planning/go2_execution_frozen', '/scan/planning/execution_frozen'),

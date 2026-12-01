@@ -11,19 +11,11 @@ English | [简体中文](README_CN.md) | [Technical analysis (Chinese)](docs/PRO
 
 Legbot is a ROS 2 Jazzy workspace for 3D navigation with the Unitree GO2. It connects LiDAR-inertial odometry, local and multi-floor planning, reinforcement-learning locomotion, Gazebo simulation, and a guarded GO2 EDU hardware interface in one launch structure.
 
----
-Video：
+## Demonstration
 
+<img width="2560" height="1080" alt="Navigation demonstration overview" src="https://github.com/user-attachments/assets/9446e4eb-45a8-4b6e-a66c-612f9e3cac46" />
 
-
-https://github.com/user-attachments/assets/a22cbeaa-1105-4142-913b-2253239482a1
-
-
-
-
-
----
-
+[Watch the demonstration video](https://github.com/user-attachments/assets/a22cbeaa-1105-4142-913b-2253239482a1)
 
 ```text
 Unitree L1 / simulated LiDAR + IMU
@@ -129,7 +121,7 @@ FAST-LIVO2 uses `src/Sophus` and `src/rpg_vikit`; `tools/build.sh` builds them w
 ## Build and verify
 
 ```bash
-git clone --branch ROS2 https://github.com/Robot-Nav/legbot_3D_Nav.git
+git clone --branch ROS2-jazzy https://github.com/Robot-Nav/legbot_3D_Nav.git
 cd legbot_3D_Nav
 
 ./tools/build.sh

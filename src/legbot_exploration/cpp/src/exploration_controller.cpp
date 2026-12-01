@@ -49,6 +49,7 @@ void ExplorationController::start() {
 
 void ExplorationController::set_paused(bool paused) {
   paused_ = paused;
+  if(paused_)floor_comparison_.reset();
   if(paused_ && observation_task_)end_observation(false,"paused");
   else if(paused_)cancel_recovery_action();
   report(paused_ ? "paused" : "waiting_for_data");
@@ -308,6 +309,8 @@ void ExplorationController::report(const std::string &state, const std::string &
            << ",\"pct_observer_geometry_ms\":" << policy_.pct_frontiers_.observer_geometry_ms
            << ",\"pct_observer_visibility_ms\":" << policy_.pct_frontiers_.observer_visibility_ms
            << ",\"pct_candidate_round_budget\":" << options_.pct_round_budget_
+           << ",\"pct_compare_wait_budget\":" << options_.pct_compare_wait_budget_
+           << ",\"pct_comparison_pending\":" << (floor_comparison_?"true":"false")
            << ",\"pct_detour_ratio\":" << options_.pct_detour_ratio_
            << ",\"pct_detour_excess\":" << options_.pct_detour_excess_
            << ",\"pct_compare_clusters\":" << options_.pct_compare_clusters_
@@ -748,9 +751,6 @@ void ExplorationController::on_ack(const geometry_msgs::msg::PoseStamped &msg) {
   if (stamp <= 0) return;
   const auto &point = msg.pose.position;
   if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) return;
-  const auto command = base_ ? path_processor_.dispatch(stamp,*base_) : std::nullopt;
-  const double arrival_limit = command && command->xy_tolerance ? *command->xy_tolerance : options_.goal_reach_xy_;
-  if (xy_distance({point.x,point.y},active_->xy)>arrival_limit+1e-6) return;
   if(!active_->stamp) {
     // Delivery can race the forwarded request. Bind only by its exact stamp.
     pending_scan_ack_=msg;
@@ -759,8 +759,7 @@ void ExplorationController::on_ack(const geometry_msgs::msg::PoseStamped &msg) {
   if (stamp != *active_->stamp) return;
   active_->stop_position=Point{point.x,point.y,point.z};
   active_->ack = true;
-  // A matching identified request plus the executor's stamped zero/arrival
-  // receipt is authoritative. A depth-one Bool can coalesce false->true
+  // A matching native SCAN completion event is authoritative. A depth-one Bool can coalesce false->true
   // for an immediately reached intermediate point; it must not stall it.
   if(active_->identified_request)active_->complete=true;
   finish_if_complete();

@@ -90,7 +90,7 @@ class PctPathMission(Node):
             Odometry, self.odom_topic, self.on_odom, qos_profile_sensor_data)
         self.create_subscription(Bool, self.ready_topic, self.on_ready, latched)
         self.create_subscription(
-            PoseStamped, '/scan/goal_stop_ack', self.on_stop_ack, reliable)
+            PoseStamped, '/scan/goal_completed', self.on_native_completion, reliable)
 
         self.raw_path = None
         self.initial_odom = None
@@ -207,7 +207,7 @@ class PctPathMission(Node):
             'Published static map TF: %s -> %s, xyz=[%.2f %.2f %.2f], yaw=%.3f' %
             (self.frame_id, self.pct_frame_id, *origin, yaw))
 
-    def on_stop_ack(self, msg):
+    def on_native_completion(self, msg):
         if not self.started or self.completed or self.goal_stamp is None:
             return
         stamp = (msg.header.stamp.sec, msg.header.stamp.nanosec)

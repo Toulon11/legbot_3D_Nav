@@ -51,3 +51,29 @@
 保存处理版本、epoch、同步状态和待结算数。中断时若仍未同步，保留实际统计
 和未完成状态，不伪造已完成覆盖率。独立使用记录器且未指定
 `surface_updates_topic` 时，保留原完整 `surfaces_topic` 兼容输入。
+
+## 论文统一对比入口
+
+使用 `ros2 launch legbot_exploration paper_benchmark.launch.py`，编号读取配置文件中的 `trial_id`（默认1），独立测试前改为2、3；仍支持命令行覆盖。编号不纳入实验条件哈希。版本化参数见 `config/paper_benchmark.json`：PCT地图、独立覆盖评测和SCAN局部三维碰撞网格均为0.2m，速度上限1m/s，加速度0.3m/s²，完整四层及返航，7200仿真秒上限。普通demo默认配置保留。
+
+每个运行JSON新增 `comparison_metrics`，从公共传感器及真实运动反馈计算支撑面实测命中覆盖、覆盖曲线、阈值首次时间、实际路程及返航；`floors`仍是本方法独立分层普通探索窗口。二者不可混称。参数原文及运行时服务快照保存于 `metadata` 和 `runtime_parameters`，`comparison_conditions`标记实际分辨率/速度是否一致。汇总工具额外输出 `paper_comparison.json`，不同协议、参考、配置和源码分组，重复编号和不合格条件不混入合格结果。
+
+共同口径的完整定义、三个基线接入限制及测试命令见仓库 `benchmarks/QUANTIFICATION.txt`。本轮不自动启动正式测试，不改论文结果或历史试验文件。
+
+参数核查补充：论文参数全部从 `config/paper_benchmark.json` 读取。`map_resolution`统一控制在线PCT与SCAN网格（默认0.2m），独立SCAN分辨率参数已删除，`metric_resolution`控制独立参考及评测；`scan_max_vel`同步控制SCAN规划器与执行适配器。楼层、出生点和返航开关也从协议贯穿传递。组合进程使用指定节点的精确参数覆盖，避免通配参数被原YAML覆盖。普通入口的空mapping_*参数沿用YAML；SCAN速度/加速度/分辨率默认值读取scan.yaml。修改参数后重新启动即可，运行结果保存参数及哈希。详见 `benchmarks/QUANTIFICATION.txt` 的参数表。
+
+历史楼梯修复协议ID为building_four_floors_pct020_scan010_100mps_v2（当前已由统一0.2m的v3替代），与之前SCAN同为0.2m的试验按协议哈希分组。所有基线仍共用相同SCAN执行配置，不能只给本方法更细的局部碰撞网格。未收尾平层遇到新的踏面高度时保留原任务、计时和选点记录；地图查询仍使用实际雷达高度，实际支撑仍按实测值检查。
+
+2026-11-30配置更新：论文协议改为building_four_floors_uniform020_100mps_v3，启用online_scan.launch.py执行配置，新增参数不写入旧YAML。普通0.1m入口保留legacy配置。此前不同协议的结果不能直接合并。当前改动仅通过专项回归，四层探索效果须重新实测。
+
+参数兼容性：原生scan.yaml、multi_layer_map.yaml、exploration.yaml相对本轮修改前逐字节保持一致。新执行配置支持合法分辨率变动，专项覆盖0.05/0.1/0.2/0.3m与不同半径、机身偏移；默认旧入口继续0.1m，论文入口共用0.2m。采样精度、安全余量与栅格大小分别处理。
+
+2026-11-30执行侧收敛：当前协议为building_four_floors_uniform020_100mps_v4。
+原生闭环跟踪、零终速和实际停稳反馈替代额外速度包络；固定偏离门槛删除，PCT参考贯穿几何优化，
+候选样条异步验收真实支撑与净空。v3结果保留历史记录，不与v4直接合并。
+专项回归和完整四层探索分别记录，未重跑不能记作四层成功。
+
+2026-11-30回退至v5：building_four_floors_pct020_scan010_native_100mps_v5。
+PCT与评测保留0.2m，SCAN独立0.1m；回退实验性的参考贴合/粗网格连续高度碰撞/地形RPC。
+参数审计分别比较两套地图，所有基线共用相同SCAN。保留旧结果但不与v5合并。
+仅专项验证，完整四层需后续实测；上方v3/v4文字作为历史记录。

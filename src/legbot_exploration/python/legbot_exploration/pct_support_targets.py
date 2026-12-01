@@ -17,9 +17,12 @@ class SupportTargets:
         size=self.map.settings.block_size
         for xy in {(x,y) for _,x,y in changed}:
             current={}
-            for k,row in self.map.layers_at(*xy):
-                cut=self.map.settings.origin_z+k*self.map.settings.slice_dh
-                if (self.map._covers_cut(row,cut) and not row['solid'] and 0<=row['terrain_cost']<=20 and
+            # The ordered support directory was validated in this commit.
+            # Read current costs from its physical records rather than
+            # repeating layer discovery, open-clearance copies and coverage.
+            for _,k in self.map._support_columns.get(xy,()):
+                row=self.map.cell((k,*xy))
+                if (row is not None and not row['solid'] and 0<=row['terrain_cost']<=20 and
                         self.map.surface_observation.is_ground_source(xy,int(row['g_surface_id']))):
                     h,sid=float(row['G']),int(row['g_surface_id'])
                     current.setdefault((h,sid),(k,h,sid,float(row['terrain_cost'])))

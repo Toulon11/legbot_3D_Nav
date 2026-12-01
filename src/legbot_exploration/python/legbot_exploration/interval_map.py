@@ -8,14 +8,13 @@ No neighboring XY cell is allocated to fill a storage block or a cost halo.
 from dataclasses import dataclass, replace
 from bisect import bisect_left, bisect_right, insort
 import math
-from types import SimpleNamespace
 import numpy as np
 
 from .fixed_layer_map import FixedLayerMap, MapSettings, different
 from .interval_rays import merge_intervals, trace_free_columns
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True,slots=True)
 class PassageNode:
     ground: float
     ceiling: float  # NaN when no measured upper endpoint exists.
@@ -25,10 +24,6 @@ class PassageNode:
     ceiling_id: int
     ground_mature: bool
     ceiling_mature: bool
-
-    def surfaces(self):
-        return (SimpleNamespace(height=self.ground,id=self.ground_id,mature=self.ground_mature),
-                SimpleNamespace(height=self.ceiling,id=self.ceiling_id,mature=self.ceiling_mature))
 
 
 class IntervalLayerMap(FixedLayerMap):
@@ -61,6 +56,10 @@ class IntervalLayerMap(FixedLayerMap):
         self._frontier_query_checked=0
         self.radar_frontier_layer=None
         self._radar_known_cache={}
+        self._native_query_dirty=set()
+        self._native_column_inputs={}
+        self._native_query_type=None
+        self.query_batch_stats={}
         self._ray_kernel=trace_free_columns
         if kwargs.get('native_updates',True):
             try:
@@ -68,6 +67,18 @@ class IntervalLayerMap(FixedLayerMap):
             except ImportError:
                 pass
             else:self._ray_kernel=native_trace
+            try:
+                from _legbot_layer_kernels import IntervalQueries
+            except ImportError:
+                pass
+            else:
+                self._native_query_type=IntervalQueries
+                self._new_query_backend()
+
+    def _new_query_backend(self):
+        s=self.settings
+        self._interval_query_backend=self._native_query_type(s.block_size,s.origin_z,s.slice_dh,
+            s.surface_noise_tolerance,s.step_max,s.open_ceiling_share_height,self._seam_footprint)
 
     def set_frontier_query_height(self, height):
         """Stage a primary sensor's timestamp-matched world Z for commit."""
@@ -84,6 +95,9 @@ class IntervalLayerMap(FixedLayerMap):
         self._frontier_bucket_keys={}
         self.radar_frontier_layer=None
         self._radar_known_cache.clear()
+        self._native_query_dirty.clear()
+        self._native_column_inputs.clear()
+        if self._native_query_type is not None:self._new_query_backend()
         if self.frontier_query_height is not None:
             self._frontier_query_changes.update(self.columns)
 
@@ -116,8 +130,20 @@ class IntervalLayerMap(FixedLayerMap):
         self._frontier_query_changes.update(changed)
         self.evidence_dirty.update(changed)
 
-    def _index_column_intervals(self, xy):
-        result=super()._index_column_intervals(xy)
+    def _index_columns(self, columns):
+        if self._interval_query_backend is None:
+            yield from super()._index_columns(columns)
+            return
+        self._update_native_columns(columns)
+        for xy,records in self._interval_query_backend.directory(columns):
+            xy=tuple(xy)
+            yield xy,self._index_column_intervals(xy,records)
+        # directory() populated the very same ordered supports in the reader.
+        self._native_query_dirty.difference_update(columns)
+
+    def _index_column_intervals(self, xy, records=None):
+        result=super()._index_column_intervals(xy,records)
+        self._native_query_dirty.add(xy)
         # Sorted endpoint events let a moving query visit only columns whose
         # known/unknown/obstacle classification can actually have changed.
         endpoints=set()
@@ -154,6 +180,7 @@ class IntervalLayerMap(FixedLayerMap):
         return result
 
     def _query_frontier_updates(self, frontiers, columns, new_layers):
+        self._refresh_native_queries()
         if self.frontier_query_height is None:return
         touched=columns | self._frontier_query_changes
         if self.radar_frontier_layer is None and self.layers:
@@ -169,6 +196,40 @@ class IntervalLayerMap(FixedLayerMap):
             if k!=self.radar_frontier_layer and (index.nodes or index.frontier_inputs):
                 frontiers[k].update(index.frontier_inputs)
         self._frontier_query_changes.clear()
+
+    def _refresh_native_queries(self):
+        if self._interval_query_backend is None:return
+        changed=self._native_query_dirty
+        self._update_native_columns(changed)
+        self._native_query_dirty=set()
+
+    def _update_native_columns(self, columns):
+        changed=set();walls={}
+        for xy in columns:
+            column=self.columns.get(xy)
+            occupied=column.obstacle_intervals if column is not None else ()
+            signature=(self._ordered_passages.get(xy,()),occupied)
+            if self._native_column_inputs.get(xy)!=signature:
+                changed.add(xy);walls[xy]=occupied
+                self._native_column_inputs[xy]=signature
+        self._interval_query_backend.update(changed,self._ordered_passages,self._column_known_intervals,
+            walls,
+            self.blocks,set(self.layers))
+
+    def frontier_summaries(self, layer, columns):
+        """Batch the exact shared-height summary and prime the public state cache."""
+        if self._interval_query_backend is None or self.frontier_query_height is None:return {}
+        result=dict.fromkeys(columns,(False,(),(),False))
+        rows=self._interval_query_backend.summaries(columns,self.frontier_query_height)
+        for xy,known,source,height,identity,cost,obstacle,owner,reason in rows:
+            xy=tuple(xy);sources=();safe=()
+            if source:
+                sources=((layer,height,identity,cost),)
+                if 0<=cost<=20:safe=sources
+                self._cache_auxiliary(self._planning_states,(owner,*xy),(cost,reason))
+            result[xy]=(known,sources,safe,obstacle)
+        self.query_batch_stats=dict(columns=len(columns),known_columns=len(rows),backend='native_interval_queries')
+        return result
 
     def frontier_cell(self, layer, xy):
         if self.frontier_query_height is None:return super().frontier_cell(layer,xy)
@@ -303,19 +364,21 @@ class IntervalLayerMap(FixedLayerMap):
                     nearby=records[max(0,at-1):at+1]
                 return min(nearby,key=lambda r:(min(abs(r.low-height),abs(r.high-height)),
                                                abs(r.height-height),r.id))
-            def add(g,c,clear):
-                support=endpoint(g)
+            def add(g,c,clear,support):
                 upper=endpoint(c) if math.isfinite(c) else None
-                node=PassageNode(g,c,clear,g+(clear-g)*.5,support.id,
-                    upper.id if upper else 0,support.mature,upper.mature if upper else False)
+                upper_id=upper.id if upper else 0
+                upper_mature=upper.mature if upper else False
                 k=math.floor((g-s.origin_z+1e-7)/s.slice_dh)+1
                 if k in nodes:raise ValueError('pct_interval_address_collision')
                 old=self._interval_nodes.get(xy,{}).get(k)
                 if (old is not None and old.ground==g and old.clear_to==clear and
                     (old.ceiling==c or math.isnan(old.ceiling) and math.isnan(c)) and
                     (old.ground_id,old.ceiling_id,old.ground_mature,old.ceiling_mature)==
-                    (node.ground_id,node.ceiling_id,node.ground_mature,node.ceiling_mature)):
+                    (support.id,upper_id,support.mature,upper_mature)):
                     node=old
+                else:
+                    node=PassageNode(g,c,clear,g+(clear-g)*.5,support.id,
+                        upper_id,support.mature,upper_mature)
                 nodes[k]=node
                 trusted[support.id]=g
             def support_evidence(ground):
@@ -329,26 +392,26 @@ class IntervalLayerMap(FixedLayerMap):
                 # still participates in the ordered occupied intervals.
                 hit=support.support_hit_z
                 direct=(hit is not None and abs(hit-ground)<=s.surface_noise_tolerance+1e-7)
-                return confirmed,direct
+                return confirmed,direct,support
             # Linear scan of ordered occupied spans. Only internal spaces
             # with sufficient clearance receive navigation nodes.
             for (_,ground),(ceiling,_) in zip(walls,walls[1:]):
                 if ceiling-ground+1e-7<s.minimum_clearance:continue
-                confirmed,direct=support_evidence(ground)
+                confirmed,direct,support=support_evidence(ground)
                 # Both enclosing endpoints were measured. The direct lower
                 # hit proves support provenance; a vertically complete ray
                 # column is required only when the upper boundary is absent.
                 # An oblique stair observation need not sweep every height.
                 if confirmed or direct:
-                    add(ground,ceiling,ceiling)
+                    add(ground,ceiling,ceiling,support)
                 else:pending_ground.append((ground,ceiling,self._open_clearance(xy,ground)))
             ground=walls[-1][1]
             if s.allow_open_ceiling and self._top_observed.get(xy,-math.inf)>=ground-1e-7:
-                confirmed,direct=support_evidence(ground)
+                confirmed,direct,support=support_evidence(ground)
                 clear=self._open_clearance(xy,ground)
                 if ((confirmed or direct) and math.isfinite(clear) and
                         clear-ground+1e-7>=s.minimum_clearance):
-                    add(ground,math.nan,clear)
+                    add(ground,math.nan,clear,support)
                 else:pending=(ground,clear)
         if pending is None:self._pending_open.pop(xy,None)
         else:self._pending_open[xy]=pending
@@ -370,9 +433,15 @@ class IntervalLayerMap(FixedLayerMap):
                 if k not in self.layers:self.layers[k]=TomographicSlice(self,k)
                 self.first_layer=min(self.first_layer,k);self.last_layer=max(self.last_layer,k)
         x,y=xy
-        self.lower=np.array([x,y]) if self.lower is None else np.minimum(self.lower,[x,y])
-        self.upper=np.array([x+1,y+1]) if self.upper is None else np.maximum(self.upper,[x+1,y+1])
-        return {k:n.surfaces() for k,n in nodes.items()}
+        if self.lower is None:self.lower=np.array([x,y])
+        else:
+            if x<self.lower[0]:self.lower[0]=x
+            if y<self.lower[1]:self.lower[1]=y
+        if self.upper is None:self.upper=np.array([x+1,y+1])
+        else:
+            if x+1>self.upper[0]:self.upper[0]=x+1
+            if y+1>self.upper[1]:self.upper[1]=y+1
+        return nodes
 
     def _geometry_signature(self, xy, geometry):
         return tuple((k,n.ground,n.ceiling if math.isfinite(n.ceiling) else None,n.clear_to,

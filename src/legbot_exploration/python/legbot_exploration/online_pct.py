@@ -130,6 +130,11 @@ class OnlinePct:
             (xy,m.planning_block_versions.get((layer,*xy),0)) for xy in cut.blocks))
         return (getattr(frontier,'revision',0),blocks)
 
+    def close(self):
+        """Finish owned work while Python/CUDA libraries are still loaded."""
+        if self.map._pool is not None:self.map._pool.shutdown(wait=True)
+        self.map.compute.close()
+
     def configure(self, settings):
         if self.map.accepted_frames:
             raise ValueError('pct_configuration_after_integration')
@@ -194,6 +199,7 @@ class OnlinePct:
         self.version=version
         self.build_ms=1000*(time.monotonic()-started)
         self.metadata=dict(self.map.stats,**self.map.counts,**self.map.last_work,version=version,build_ms=self.build_ms,
+            compute=self.map.compute.report(),
             accepted_frames=self.map.accepted_frames,accepted_points=self.map.accepted_points,
             backend='project_pct_interval_online',map_error=self.map.error,
             geometry_version=self.map.revision,evidence_version=self.map.evidence_revision,
@@ -1052,6 +1058,45 @@ class OnlinePct:
     def recovery_targets(self, buffer, version, start):
         self.prepare(buffer,version)
         return self.map.target_candidates(start,self.reference_height)
+
+    def route_ready(self,buffer,version,start,path,floor=None,tolerance=.15):
+        """Recheck a retained native route without another A* search or new evidence."""
+        self.prepare(buffer,version)
+        m,s=self.map,self.map.settings
+        self.route_validation_reason='ok'
+        def reject(reason):
+            self.route_validation_reason=reason
+            return False
+        if not path:return reject('empty_path')
+        prior=np.asarray(start,float)
+        if not self._admission(prior,floor=floor)['ready']:return reject('start_changed')
+        old=None
+        for raw in path:
+            point=np.asarray(raw,float)
+            if point.shape!=(3,) or not np.isfinite(point).all():return reject('invalid_point')
+            check=self._admission(point,floor=floor)
+            if not check['ready']:return reject('vertex:'+check['reason']+':'+str(tuple(point)))
+            xy=m.indices(point)
+            row=self.planner._reader(check['layer']-m.first_layer,
+                int(xy[0]-m.lower[0]),int(xy[1]-m.lower[1]),floor=floor)
+            if not 0<=row[0]<=20:return reject('vertex_cost')
+            if old is not None:
+                old_xy,height,ceiling=old
+                if max(abs(int(xy[i]-old_xy[i])) for i in range(2))>1:return reject('non_adjacent_vertices:'+str((tuple(old_xy),tuple(xy))))
+                if abs(row[1]-height)>s.step_max+1e-5:return reject('step_changed')
+                if min(row[4],ceiling)-max(row[1],height)+1e-7<s.minimum_clearance:return reject('shared_clearance')
+            # Validate the actual-pose connection. Native vertices/edges use
+            # the same accessor, step and shared-clearance contract as A*;
+            # SCAN separately validates continuous motion and swept footprint.
+            n=max(1,int(math.ceil(np.linalg.norm(point[:2]-prior[:2])/(s.resolution*.25))))
+            for i in (range(1,n) if old is None else ()):
+                sample=prior+(point-prior)*(i/n)
+                if not self._admission(sample,floor=floor,height_tolerance=s.step_max)['ready']:return reject('edge_interior:'+str(tuple(sample)))
+            old=xy,row[1],row[4];prior=point
+        search=m.frontier_index.observation_model.pose_search
+        radius=s.robot_radius+s.safety_margin+tolerance
+        parking=search._arrival_stop(tuple(path[-1]),radius)[2]
+        return True if parking['ready'] else reject('parking:'+parking['reason'])
 
     def point_check(self, buffer, version, point, floor=None):
         self.prepare(buffer,version)

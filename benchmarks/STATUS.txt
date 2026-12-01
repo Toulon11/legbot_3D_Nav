@@ -1,0 +1,73 @@
+外部基线复现准备记录（2026-11-30）
+
+当前状态
+已下载 FAEL、TARE、HPHS 官方源码并锁定提交；尚未编译、启动或产生对比结果。
+benchmarks/COLCON_IGNORE 隔离 ROS 1 工程，不参加现有 Jazzy 工作区构建。
+upstream/ 保留各仓库独立 Git 历史，不作为本项目自有源码提交。
+没有修改现有算法、启动文件、论文或历史实验结果。
+
+源码版本
+见 upstream_lock.json。FAEL 只检出了核心算法和 UFOMap 依赖；大型原生
+仿真资源未检出。TARE、HPHS 已完整检出，三个工作树审查时均无修改。
+
+运行依赖
+本机 Ubuntu 24.04，仅发现 /opt/ros/jazzy；宿主未发现 ROS Noetic、roslaunch、
+catkin_make、Docker、Podman、Apptainer 或 Singularity。
+三个上游均为 ROS 1/catkin 项目，不能直接加入当前 Jazzy 工程运行。
+需先准备隔离 ROS Noetic 运行环境，再接入同一仿真；下载源码不代表复现成功。
+
+接口审查
+FAEL：点云 point_cloud、雷达位姿 sensor_odometry、机体位姿 base_odometry，
+另有自定义 traversability_analysis/TerrainMap。ExplorerPlanner action 返回
+Path[]（各 Path 含 geometry_msgs/Pose[]）；执行由 VehicleExecute action
+闭环，PlannerMsgs 提供 is_exploration_finished。
+关键文件：fael_planner/planner/launch/planner.launch、
+fael_planner/control_planner_interface/action/ExplorerPlanner.action、
+fael_planner/control_planner_interface/action/VehicleExecute.action。
+
+TARE：registered_scan、state_estimation_at_scan、terrain_map/terrain_map_ext
+及边界等输入；发布 global_path/local_path/exploration_path、way_point、
+exploration_finish。不能把所有可视化 Path 都误作执行指令，需要追踪其原生
+waypoint 选择与执行语义。
+关键文件：src/tare_planner/src/sensor_coverage_planner/
+sensor_coverage_planner_ground.cpp、src/tare_planner/config/garage.yaml。
+
+HPHS：sensor_scan、state_estimation、二维 map、move_base/NavfnROS/plan；
+依赖 move_base action，并发布 way_point。须保留其二维表达与目标选取逻辑，
+不得换用我们的层析图与最大推进后仍称原始 HPHS。
+关键文件：scripts/explorer.py、launch/octomap_server.launch、launch/move_base.launch。
+
+公平接入与量化约束
+用户已选择：同一机器人和 SCAN 执行器，保留各基线的探索与全局规划算法。
+详见 comparison_protocol.json；先接 FAEL，再扩展 TARE/HPHS。
+同一世界几何、出生点、机器人、雷达安装与有效范围、速度上限、定位来源、
+时钟、停止规则和独立评测器。先单次联调，再预先固定重复次数与随机种子。
+各基线保留自己的地图、前沿、选点、全局规划和任务完成语义；接口适配应
+单独记录，不注入本项目的跨层目标选择或最大推进策略。
+采用共同 SCAN 执行器时，论文必须注明是统一执行平台下的适配比较；原生
+演示复现结果应另行记录。不得把两种口径混为同一实验。
+本项目现有 JSON 评测器依赖自己的状态/导出话题，尚不能直接作为三基线的
+中立评测器；需新增只用公共传感器、位姿与独立几何参考的测量入口。
+同时保留分层支撑面积覆盖、耗时、路程、跨层/返航成功及计算开销；若报告
+三维占据体积，需所有方法共用独立的射线积分评测器与相同体素分辨率。
+RAEM 的 coverage rate 以其最终占据体积为分母，不能和本项目的支撑面积
+覆盖率直接比较，也不能把 RAEM 表格数值搬入本次同场景实验结果。
+
+大楼来源核查
+本地 Building.dae 与公开 atom-1024/legbot-3d-navi 工程中的文件逐字节相同，
+哈希及固定版本链接见 scene_provenance.json。这确认公开工程中存在同一网格，
+尚不能确认原始模型作者、RAEM 是否使用同一版本，或它属于某个标准数据集。
+本地 model.config 作者为空；DAE 作者为 Blender User。
+本项目 BuildingCrossLayerTest.sdf 另设地面、边界墙和楼体位置，不能仅凭
+Building.dae 相同认定完整测试环境相同。
+RAEM V节将四个环境称为定制仿真场景；其 scene_4 标注 17.6×16.8×6.2m。
+本地网格包围盒约 18.434×17.941×7.159m，两种尺寸口径未必相同，不能据此
+认定完全相同或完全不同。没有拿到其场景文件前，场景同一性仍待验证。
+
+RAEM 代码
+论文 v1 承诺录用后开源；本次检索论文和第一作者公开页面，未找到可确认的
+官方 RAEM 仓库或四场景下载链接。因此目前只下载可获得的三种公开基线，
+不声称已经复现 RAEM。
+
+2026-11-30量化代码更新
+共同传感器评测已实现并接入专用论文启动入口，统一0.2m/1.0m/s。现有依赖内部地图的量化口径保留为独立诊断项；不得继续将其描述为唯一量化入口。完整参数、指标定义和用户测试命令见QUANTIFICATION.txt。三个基线的SCAN接口桥接仍未完成，尚无正式对比结果。

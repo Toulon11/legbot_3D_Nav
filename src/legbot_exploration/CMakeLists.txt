@@ -97,10 +97,26 @@ if(BUILD_TESTING)
     ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:$ENV{PYTHONPATH}")
   add_test(NAME exploration_benchmark_metrics COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_benchmark_metrics.py)
+  add_test(NAME exploration_comparison_metrics COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_comparison_metrics.py)
+  add_test(NAME exploration_benchmark_configuration COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_benchmark_configuration.py)
+  add_test(NAME exploration_retained_routes COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_retained_routes.py)
+  set_tests_properties(exploration_retained_routes PROPERTIES TIMEOUT 30
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
+  set_tests_properties(exploration_benchmark_configuration PROPERTIES
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:$ENV{PYTHONPATH};ROS_LOG_DIR=/tmp/legbot_benchmark_configuration_logs")
+  set_tests_properties(exploration_comparison_metrics PROPERTIES
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:$ENV{PYTHONPATH}")
   set_tests_properties(exploration_benchmark_metrics PROPERTIES
     ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:$ENV{PYTHONPATH}")
   add_test(NAME exploration_benchmark_recorder COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_benchmark_recorder_ros.py)
+  add_test(NAME exploration_comparison_recorder COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_benchmark_recorder_ros.py --comparison)
+  set_tests_properties(exploration_comparison_recorder PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:$ENV{PYTHONPATH}")
   set_tests_properties(exploration_benchmark_recorder PROPERTIES TIMEOUT 35 RUN_SERIAL TRUE
     ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:$ENV{PYTHONPATH}")
   add_executable(test_exploration_core
@@ -136,7 +152,10 @@ if(BUILD_TESTING)
   target_compile_options(test_pct_embedding PRIVATE -UNDEBUG)
   add_test(NAME exploration_pct_embedding COMMAND test_pct_embedding
     ${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner/share/pct_planner)
-  set_tests_properties(exploration_pct_embedding PROPERTIES SKIP_RETURN_CODE 77)
+  add_test(NAME exploration_pct_cuda_embedding COMMAND test_pct_embedding
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner/share/pct_planner cuda)
+  set_tests_properties(exploration_pct_embedding exploration_pct_cuda_embedding
+    PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
   add_test(NAME exploration_fixed_layer_map COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_fixed_layer_map.py)
   add_test(NAME exploration_slice_intervals COMMAND ${Python3_EXECUTABLE}
@@ -210,6 +229,10 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --cross-layer)
   add_test(NAME exploration_pct_floor_exploration COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --floor-exploration)
+  add_test(NAME exploration_pct_preserve_floor_on_tread COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --preserve-floor-on-tread)
+  set_tests_properties(exploration_pct_preserve_floor_on_tread PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
   add_test(NAME exploration_pct_fast_floor COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --fast-floor)
   add_test(NAME exploration_pct_fast_floor_observation COMMAND ${Python3_EXECUTABLE}
@@ -246,6 +269,10 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --ordinary-floor-trial)
   add_test(NAME exploration_pct_detour_comparison COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --detour-comparison)
+  add_test(NAME exploration_pct_detour_pending COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --detour-pending)
+  set_tests_properties(exploration_pct_detour_pending PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
   add_test(NAME exploration_pct_detour_global_comparison COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --detour-global-comparison)
   set_tests_properties(exploration_pct_detour_comparison exploration_pct_detour_global_comparison PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE
@@ -260,6 +287,9 @@ if(BUILD_TESTING)
     ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
   add_test(NAME exploration_pct_home_mission COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --home-mission)
+  add_test(NAME exploration_pct_native_completion COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --native-completion)
+  set_tests_properties(exploration_pct_native_completion PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE)
   add_test(NAME exploration_pct_home_retry COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --home-retry)
   add_test(NAME exploration_pct_home_progress COMMAND ${Python3_EXECUTABLE}
@@ -328,6 +358,14 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_parallel_slices.py)
   set_tests_properties(exploration_parallel_slices PROPERTIES
     ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:_legbot_layer_kernels>:${CMAKE_CURRENT_SOURCE_DIR}/python:$ENV{PYTHONPATH}")
+  add_test(NAME exploration_batch_compute COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_batch_compute.py)
+  add_test(NAME exploration_interval_queries COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_interval_queries.py)
+  set_tests_properties(exploration_interval_queries PROPERTIES
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}:${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/test:$ENV{PYTHONPATH}")
+  set_tests_properties(exploration_batch_compute PROPERTIES TIMEOUT 90
+    ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:_legbot_layer_kernels>:${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH}")
   add_test(NAME exploration_pct_local_window COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_local_window.py)
   set_tests_properties(exploration_pct_local_window PROPERTIES

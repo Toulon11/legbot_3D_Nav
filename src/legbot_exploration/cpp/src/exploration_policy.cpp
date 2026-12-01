@@ -14,6 +14,17 @@ bool ExplorationController::refresh_exploration_height() {
   const double height=*support.ground_z;
   if(policy_.floor_height_ &&
      std::abs(height-*policy_.floor_height_)<=options_.floor_height_tolerance_+1e-7)return false;
+  // An incidental tread reached by an ordinary route/recovery is not the
+  // completion of that ordinary task. Keep its original floor query, timers,
+  // cooldowns and pending frontier records; the map still queries at the real
+  // sensor height and every route starts at the actual robot pose.
+  if(policy_.floor_height_ && !policy_.floor_complete_ &&
+     policy_.floor_exploration_started_sim_ && !skipping_start_floor()) {
+    policy_.floor_confirmation_reason_="unfinished_floor_preserved_on_tread";
+    policy_.pct_global_fallback_=true;
+    policy_.floor_work_checked_version_=0;
+    return false;
+  }
   policy_.finish_floor_selection_wait(wall_now());
   policy_.enter_floor(height);
   const auto entered=shared_layer_->pct->observation_task(version,"enter_frontier_floor",0,
@@ -357,7 +368,7 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
   const auto in_height_range=[&](const PctFrontier &cluster) {
     return !minimum_frontier_height || cluster.frontier[2]>=*minimum_frontier_height;
   };
-  for(const auto &cluster:policy_.pct_frontiers_.clusters) {
+  for(const auto &cluster:floor_comparison_?std::vector<PctFrontier>{}:policy_.pct_frontiers_.clusters) {
     if(!cluster.attempt || !in_height_range(cluster))continue;
     const bool no_view=std::find(policy_.pct_frontiers_.no_view_clusters.begin(),
         policy_.pct_frontiers_.no_view_clusters.end(),cluster.id)!=policy_.pct_frontiers_.no_view_clusters.end();
@@ -374,15 +385,27 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
         cluster.floor_failure.empty()?"floor_no_observation":cluster.floor_failure.c_str();
     if(settle_unavailable_floor_cluster(cluster.id,reason,cluster.first_rejected))settled=reason;
   }
-  std::vector<FloorRoute> floor_routes;
-  const double selection_deadline=wall_now()+options_.pct_round_budget_;
-  std::set<std::uint64_t> compared;
+  const double callback_began=wall_now();
+  const bool resumed=mode==FrontierMode::floor && floor_comparison_.has_value();
+  FloorComparison comparison=resumed?std::move(*floor_comparison_):FloorComparison{};
+  floor_comparison_.reset();
+  if(!resumed) {
+    comparison.start=*base_;comparison.floor_number=policy_.floor_number_;
+    comparison.began=callback_began;comparison.global=policy_.pct_global_fallback_;
+  }
+  comparison.unavailable.insert(unavailable.begin(),unavailable.end());
+  auto &floor_routes=comparison.routes;
+  auto &compared=comparison.compared;
+  const double selection_deadline=std::min(callback_began+std::max(0.,options_.pct_round_budget_-comparison.compute),
+      comparison.began+options_.pct_compare_wait_budget_);
+  const double slice_deadline=std::min(selection_deadline,callback_began+options_.pct_query_budget_);
+  std::string comparison_stop="candidates_exhausted";
   const XY actual_start{(*base_)[0],(*base_)[1]};
   const auto effort=[&](const FloorRoute &route) {
     return route_effort(route.plan,actual_start,route.gain,
                         options_.pct_detour_ratio_,options_.pct_detour_excess_);
   };
-  for(auto cluster:policy_.pct_frontiers_.clusters) {
+  for(auto cluster:resumed?std::vector<PctFrontier>{}:policy_.pct_frontiers_.clusters) {
     if(!cluster.attempt || !in_height_range(cluster) || cluster.observations.empty() ||
        unavailable.count(cluster.id))continue;
     if(cross_layer || mode==FrontierMode::floor_ascent) {
@@ -479,21 +502,26 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
     return !floor_routes.empty() && std::all_of(floor_routes.begin(),floor_routes.end(),
         [&](const auto &route) {return route.plan.partial || effort(route).detour;});
   };
-  bool comparison_global=policy_.pct_global_fallback_;
+  bool &comparison_global=comparison.global;
   while(mode==FrontierMode::floor && all_detours() &&
         compared.size()<static_cast<std::size_t>(options_.pct_compare_clusters_) && wall_now()<selection_deadline) {
     const auto version=shared_layer_->current_version.load();
     auto limits=policy_.frontier_view_limits(options_.pct_floor_view_limits_,false,shared_layer_->max_step_height);
     limits.review_remaining=0.;
     std::vector<std::uint64_t> excluded(compared.begin(),compared.end());
-    excluded.insert(excluded.end(),unavailable.begin(),unavailable.end());
-    const auto batch=shared_layer_->pct->frontiers(version,*base_,options_.observation_min_distance_,
+    excluded.insert(excluded.end(),comparison.unavailable.begin(),comparison.unavailable.end());
+    const auto batch=selection_phase(selection_timings_,"comparison_frontiers_ms",[&] {
+      return shared_layer_->pct->frontiers(version,*base_,options_.observation_min_distance_,
         comparison_global?std::nullopt:
             std::optional<Point>{{cfg_.local_search_radius,options_.pct_local_above_,options_.pct_local_below_}},
         std::min(options_.pct_query_budget_,selection_deadline-wall_now()),std::nullopt,
         policy_.floor_height_?std::optional<XY>{{*policy_.floor_height_,options_.floor_height_tolerance_}}:std::nullopt,
         false,std::nullopt,limits,base_yaw_,false,excluded);
-    if(!batch.valid || batch.reviewing)break;
+    });
+    if(!batch.valid) {comparison_stop="backend_unavailable";break;}
+    if(batch.reviewing) {comparison_stop="first_pass_exhausted";break;}
+    comparison.unavailable.insert(batch.no_view_clusters.begin(),batch.no_view_clusters.end());
+    comparison.unavailable.insert(batch.observer_timeout_clusters.begin(),batch.observer_timeout_clusters.end());
     bool new_cluster=false;
     for(const auto &cluster:batch.clusters) {
       if(compared.size()>=static_cast<std::size_t>(options_.pct_compare_clusters_) ||
@@ -516,12 +544,33 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
     }
     if(!new_cluster) {
       if(!comparison_global && !batch.query_pending) {comparison_global=true;continue;}
-      // A pending observer search or an exhausted global batch must not spin
-      // here or discard the full route already available for dispatch.
+      comparison_stop=batch.query_pending?"observer_search_pending":"candidates_exhausted";
       break;
     }
+    if(wall_now()>=slice_deadline) {comparison_stop="comparison_slice_yield";break;}
   }
+  if(mode==FrontierMode::floor)comparison.compute+=wall_now()-callback_began;
+  if(mode==FrontierMode::floor && all_detours()) {
+    if(compared.size()>=static_cast<std::size_t>(options_.pct_compare_clusters_))comparison_stop="cluster_limit";
+    else if(comparison.compute>=options_.pct_round_budget_)comparison_stop="compute_budget";
+    else if(wall_now()>=comparison.began+options_.pct_compare_wait_budget_)comparison_stop="wall_wait_budget";
+    else if(comparison_stop=="observer_search_pending" || comparison_stop=="comparison_slice_yield" ||
+            comparison_stop=="backend_unavailable") {
+      RCLCPP_INFO(logger_,"Floor comparison pending reason=%s clusters=%zu routes=%zu compute_ms=%.1f wait_ms=%.1f",
+          comparison_stop.c_str(),compared.size(),floor_routes.size(),1000.*comparison.compute,
+          1000.*(wall_now()-comparison.began));
+      floor_comparison_=std::move(comparison);
+      report("pct_local_search_pending","detour_comparison_continuation");
+      return FrontierSelection::pending;
+    }
+  } else if(!floor_routes.empty())comparison_stop="direct_complete_route";
   if(!floor_routes.empty()) {
+    for(const auto &route:floor_routes) {
+      const auto cost=effort(route);
+      RCLCPP_INFO(logger_,"Floor comparison candidate cluster=%llu stance=(%.3f,%.3f) length=%.3f direct=%.3f gain=%.1f partial=%s",
+          static_cast<unsigned long long>(route.frontier.id),route.plan.waypoints.back()[0],
+          route.plan.waypoints.back()[1],cost.length,cost.direct,route.gain,route.plan.partial?"true":"false");
+    }
     std::stable_sort(floor_routes.begin(),floor_routes.end(),[&](const auto &a,const auto &b) {
       if(a.plan.partial!=b.plan.partial)return !a.plan.partial;
       return effort(a).score<effort(b).score;
@@ -529,6 +578,9 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
     for(const auto &route:floor_routes) {
       if(!dispatch_floor_route(route))continue;
       const auto cost=effort(route);
+      RCLCPP_INFO(logger_,"Floor comparison finished reason=%s clusters=%zu routes=%zu compute_ms=%.1f wait_ms=%.1f",
+          comparison_stop.c_str(),compared.size(),floor_routes.size(),1000.*comparison.compute,
+          1000.*(wall_now()-comparison.began));
       RCLCPP_INFO(logger_,"Floor route comparison clusters=%zu length=%.3f direct=%.3f ratio=%.3f excess=%.3f gain=%.1f detour=%s",
           compared.size(),cost.length,cost.direct,cost.ratio,cost.excess,route.gain,cost.detour?"true":"false");
       policy_.finish_floor_selection_wait(wall_now());
@@ -742,6 +794,10 @@ bool ExplorationController::handoff_navigation_platform() {
   if(!options_.floor_exploration_ || !base_ || !ready_ || paused_ || observation_task_ || active_ ||
      path_processor_.active() || !layer_map_fresh() || wall_now()-base_wall_>options_.odom_timeout_ ||
      (navigation_goal_ && navigation_goal_->required))return false;
+  // A replacement ascent/platform task cannot erase unfinished ordinary
+  // exploration merely because its centre happens to lie on another tread.
+  if(policy_.floor_height_ && !policy_.floor_complete_ &&
+     policy_.floor_exploration_started_sim_ && !skipping_start_floor())return false;
   const bool automatic_ascent=navigation_goal_ &&
       (navigation_goal_->policy=="pct_upward_support" || navigation_goal_->policy=="pct_floor_ascent_frontier");
   if(!automatic_ascent && !(policy_.cross_task_.deferred() && !deferred_navigation_goals_.empty()))return false;
@@ -978,6 +1034,19 @@ void ExplorationController::run_pct_cycle(double current) {
     policy_.floor_exploration_started_sim_=clock_->now().seconds();
     policy_.floor_exploration_started_wall_=wall_now();
     report("pct_floor_exploration_started","ordinary_local_global_search");
+  }
+  if(floor_comparison_) {
+    const auto &pending=*floor_comparison_;
+    const bool same_context=pending.floor_number==policy_.floor_number_ &&
+        xy_distance({pending.start[0],pending.start[1]},{(*base_)[0],(*base_)[1]})<=.10 &&
+        std::abs(pending.start[2]-(*base_)[2])<=.05;
+    if(!same_context || !can_send)floor_comparison_.reset();
+    else {
+      if(!shared_layer_->pct->start_ready(version,*base_)) {
+        floor_comparison_.reset();report("pct_unsafe_start","comparison_start_changed");return;
+      }
+      select_exploration_target(std::nullopt,FrontierMode::floor);return;
+    }
   }
   auto view_limits=policy_.frontier_view_limits(options_.pct_floor_view_limits_,false,
                                               shared_layer_->max_step_height);

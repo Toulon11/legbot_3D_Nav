@@ -306,6 +306,13 @@ bool ExplorationController::dispatch_floor_route(const FloorRoute &route) {
   const RouteSelection selection{&route.frontier,route.detail,nullptr,route.started,false,
       false,false,(route.detail=="pct_frontier_fast" || (route.detail=="pct_frontier_review" && policy_.pct_frontiers_.fast_floor)),route.frontier.attempt,route.platform,std::nullopt};
   auto snapshot=planning_snapshot(no_grid,no_obstacles);
+  if(!route.plan.xyz.empty() &&
+     !shared_layer_->pct->route_ready(shared_layer_->current_version.load(),*base_,route.plan.xyz,
+        route.plan.goal.pct_floor,route.plan.goal.xy_tolerance.value_or(options_.observation_goal_xy_tolerance_))) {
+    RCLCPP_INFO(logger_,"Floor comparison route rejected by current geometry revalidation: %s",
+        shared_layer_->pct->last_error().c_str());
+    return false;
+  }
   if(route.platform)snapshot.base[2]=(*route.platform)[0]+options_.layer_body_height_;
   std::string failure;
   const auto scope=policy_.pct_frontiers_.scope;

@@ -11,6 +11,12 @@
 
 Legbot 是面向 Unitree GO2/GO2 EDU 的 ROS 2 Jazzy 三维导航工作区。工程将激光—惯性里程计、局部避障、多楼层参考路径、强化学习步态、Gazebo 仿真和带安全门的真机接口组织在同一套启动体系中。
 
+## 项目演示
+
+<img width="2560" height="1080" alt="导航演示概览" src="https://github.com/user-attachments/assets/9446e4eb-45a8-4b6e-a66c-612f9e3cac46" />
+
+[查看演示视频](https://github.com/user-attachments/assets/a22cbeaa-1105-4142-913b-2253239482a1)
+
 ## 项目作用
 
 四足机器人能跨越台阶和不平地形，但导航系统还需要解决“机器人在哪里、前方能否通过、下一步往哪里走、如何把速度变成稳定落足”四个问题。本项目对应地组合了四层能力：
@@ -107,7 +113,7 @@ FAST-LIVO2 的源码依赖 `Sophus`、`rpg_vikit` 位于 `src/`，由 `tools/bui
 ## 编译与离线检查
 
 ```bash
-git clone --branch ROS2 https://github.com/Robot-Nav/legbot_3D_Nav.git
+git clone --branch ROS2-jazzy https://github.com/Robot-Nav/legbot_3D_Nav.git
 cd legbot_3D_Nav
 
 ./tools/build.sh

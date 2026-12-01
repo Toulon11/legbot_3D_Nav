@@ -81,6 +81,13 @@ std::optional<std::uint64_t> ExplorationController::pct_recovery_evidence() {
 std::optional<std::uint64_t> ExplorationController::blocker_recovery_evidence(const BlockerRecovery &task) {
   LayerMapReadPhase lock(*shared_layer_);
   const auto version=shared_layer_->current_version.load();
+  if(task.unsafe_start && !task.cross_layer && task.goal.observations.empty()) {
+    // Repeated returns/Welford counts are not new exit opportunities. Keep
+    // the rejected pose fixed until actual motion or support state changes.
+    const Point anchor=task.retry_wait?task.retry_wait->pose:*base_;
+    return shared_layer_->pct->observation_task(version,"navigation_dependency",0,anchor,0.,0.,
+        &task.blockers).evidence;
+  }
   Point low=*base_,high=*base_;
   const auto include=[&](const Point &point) {
     for(int i=0;i<2;++i) {low[i]=std::min(low[i],point[i]);high[i]=std::max(high[i],point[i]);}
@@ -571,7 +578,8 @@ void ExplorationController::run_blocker_recovery(double current) {
     const bool moved=std::hypot((*base_)[0]-wait.pose[0],(*base_)[1]-wait.pose[1])>=.10 ||
         std::abs((*base_)[2]-wait.pose[2])>=.05;
     const bool support_changed=std::abs(ground[2]-wait.support_height)>.02;
-    const bool contacts_changed=!task.cross_layer && feet_stable!=wait.stable_contacts;
+    const bool contacts_changed=!task.cross_layer && !recovery_.startup_finished_ &&
+        policy_.floor_number_==0 && feet_stable!=wait.stable_contacts;
     if(!moved && !support_changed && !contacts_changed && blocker_recovery_evidence(task)==wait.geometry) {
       report("pct_blocker_recovery_waiting","no_other_safe_delegate_goal");return;
     }

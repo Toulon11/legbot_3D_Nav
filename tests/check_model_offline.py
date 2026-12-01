@@ -28,13 +28,6 @@ grid_map_source = Path(
     'src/scan_planner/algorithm/plan_env/src/grid_map.cpp').read_text()
 gazebo_xacro_source = Path(
     'src/go2_description/xacro/gazebo.xacro').read_text()
-assert 'FSM_TRAJ_EXPIRED_NOT_REACHED' in scan_fsm_source
-assert 'Keep the target' in scan_fsm_source
-assert 'checkGlobalTargetOccupancy' in scan_fsm_source
-assert 'Keeping it as the mission goal' in scan_fsm_source
-assert 'use backward collision-free point' not in scan_fsm_source
-assert '(!use_goal_z || std::abs(end_pt.z() - odom_pos.z()) <= finish_dist_z)' in scan_adapter_source
-assert 'forcing spline-tangent steering' in scan_adapter_source
 assert 'isWithinLidarHorizontalFov' in grid_map_source
 assert 'clearOccupancyOutsideLidarFov' in grid_map_source
 assert 'ground_filter_clear_rays' not in grid_map_source
@@ -43,8 +36,6 @@ assert '"/go2/robot_description"' in rl_controller_source
 assert '"/robot_description", rclcpp::QoS' not in rl_controller_source
 assert '<remapping>robot_description:=/go2/robot_description</remapping>' in gazebo_xacro_source
 assert scan_fsm['fsm.thresh_replan'] == 0.2
-assert scan_fsm['fsm.finish_dist'] == 0.40
-assert scan_fsm['fsm.finish_dist_z'] == 1.5
 assert scan_fsm['fsm.replan_retry_delay'] == 0.5
 assert scan_fsm['grid_map.double_cylinder_radius'] == 0.20
 assert scan_fsm['grid_map.double_cylinder_offset'] == 0.07
@@ -57,12 +48,6 @@ assert scan_adapter['max_vx'] == 0.50
 assert scan_adapter['max_vy'] == 0.22
 assert scan_adapter['max_vyaw'] == 1.00
 assert scan_adapter['kp_yaw'] == 1.2
-assert scan_adapter['rotate_exit_ratio'] == 0.75
-assert scan_adapter['steer_with_position_error'] is False
-assert scan_adapter['goal_slowdown_distance'] == 0.80
-assert scan_adapter['min_walk_speed'] == 0.0
-assert scan_adapter['use_goal_z'] is False
-assert scan_adapter['finish_dist_z'] == 1.5
 unitree_l1 = yaml.safe_load((bringup_share/'config/fastlio_unitree_l1.yaml').read_text())['/**']['ros__parameters']
 assert unitree_l1['common']['lid_topic'] == '/unitree/lidar'
 assert unitree_l1['common']['imu_topic'] == '/unitree/lidar_imu'

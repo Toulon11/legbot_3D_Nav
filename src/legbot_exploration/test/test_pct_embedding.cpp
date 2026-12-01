@@ -8,7 +8,8 @@
 
 namespace le=legbot_exploration;
 int main(int argc,char **argv) {
-  assert(argc==2);
+  assert(argc==2 || argc==3);
+  const bool cuda=argc==3;
   {
     le::SharedLayerMap map;
     std::atomic<bool> writing{false},release{false};
@@ -27,7 +28,7 @@ int main(int argc,char **argv) {
     assert(map.planning_active==0 && map.last_read_commit_ms==0.);
   }
   le::PctBackend backend(argv[1],0.32,100000,200000,
-      "{\"maturity_min_points\":1}");
+      cuda ? "{\"maturity_min_points\":1,\"compute_backend\":\"cuda\"}" : "{\"maturity_min_points\":1}");
   std::vector<le::LayerPoint> cloud;
   for(int i=-40;i<40;++i) for(int j=-40;j<40;++j) {
     cloud.push_back({i*0.05,j*0.05,0.0});
@@ -47,6 +48,13 @@ int main(int argc,char **argv) {
        error.find("cudaErrorNoDevice")!=std::string::npos) return 77;
   }
   assert(result.reason=="ok" && !result.points.empty());
+  if(cuda) {
+    auto metadata=result.metadata;
+    metadata.erase(std::remove(metadata.begin(),metadata.end(),' '),metadata.end());
+    assert(metadata.find("\"cuda_ready\":true")!=std::string::npos);
+    assert(metadata.find("\"requested\":\"cuda\"")!=std::string::npos);
+    assert(metadata.find("\"cuda_batches\":0")==std::string::npos);
+  }
   assert(result.start_safe && *result.start_safe && result.goal_safe && *result.goal_safe);
   for(const auto &point:result.points) assert(std::abs(point[2]-0.32)<1e-9);
   assert(backend.start_ready(1,{-0.5,0,0.32}));

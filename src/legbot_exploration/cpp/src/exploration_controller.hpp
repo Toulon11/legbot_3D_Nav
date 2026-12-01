@@ -54,6 +54,7 @@ struct ExplorationSettings {
   double sync_tolerance_ = 0.03, odom_timeout_ = 1.0, cloud_timeout_ = 2.0;
   double goal_reach_xy_ = 0.55, cooldown_ = 45.0;
   double pct_round_budget_=1.0;
+  double pct_compare_wait_budget_=3.0;
   double pct_detour_ratio_=2.,pct_detour_excess_=1.5;
   int pct_compare_clusters_=3;
   double pct_local_above_=3.5, pct_local_below_=1.5, pct_direction_weight_=.5;
@@ -234,6 +235,15 @@ class ExplorationController {
     double started,gain;
     std::optional<XY> platform;
   };
+  struct FloorComparison {
+    std::vector<FloorRoute> routes;
+    std::set<std::uint64_t> compared,unavailable;
+    Point start;
+    std::size_t floor_number=0;
+    double began=0.,compute=0.;
+    bool global=false;
+  };
+  std::optional<FloorComparison> floor_comparison_;
   bool dispatch_floor_route(const FloorRoute &route);
   bool prepare_route(const XY &target,
       const std::unordered_map<Cell, int, CellHash> &grid,

@@ -18,12 +18,18 @@ def main():
     from nav_msgs.msg import Odometry
     from sensor_msgs.msg import JointState, PointCloud2
     from std_msgs.msg import Bool, Int32, String
+    from controller_manager_msgs.srv import ListControllers
+    from controller_manager_msgs.msg import ControllerState
     from rclpy.qos import QoSProfile, DurabilityPolicy
 
     adapter = Path(get_package_prefix('scan_planner'))/'lib/scan_planner/scan_go2_cmd_adapter'
     coordinator = Path(get_package_prefix('legbot_bringup'))/'lib/legbot_bringup/go2_demo_sequencer'
     rclpy.init()
     node = rclpy.create_node('execution_action_test')
+    def controllers(_request,response):
+        response.controller=[ControllerState(name='rl_quadruped_controller',state='active')]
+        return response
+    node.create_service(ListControllers,'/controller_manager/list_controllers',controllers)
     latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
     outputs = {k: [] for k in ('cmd', 'mode', 'state', 'enable', 'turn', 'reverse', 'failure', 'ready')}
     subscriptions = []
@@ -40,7 +46,7 @@ def main():
     pubs = {}
     for key, kind, topic in (
         ('goal', PoseStamped, '/scan/goal'),
-        ('ack', PoseStamped, '/scan/goal_stop_ack'),
+        ('ack', PoseStamped, '/scan/goal_completed'),
         ('odom', Odometry, '/test/body'), ('joint', JointState, '/joint_states'),
         ('cloud', PointCloud2, '/test/cloud'),
         ('turn', String, '/scan/recovery_turn_request'),
@@ -105,7 +111,7 @@ def main():
 
     try:
         start([str(adapter), '--ros-args', '-p', 'use_sim_time:=false',
-               '-p', 'body_pose_topic:=/test/body', '-p', 'recovery_turn_timeout:=2.0'])
+               '-p', 'body_pose_topic:=/test/body','-p','handoff_timeout:=1.5', '-p', 'recovery_turn_timeout:=2.0'])
         pump(until=lambda: pubs['turn'].get_subscription_count()>0 and bool(outputs['cmd']))
         pump(.3)  # allow odometry DDS discovery before accepting an action
         # No execution coordinator: the action must not move and must fail.
@@ -118,8 +124,13 @@ def main():
                '-p', 'crouch_wait_seconds:=0.05', '-p', 'stand_wait_seconds:=0.05',
                '-p', 'mode_pulse_seconds:=0.10', '-p', 'goal_settle_seconds:=0.20'])
         pump(until=lambda: has('ready', True))
+        # Restarted coordinator recovers the repeated release state; no task
+        # starts until the failed action has safely relinquished ownership.
+        pump(until=lambda: has('state', '100|finished'))
+        pump(.15)
         # Ordinary navigation retains the existing gait activation/stand cycle.
         pubs['complete'].publish(Bool(data=False))
+        pump(.15)  # deliver task-start before the separate plan-ready topic
         pubs['plan'].publish(Bool(data=True))
         pump(until=lambda: has('mode', 3))
         pump(.20)
@@ -182,8 +193,8 @@ def main():
         os.kill(processes[1].pid, signal.SIGCONT)
         pump(.15)
         assert abs(outputs['cmd'][-1][1].angular.z)<1e-8
-        # A new normal goal releases recovery gating even if the old action's
-        # finished event and normal Bool feedback arrive in another order.
+        # A new normal goal queues behind recovery. Only explicit cancellation
+        # and confirmed release permit its admission.
         pubs['turn'].publish(String(data='700|0.5'))
         pump(until=lambda: has('enable', '700'))
         old_goal = PoseStamped()
@@ -198,7 +209,11 @@ def main():
         new_goal.pose.position.x = x+2.
         new_goal.pose.position.y = y
         pubs['goal'].publish(new_goal)
-        pump(until=lambda: has('failure', '700|turn_preempted'))
+        pump(.2)
+        assert not has('failure','700|turn_preempted')
+        pubs['cancel'].publish(String(data='700'))
+        pump(until=lambda:has('failure','700|turn_cancelled'))
+        pump(.7)
         normal_started = time.monotonic()
         pubs['complete'].publish(Bool(data=False))
         pubs['plan'].publish(Bool(data=True))
@@ -215,7 +230,7 @@ def main():
         pump(until=lambda: any(t>normal_finished and m.data==2 for t,m in outputs['mode']))
         mode_publishers = node.get_publishers_info_by_topic('/go2/control_mode')
         assert len(mode_publishers)==1 and mode_publishers[0].node_name=='go2_demo_sequencer', mode_publishers
-        print('PASS: gait owner, activation gate, turn/wrap, reverse, diagonal shift, cancellation, timeout, lease, navigation preemption, normal stand policy')
+        print('PASS: gait owner, activation gate, turn/wrap, reverse, diagonal shift, cancellation, timeout, lease, explicit cancellation, queued navigation, normal stand policy')
     except Exception:
         for log in logs:
             log.seek(0)

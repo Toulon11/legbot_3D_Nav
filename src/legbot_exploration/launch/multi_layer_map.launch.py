@@ -4,11 +4,19 @@ import os
 
 from ament_index_python.packages import get_package_share_directory as share
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from legbot_exploration.rviz_display import layer_rviz_actions
+
+
+def setup_rviz(context):
+    if LaunchConfiguration('start_rviz').perform(context)!='true':return []
+    exploration=share('legbot_exploration')
+    return layer_rviz_actions(os.path.join(exploration,'rviz','multi_layer_map.rviz'),
+        os.path.join(exploration,'config','multi_layer_map.yaml'))
 
 
 def generate_launch_description():
@@ -16,7 +24,6 @@ def generate_launch_description():
     exploration = share('legbot_exploration')
     simulation = os.path.join(bringup, 'launch', 'simulation.launch.py')
     config = os.path.join(exploration, 'config', 'multi_layer_map.yaml')
-    rviz_config = os.path.join(exploration, 'rviz', 'multi_layer_map.rviz')
 
     return LaunchDescription([
         DeclareLaunchArgument(
@@ -47,13 +54,5 @@ def generate_launch_description():
             parameters=[config, os.path.join(bringup, 'config', 'robot_geometry.yaml'),
                         {'use_sim_time': True}],
         ),
-        Node(
-            package='rviz2',
-            executable='rviz2',
-            name='multi_layer_map_rviz',
-            output='screen',
-            arguments=['-d', rviz_config],
-            parameters=[{'use_sim_time': True}],
-            condition=IfCondition(LaunchConfiguration('start_rviz')),
-        ),
+        OpaqueFunction(function=setup_rviz),
     ])

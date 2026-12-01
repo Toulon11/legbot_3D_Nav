@@ -580,6 +580,23 @@ ros2 topic echo /exploration/status
 `legbot_bringup/config/robot_geometry.yaml`。固定世界格按共享表面记录增量融合 G/C，未知和机体空间独立处理；构图不依赖 GPU。依赖、
 资源上限、XYZ 执行及验证方法见 [在线 PCT 说明](docs/online_pct.md)。
 
+GPU 环境检查可在工作区根目录运行：
+
+```bash
+./tools/pct_python tools/check_pct_gpu.py
+```
+
+`tools/pct_python` 仅为子进程加载 `.pct_runtime` 中的 CuPy、NumPy、CUDA 运行库和
+NVRTC，不修改系统 Python 或终端配置；也可用它运行其他 Python 脚本。
+检查会实际编译包含 CUDA 头文件的核并验证 GPU 结果。若报 `device_access`，
+请在宿主机终端运行同一命令并检查 `nvidia-smi`；Codex 的受限工具环境需要获准的
+宿主机设备访问。该入口不改变设备权限。在线建图通过 `pct_compute_backend: auto`，在 GPU 就绪且批量达到阈值时
+使用 CUDA 派生计算；小批量和设备不可用时继续使用原生 CPU。配置、回放与实测限制见
+[CPU/CUDA 批量计算](docs/compute_acceleration.md)。
+当前高度查询和前沿摘要使用公共原生批量接口，安全状态供选点、连通性与 A* 复用；
+区间/支撑目录共享变化记录，并跳过无目标块的代价计算。优化前后配对回放工具为
+`tools/benchmark_pct_optimization.py`，地图证据和路径规划规则保持一致。
+
 ### PCT 前沿选点
 
 `config/exploration.yaml` 新增 `frontier_source`，可选 `pct` 或 `occupancy`。当前组合启动配置使用

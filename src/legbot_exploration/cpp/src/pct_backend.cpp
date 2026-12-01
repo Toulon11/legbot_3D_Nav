@@ -129,7 +129,16 @@ struct PctBackend::Impl {
   std::string initialization_error;
   Impl(std::string path,double h,std::size_t records,std::size_t cells,std::string settings)
     :root(std::move(path)),settings_json(std::move(settings)),height(h),max_surfaces(records),max_cells(cells) {}
-  ~Impl() {if(backend && Py_IsInitialized()){Gil gil;Py_DECREF(backend);}}
+  ~Impl() {
+    if(backend && Py_IsInitialized()) {
+      Gil gil;
+      // Embedded Python is not finalized by libc exit. Finish the optional
+      // CUDA warmup before driver/library teardown, even when auto used CPU.
+      Object closed(PyObject_CallMethod(backend,"close",nullptr));
+      if(!closed.p)PyErr_Clear();
+      Py_DECREF(backend);
+    }
+  }
   void ensure() {
     if(initialization_failed) throw std::runtime_error(initialization_error);
     if(backend) return;
@@ -424,6 +433,31 @@ PctResult PctBackend::plan_with_method(const char *method,std::uint64_t version,
   }
   return out;
 }
+bool PctBackend::route_ready(std::uint64_t version,const Point &start,const std::vector<Point> &path,
+    std::optional<XY> floor,double tolerance) {
+  Gil gil;
+  try {
+    impl_->ensure();
+    Object buffer(PyBytes_FromStringAndSize("",0));
+    Object points(PyList_New(path.size()));
+    for(std::size_t i=0;i<path.size();++i)
+      PyList_SET_ITEM(points.p,i,Py_BuildValue("(ddd)",path[i][0],path[i][1],path[i][2]));
+    Object band(floor?Py_BuildValue("(dd)",(*floor)[0],(*floor)[1]):Py_NewRef(Py_None));
+    Object answer(PyObject_CallMethod(impl_->backend,"route_ready","OK(ddd)OOd",buffer.p,
+        static_cast<unsigned long long>(version),start[0],start[1],start[2],points.p,band.p,tolerance));
+    if(!answer.p)throw std::runtime_error(python_error());
+    const int ready=PyObject_IsTrue(answer.p);
+    if(ready<0)throw std::runtime_error(python_error());
+    impl_->error.clear();
+    if(!ready) {
+      Object reason(PyObject_GetAttrString(impl_->backend,"route_validation_reason"));
+      if(reason.p && PyUnicode_Check(reason.p))impl_->error=PyUnicode_AsUTF8(reason.p);
+      else PyErr_Clear();
+    }
+    return ready;
+  } catch(const std::exception &e) {PyErr_Clear();impl_->error=e.what();return false;}
+}
+
 PctFrontiers PctBackend::frontiers(std::uint64_t version,const Point &base,double minimum_distance,
     std::optional<Point> window,double query_budget,std::optional<Point> continuation,
     std::optional<XY> floor,bool geometry_only,std::optional<XY> platform_floor,

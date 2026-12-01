@@ -2,6 +2,7 @@
 
 # 导入 数学函数，如开方、向下取整和距离计算。
 import math
+import yaml
 # 导入 拼接安装后的启动文件路径。
 import os
 
@@ -45,6 +46,13 @@ def setup(context):
         'fastlivo': 'FAST-LIVO2',
     }[source]
     bringup = share('legbot_bringup')
+    resolution=LaunchConfiguration('mapping_resolution').perform(context)
+    if not resolution:
+        with open(os.path.join(share('legbot_exploration'),'config','multi_layer_map.yaml')) as handle:
+            resolution=str(yaml.safe_load(handle)['/online_layer_map']['ros__parameters']['xy_resolution'])
+    if not math.isfinite(float(resolution)) or float(resolution)<=0:
+        raise ValueError('mapping_resolution must be finite and positive')
+    context.launch_configurations['mapping_resolution']=resolution
     world = LaunchConfiguration('world', default=os.path.join(
         bringup, 'worlds', 'Building.sdf')).perform(context)
     flat_world = os.path.basename(
@@ -55,6 +63,7 @@ def setup(context):
     actions = [include('legbot_bringup', 'simulation.launch.py', {
         'gui': LaunchConfiguration('gazebo_gui').perform(context),
         'world': world,
+        **{k:LaunchConfiguration(k).perform(context) for k in ('x','y','z','yaw')},
         'navigation_source': 'ground_truth' if truth else 'fastlio',
         'navigation_interface': 'global',
         'publish_ground_truth': 'true',
@@ -75,9 +84,15 @@ def setup(context):
             capture_wall_seconds=float(LaunchConfiguration('metrics_capture_wall_seconds').perform(context)),
             partial_run=LaunchConfiguration('metrics_partial_run').perform(context)=='true',
             start_floor_skip_option=ParameterValue(LaunchConfiguration('skip_start_floor_exploration').perform(context),value_type=str),
+            comparison_protocol_file=LaunchConfiguration('metrics_protocol_file').perform(context),
+            trial_id=int(LaunchConfiguration('metrics_trial_id').perform(context)),
+            metric_resolution=float(LaunchConfiguration('metrics_resolution').perform(context)),
+            surface_height_tolerance=float(LaunchConfiguration('metrics_height_tolerance').perform(context)),
             method_label=LaunchConfiguration('metrics_method').perform(context))
         result=LaunchConfiguration('result_directory').perform(context)
         if result:parameters['result_directory']=result
+        height=LaunchConfiguration('metrics_robot_reference_height').perform(context)
+        if height:parameters['robot_reference_height']=float(height)
         spawn=LaunchConfiguration('metrics_spawn_ground').perform(context)
         if spawn:
             import json
@@ -112,7 +127,8 @@ def setup(context):
                 'localization_label': label,
             })]),
         TimerAction(period=delay + 1.0, actions=[include(
-            'legbot_bringup', 'scan.launch.py', {
+            ('legbot_exploration' if LaunchConfiguration('scan_execution_profile').perform(context)=='online' else 'legbot_bringup'),
+            ('online_scan.launch.py' if LaunchConfiguration('scan_execution_profile').perform(context)=='online' else 'scan.launch.py'), {
                 'use_sim_time': 'true',
                 'navi_mode': '1',
                 'frame_id': 'map',
@@ -122,8 +138,9 @@ def setup(context):
                 'manual_goal_use_message_z': ('true' if LaunchConfiguration(
                     'layer_map_in_process').perform(context) == 'true' else 'false'),
                 'robot_radius': LaunchConfiguration('scan_robot_radius').perform(context),
-                # 保留近目标的航向与进展判定范围。速度由轨迹跟踪给出。
-                'goal_slowdown_distance': '0.55',
+                **{target:LaunchConfiguration(source).perform(context) for target,source in
+                   (('max_vel','scan_max_vel'),('max_acc','scan_max_acc'),('map_resolution','scan_map_resolution'))
+                   if LaunchConfiguration(source).perform(context)},
             })]),
     ])
     if LaunchConfiguration('start_rviz').perform(context) == 'true':
@@ -144,8 +161,11 @@ def setup(context):
                     LaunchConfiguration('scan_robot_radius').perform(context)
                     if flat_world or LaunchConfiguration('planner_safety').perform(context) == 'true'
                     else '0.0'),
+                'planner_occupancy_resolution': resolution,
                 'layer_map_in_process': LaunchConfiguration(
                     'layer_map_in_process').perform(context),
+                **{k:LaunchConfiguration(k) for k in ('mapping_resolution','mapping_terrain_kernel','mapping_inflation_kernel','pct_compare_wait_budget')},
+                **{k:LaunchConfiguration(k) for k in ('robot_reference_height','robot_radius')},
                 'enable_ground_lidar': LaunchConfiguration('enable_ground_lidar').perform(context),
                 'mission_return_home': LaunchConfiguration('mission_return_home'),
                 'skip_start_floor_exploration': LaunchConfiguration('skip_start_floor_exploration').perform(context),
@@ -160,6 +180,10 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('mission_return_home',default_value='false',choices=['true','false']),
         DeclareLaunchArgument('record_metrics',default_value='true',choices=['true','false']),
+        DeclareLaunchArgument('x',default_value='-27.0'),
+        DeclareLaunchArgument('y',default_value='6.0'),
+        DeclareLaunchArgument('z',default_value='0.50'),
+        DeclareLaunchArgument('yaw',default_value='0.0'),
         DeclareLaunchArgument('result_directory',default_value='',
                               description='Empty: src/legbot_exploration/result; one unique file prefix per test.'),
         DeclareLaunchArgument('metrics_floors',default_value='[]'),
@@ -171,6 +195,21 @@ def generate_launch_description():
         DeclareLaunchArgument('metrics_capture_wall_seconds',default_value='0.0'),
         DeclareLaunchArgument('metrics_partial_run',default_value='false',choices=['true','false']),
         DeclareLaunchArgument('metrics_method',default_value='legbot_online_pct'),
+        DeclareLaunchArgument('metrics_protocol_file',default_value=''),
+        DeclareLaunchArgument('metrics_trial_id',default_value='1'),
+        DeclareLaunchArgument('metrics_resolution',default_value='0.1'),
+        DeclareLaunchArgument('metrics_height_tolerance',default_value='0.05'),
+        DeclareLaunchArgument('metrics_robot_reference_height',default_value=''),
+        DeclareLaunchArgument('robot_reference_height',default_value=''),
+        DeclareLaunchArgument('robot_radius',default_value=''),
+        DeclareLaunchArgument('scan_max_vel',default_value='',description='Empty: use the underlying YAML configuration'),
+        DeclareLaunchArgument('scan_max_acc',default_value='',description='Empty: use the underlying YAML configuration'),
+        DeclareLaunchArgument('scan_map_resolution',default_value='',description='Empty: use SCAN YAML; independent of PCT resolution'),
+        DeclareLaunchArgument('scan_execution_profile',default_value='legacy',choices=['legacy','online']),
+        DeclareLaunchArgument('pct_compare_wait_budget',default_value=''),
+        DeclareLaunchArgument('mapping_resolution',default_value='',description='Empty: use the underlying YAML configuration'),
+        DeclareLaunchArgument('mapping_terrain_kernel',default_value='',description='Empty: use the underlying YAML configuration'),
+        DeclareLaunchArgument('mapping_inflation_kernel',default_value='',description='Empty: use the underlying YAML configuration'),
         # 声明一个可由 ros2 launch 命令覆盖的启动参数。
         DeclareLaunchArgument(
             'localization_source', default_value='gazebo',

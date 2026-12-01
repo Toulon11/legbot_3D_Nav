@@ -1,12 +1,8 @@
 
 #include <plan_manage/scan_replan_fsm.h>
-#include <plan_manage/goal_tolerance.h>
-#include <plan_manage/terminal_approach.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include <cstdint>
-#include <stdexcept>
 
 namespace scan_planner
 {
@@ -31,14 +27,9 @@ namespace scan_planner
     nh.param("fsm/navi_mode", navi_mode_, -1);
     nh.param("fsm/thresh_replan", replan_thresh_, -1.0);
     nh.param("fsm/thresh_no_replan", no_replan_thresh_, -1.0);
-    nh.param("fsm/finish_dist", default_finish_dist_, 0.35);
-    finish_dist_=default_finish_dist_;
+    nh.param("fsm/finish_dist", finish_dist_, 0.35);
+    default_finish_dist_=finish_dist_;
     nh.param("fsm/finish_dist_z", finish_dist_z_, 0.25);
-    nh.param("fsm/terminal_deceleration",terminal_deceleration_,.30);
-    nh.param("fsm/terminal_jerk",terminal_jerk_,4.);
-    nh.param("fsm/terminal_delay",terminal_delay_,.30);
-    for(double value:{terminal_deceleration_,terminal_jerk_,terminal_delay_})
-      if(!std::isfinite(value) || value<=0.)throw std::invalid_argument("invalid terminal braking profile");
     nh.param("fsm/planning_horizon", planning_horizon_, -1.0);
     nh.param("fsm/emergency_time_", emergency_time_, 1.0);
     nh.param("fsm/fail_safe", enable_fail_safe_, true);
@@ -91,18 +82,18 @@ namespace scan_planner
     go2_execution_frozen_sub_ = nh.subscribe("/planning/go2_execution_frozen", 10, &SCANReplanFSM::go2ExecutionFrozenCallback, this);
 
     bspline_pub_ = nh.advertise<scan_planner::msg::Bspline>("/planning/bspline", 10);
-    goal_failure_pub_ = nh.advertise<std_msgs::msg::String>("/scan/goal_plan_failed", 10);
-    goal_failure_sub_ = nh.subscribe("/scan/goal_plan_failed",10,&SCANReplanFSM::goalFailureCallback,this);
-    goal_stop_sub_ = nh.subscribe("/scan/goal_stop_ack",10,&SCANReplanFSM::goalStopCallback,this);
-    goal_braking_sub_ = nh.subscribe("/scan/goal_stop_started",10,&SCANReplanFSM::goalBrakingCallback,this);
-    tolerance_status_pub_=nh.advertise<std_msgs::msg::String>("/scan/goal_tolerance_status",10);
     data_disp_pub_ = nh.advertise<scan_planner::msg::DataDisp>("/planning/data_display", 100);
     self_inflation_pub_ = nh.advertise<visualization_msgs::msg::Marker>("self_inflation", 10, true);
 
-    if (navi_mode_ == NAVI_MODE::MANUAL_TARGET) {
-      goal_sub_ = nh.subscribe("/move_base_simple/goal", 1, &SCANReplanFSM::rvizGoalCallback, this);
-      goal_request_sub_=nh.subscribe("/scan/goal_request",10,&SCANReplanFSM::goalRequestCallback,this);
-    }
+    goal_request_sub_=nh.subscribe("/scan/navigation_admitted",10,&SCANReplanFSM::goalRequestCallback,this);
+    goal_failure_sub_=nh.subscribe("/scan/goal_plan_failed",10,&SCANReplanFSM::goalFailureCallback,this);
+    goal_complete_sub_=nh.subscribe("/scan/goal_completed",10,&SCANReplanFSM::goalCompleteCallback,this);
+    goal_stopping_sub_=nh.subscribe("/scan/navigation_stopping",10,&SCANReplanFSM::goalStoppingCallback,this);
+    goal_resume_sub_=nh.subscribe("/scan/navigation_resume",10,&SCANReplanFSM::goalResumeCallback,this);
+    goal_failure_pub_=nh.advertise<std_msgs::msg::String>("/scan/goal_plan_failed",10);
+    goal_tolerance_pub_=nh.advertise<std_msgs::msg::String>("/scan/goal_tolerance_status",10);
+    planning_failure_detail_pub_=nh.advertise<std_msgs::msg::String>("/scan/planning_failure_detail",10);
+    if (navi_mode_ == NAVI_MODE::MANUAL_TARGET) { /* admitted by GO2 transport */ }
     else if (navi_mode_ == NAVI_MODE::PRESET_TARGET)
     {
       legbot::Duration(1.0).sleep();
@@ -111,7 +102,7 @@ namespace scan_planner
       planGlobalTrajbyGivenWps();
     }
     else if (navi_mode_ == NAVI_MODE::REFERENCE_PATH)
-      path_sub_ = nh.subscribe("/initial_path", 1, &SCANReplanFSM::pathCallback, this);
+      { /* raw paths enter the same GO2 admission boundary */ }
     else
       cout << "Wrong navi_mode_ value! navi_mode_=" << navi_mode_ << endl;
   }
@@ -141,65 +132,14 @@ namespace scan_planner
     }
   }
 
-  void SCANReplanFSM::rvizGoalCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg) {
-    if(!msg)return;
-    scan_planner::msg::GoalRequest request;request.target=*msg;acceptGoal(request);
-  }
-  void SCANReplanFSM::goalRequestCallback(const scan_planner::msg::GoalRequest::ConstSharedPtr &msg) {
-    if(msg)acceptGoal(*msg);
-  }
-  void SCANReplanFSM::acceptGoal(const scan_planner::msg::GoalRequest &request) {
-    const auto msg=std::make_shared<geometry_msgs::msg::PoseStamped>(request.target);
-    const auto stamp=static_cast<std::uint64_t>(msg->header.stamp.sec)*1000000000ULL+msg->header.stamp.nanosec;
-    if(stamp && active_goal_stamp_ns_ && stamp<=active_goal_stamp_ns_)return;
-    active_goal_stamp_ns_ = static_cast<std::uint64_t>(msg->header.stamp.sec) * 1000000000ULL +
-                            msg->header.stamp.nanosec;
-    active_goal_failure_sent_ = false;
-    active_goal_reached_ = false;
-    awaiting_executor_stop_=false;
-    request_reference_ = false;
-    reference_progress_.reset({odom_pos_.x(),odom_pos_.y(),odom_pos_.z()});
-    if(!validGoalReference(request)) {
-      have_target_=false;have_new_target_=false;trigger_=false;
-      changeFSMExecState(WAIT_TARGET,"INVALID_GOAL_REFERENCE");
-      publishGoalFailure("invalid_goal_reference");return;
-    }
-    if(!validGoalTolerance(request)) {
-      have_target_=false;have_new_target_=false;trigger_=false;
-      changeFSMExecState(WAIT_TARGET,"INVALID_GOAL_TOLERANCE");
-      tolerance_status_pub_.publish(std_msgs::msg::String().set__data(
-          goalToleranceStatus(request,"planner","rejected",0)));
-      publishGoalFailure("invalid_goal_tolerance");return;
-    }
-    finish_dist_=request.has_xy_tolerance?request.xy_tolerance:default_finish_dist_;
-    tolerance_status_pub_.publish(std_msgs::msg::String().set__data(
-        goalToleranceStatus(request,"planner","accepted",finish_dist_)));
+  void SCANReplanFSM::rvizGoalCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg)
+  {
+    if (!msg)
+      return;
 
     if (!rviz_height_ready_)
     {
       ROS_WARN("[SCANReplanFSM] Ignore RViz goal before receiving initial body pose.");
-      publishGoalFailure("no_body_pose");
-      return;
-    }
-
-    if(!request.reference_points.empty()) {
-      request_reference_=true;
-      manual_clicked_xy_<<msg->pose.position.x,msg->pose.position.y;
-      manual_planning_z_=manual_goal_initial_z_=msg->pose.position.z;
-      reference_progress_time_=0.;init_pt_=odom_pos_;trigger_=true;
-      std::vector<Eigen::Vector3d> points{odom_pos_};
-      for(const auto &p:request.reference_points)points.emplace_back(p.x,p.y,p.z);
-      std::vector<scan_planner::ReferenceProgress::Point> reference;
-      for(const auto &p:request.reference_points)reference.push_back({p.x,p.y,p.z});
-      reference_progress_.reset({odom_pos_.x(),odom_pos_.y(),odom_pos_.z()},reference);
-      if(!planGlobalTrajByWaypoints(points)) {
-        have_target_=false;trigger_=false;
-        publishGoalFailure("global_reference_failed");
-        changeFSMExecState(WAIT_TARGET,"REFERENCE_FAILED");return;
-      }
-      if(exec_state_==WAIT_TARGET || exec_state_==INIT)
-        changeFSMExecState(GEN_NEW_TRAJ,"REFERENCE_GOAL");
-      else changeFSMExecState(REPLAN_TRAJ,"REFERENCE_GOAL");
       return;
     }
 
@@ -245,17 +185,6 @@ namespace scan_planner
                           msg->poses[0].pose.position.y;
     ROS_INFO("[SCAN manual goal] target=[%.2f, %.2f, %.2f], message_z=%s.",
              end_pt_(0), end_pt_(1), end_pt_(2), manual_goal_use_message_z_ ? "enabled" : "disabled");
-    // A goal already inside its own arrival tolerance needs a stop, not a
-    // zero/short global reference (or repeated failed local replanning).
-    if(navi_mode_==NAVI_MODE::MANUAL_TARGET && goalFloorMatches() &&
-       (end_pt_.head<2>()-odom_pos_.head<2>()).norm()<=finish_dist_) {
-      // A fresh goal received while already at rest inside its tolerance
-      // needs no fabricated zero-length spline. Keep ownership until the
-      // executor confirms its actual stop, and do not call emergency stop.
-      have_target_=true;have_new_target_=false;trigger_=false;awaiting_executor_stop_=true;
-      changeFSMExecState(WAIT_TARGET,"AWAIT_EXECUTOR_STOP");return;
-    }
-    if (stopIfPointGoalReached())return;
     // A queued/manual waypoint is released only after the preceding point has
     // settled.  FAST-LIO's instantaneous twist on a walking quadruped can
     // contain large footfall spikes even when net body motion is near zero;
@@ -263,7 +192,6 @@ namespace scan_planner
     // overshoot for a short next segment.  Start every fresh manual segment
     // from rest and use measured/planned velocity only for in-flight replans.
     success = planner_manager_->planGlobalTraj(odom_pos_, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), end_pt_, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
-    const char *failure_reason = success ? "global_target_occupied" : "global_reference_failed";
 
     if (success)
     {
@@ -317,84 +245,7 @@ namespace scan_planner
     else
     {
       ROS_ERROR("Unable to generate global trajectory!");
-      if (have_target_ && have_odom_)
-        callEmergencyStop(odom_pos_);
-      have_target_ = false;
-      have_new_target_ = false;
-      trigger_ = false;
-      replan_fail_count_ = 0;
-      changeFSMExecState(WAIT_TARGET, "GLOBAL_PLAN_FAILURE");
-      publishGoalFailure(failure_reason);
     }
-  }
-
-  void SCANReplanFSM::goalBrakingCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg)
-  {
-    if(!msg || navi_mode_!=NAVI_MODE::MANUAL_TARGET || !have_target_)return;
-    const auto stamp=static_cast<std::uint64_t>(msg->header.stamp.sec)*1000000000ULL+msg->header.stamp.nanosec;
-    const auto &p=msg->pose.position;
-    if(stamp && stamp==active_goal_stamp_ns_ && std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) &&
-       std::hypot(p.x-end_pt_.x(),p.y-end_pt_.y())<=finish_dist_+1e-6 &&
-       (!manual_goal_use_message_z_ || std::abs(p.z-end_pt_.z())<=finish_dist_z_)) {
-      awaiting_executor_stop_=true;
-      tolerance_status_pub_.publish(std_msgs::msg::String().set__data(
-          "{\"source\":\"planner\",\"event\":\"execution_stop_started\",\"stamp_ns\":"+
-          std::to_string(stamp)+"}"));
-    }
-  }
-
-  void SCANReplanFSM::goalStopCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg)
-  {
-    if(!msg || navi_mode_!=NAVI_MODE::MANUAL_TARGET || !have_target_)return;
-    const auto stamp=static_cast<std::uint64_t>(msg->header.stamp.sec)*1000000000ULL+msg->header.stamp.nanosec;
-    const auto &p=msg->pose.position;
-    if(!stamp || stamp!=active_goal_stamp_ns_ || !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
-       std::hypot(p.x-end_pt_.x(),p.y-end_pt_.y())>finish_dist_+1e-6 ||
-       (manual_goal_use_message_z_ && std::abs(p.z-end_pt_.z())>finish_dist_z_))return;
-    have_target_=false;have_new_target_=false;trigger_=false;
-    awaiting_executor_stop_=false;
-    active_goal_reached_=true;need_hover_stop_=false;replan_fail_count_=0;
-    changeFSMExecState(WAIT_TARGET,"EXECUTOR_STOP_CONFIRMED");
-    tolerance_status_pub_.publish(std_msgs::msg::String().set__data(
-        "{\"source\":\"planner\",\"event\":\"execution_stop_confirmed\",\"stamp_ns\":"+
-        std::to_string(stamp)+"}"));
-  }
-
-  void SCANReplanFSM::goalFailureCallback(const std_msgs::msg::String::ConstSharedPtr &msg)
-  {
-    // Execution timeouts also terminate planning ownership. Old receipts
-    // must never stop a newer navigation goal.
-    if(!msg || navi_mode_!=NAVI_MODE::MANUAL_TARGET || !active_goal_stamp_ns_)return;
-    const auto separator=msg->data.find('|');
-    if(separator==std::string::npos || separator==0)return;
-    std::uint64_t stamp=0;
-    try {
-      std::size_t used=0;stamp=std::stoull(msg->data.substr(0,separator),&used);
-      if(used!=separator || stamp!=active_goal_stamp_ns_)return;
-    } catch(const std::exception &) {return;}
-    if(!have_target_)return;
-    awaiting_executor_stop_=false;
-    have_target_=false;have_new_target_=false;trigger_=false;
-    active_goal_failure_sent_=true;active_waypoints_.clear();request_reference_=false;
-    need_hover_stop_=false;replan_fail_count_=0;
-    callEmergencyStop(odom_pos_);
-    changeFSMExecState(WAIT_TARGET,"MATCHED_EXECUTION_FAILURE");
-    tolerance_status_pub_.publish(std_msgs::msg::String().set__data(
-        "{\"source\":\"planner\",\"event\":\"terminated\",\"stamp_ns\":"+
-        std::to_string(stamp)+",\"reason\":\"matched_execution_failure\"}"));
-  }
-
-  void SCANReplanFSM::publishGoalFailure(const char *reason)
-  {
-    if (navi_mode_ != NAVI_MODE::MANUAL_TARGET || active_goal_stamp_ns_ == 0 ||
-        active_goal_failure_sent_ || active_goal_reached_)
-      return;
-    active_goal_failure_sent_ = true;
-    std_msgs::msg::String event;
-    event.data = std::to_string(active_goal_stamp_ns_) + "|" + reason;
-    goal_failure_pub_.publish(event);
-    ROS_WARN("SCAN terminal goal failure: %s (stamp=%llu)", reason,
-             static_cast<unsigned long long>(active_goal_stamp_ns_));
   }
 
   bool SCANReplanFSM::planGlobalTrajByWaypoints(const std::vector<Eigen::Vector3d> &waypoints)
@@ -408,11 +259,10 @@ namespace scan_planner
     end_pt_ = waypoints.back();
     std::vector<Eigen::Vector3d> reference_waypoints(waypoints.begin() + 1, waypoints.end());
 
-    const size_t display_count=std::min<size_t>(128,waypoints.size());
-    for (size_t i = 0; i < display_count; i++)
+    for (size_t i = 0; i < waypoints.size(); i++)
     {
-      const size_t at=i*(waypoints.size()-1)/std::max<size_t>(1,display_count-1);
-      visualization_->displayGoalPoint(waypoints[at], Eigen::Vector4d(0, 0.5, 0.5, 1), 0.3, i);
+      visualization_->displayGoalPoint(waypoints[i], Eigen::Vector4d(0, 0.5, 0.5, 1), 0.3, i);
+      legbot::Duration(0.001).sleep();
     }
 
     bool success = planner_manager_->planGlobalTrajWaypoints(
@@ -525,31 +375,9 @@ namespace scan_planner
 
   bool SCANReplanFSM::referenceGoalReached() const
   {
-    return (!request_reference_ || reference_progress_.atEnd(finish_dist_)) &&
-           (end_pt_.head<2>() - odom_pos_.head<2>()).norm() <= finish_dist_ &&
+    if(active_goal_stamp_ns_)return false; // The executor owns terminal timing and completion.
+    return (end_pt_.head<2>() - odom_pos_.head<2>()).norm() <= finish_dist_ &&
            goalFloorMatches();
-  }
-
-  bool SCANReplanFSM::stopIfPointGoalReached()
-  {
-    // Manual/stamped tasks are completed by the executor's physical stop
-    // receipt. Entering the position tolerance alone must not replace a
-    // moving terminal spline with a hover/emergency-stop trajectory.
-    if(navi_mode_==NAVI_MODE::MANUAL_TARGET)return false;
-    if (isWaypointSequenceMode() || !have_odom_ || !goalFloorMatches() ||
-        (request_reference_ && !reference_progress_.atEnd(finish_dist_)) ||
-        (end_pt_.head<2>() - odom_pos_.head<2>()).norm() > finish_dist_)
-      return false;
-    callEmergencyStop(odom_pos_);
-    replan_fail_count_ = 0;
-    have_target_ = false;
-    have_new_target_ = false;
-    trigger_ = false;
-    need_hover_stop_ = false;
-    if (navi_mode_ == NAVI_MODE::MANUAL_TARGET)
-      active_goal_reached_ = true;
-    changeFSMExecState(WAIT_TARGET, "FSM_GOAL_REACHED");
-    return true;
   }
 
   bool SCANReplanFSM::goalFloorMatches() const
@@ -599,8 +427,6 @@ namespace scan_planner
 
   void SCANReplanFSM::pathCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg)
   {
-    request_reference_=false;
-    finish_dist_=default_finish_dist_;
     if (!msg || msg->poses.empty())
     {
       ROS_WARN_THROTTLE(1.0, "[pathCallback] Received empty /initial_path, ignore.");
@@ -731,7 +557,6 @@ namespace scan_planner
     odom_pos_(0) = msg->pose.pose.position.x;
     odom_pos_(1) = msg->pose.pose.position.y;
     odom_pos_(2) = msg->pose.pose.position.z;
-    reference_progress_.update({odom_pos_.x(),odom_pos_.y(),odom_pos_.z()});
 
     if (navi_mode_ == NAVI_MODE::MANUAL_TARGET && !rviz_height_ready_)
     {
@@ -762,6 +587,10 @@ namespace scan_planner
     //odom_acc_ = estimateAcc( msg );
 
     have_odom_ = true;
+    if(pending_request_) {
+      auto request=std::make_shared<scan_planner::msg::GoalRequest>(*pending_request_);
+      pending_request_.reset();goalRequestCallback(request);
+    }
       if (pending_path_) { auto pending = pending_path_; pending_path_.reset(); pathCallback(pending); }
     publishSelfInflationMarker();
   }
@@ -873,7 +702,6 @@ namespace scan_planner
   void SCANReplanFSM::execFSMCallback(const legbot::TimerEvent &e)
   {
     updateLocalTrajTimeFreeze();
-    if(awaiting_executor_stop_)return;
 
     static int fsm_num = 0;
     fsm_num++;
@@ -916,10 +744,6 @@ namespace scan_planner
 
     case GEN_NEW_TRAJ:
     {
-      // Odometry can enter the goal tolerance after command acceptance but
-      // before this timer. Arrival must precede the <0.20m replan rejection.
-      if (stopIfPointGoalReached())
-        break;
       setStartStateFromOdomOrCurrentTraj();
 
       // Eigen::Vector3d rot_x = odom_orient_.toRotationMatrix().block(0, 0, 3, 1);
@@ -950,8 +774,15 @@ namespace scan_planner
 
     case REPLAN_TRAJ:
     {
-      if (stopIfPointGoalReached())
+      if (!isWaypointSequenceMode() && referenceGoalReached())
+      {
+        callEmergencyStop(odom_pos_);
+        replan_fail_count_ = 0;
+        have_target_ = false;
+        trigger_ = false;
+        changeFSMExecState(WAIT_TARGET, "FSM_GOAL_REACHED");
         break;
+      }
 
       if (isWaypointSequenceMode() && referenceGoalReached())
       {
@@ -999,8 +830,15 @@ namespace scan_planner
 
       Eigen::Vector3d pos = info->position_traj_.evaluateDeBoorT(t_cur);
 
-      if (stopIfPointGoalReached())
+      if (!isWaypointSequenceMode() && referenceGoalReached())
+      {
+        callEmergencyStop(odom_pos_);
+        replan_fail_count_ = 0;
+        have_target_ = false;
+        trigger_ = false;
+        changeFSMExecState(WAIT_TARGET, "FSM_GOAL_REACHED");
         break;
+      }
 
       if (isWaypointSequenceMode() &&
           current_wp_ + 1 < (int)active_waypoints_.size() &&
@@ -1106,18 +944,22 @@ namespace scan_planner
   {
     if (replan_fail_count_ >= max_replan_fail_count_)
     {
-      if (navi_mode_ == NAVI_MODE::MANUAL_TARGET && active_goal_stamp_ns_ != 0 &&
-          !active_goal_failure_sent_)
-      {
-        ROS_WARN("Replan failed %d times; ending the current manual goal.", replan_fail_count_);
+      if(active_goal_stamp_ns_) {
+        // A bounded failed task must return control to exploration/recovery.
+        // Repeatedly stopping then retrying here otherwise hides failure forever.
         callEmergencyStop(odom_pos_);
-        have_target_ = false;
-        trigger_ = false;
-        need_hover_stop_ = false;
-        replan_fail_count_ = 0;
-        changeFSMExecState(WAIT_TARGET, "TERMINAL_PLAN_FAILURE");
-        publishGoalFailure(planner_manager_->initializationBudgetExhausted()?
-            "initialization_budget_exhausted":"local_replan_exhausted");
+        const std::string detail=last_local_replan_failure_.empty()?
+            std::string("no_safe_local_trajectory"):last_local_replan_failure_;
+        // Preserve existing failure categories used by stair/compute recovery.
+        const char* reason=detail.rfind("initialization_",0)==0?
+            "initialization_budget_exhausted":"local_replan_exhausted";
+        std_msgs::msg::String diagnostic;
+        diagnostic.data=std::to_string(active_goal_stamp_ns_)+"|"+reason+"|"+detail;
+        planning_failure_detail_pub_.publish(diagnostic);
+        ROS_WARN("[SCAN task failure] %s",diagnostic.data.c_str());
+        publishGoalFailure(reason);
+        have_target_=false;trigger_=false;replan_fail_count_=0;
+        changeFSMExecState(WAIT_TARGET,"LOCAL_REPLAN_EXHAUSTED");
         return;
       }
       ROS_WARN("Replan failed %d times. Stop, keep the current target, and retry after %.2fs.",
@@ -1144,7 +986,7 @@ namespace scan_planner
 
     //cout << "info->velocity_traj_=" << info->velocity_traj_.get_control_points() << endl;
 
-    if (navi_mode_ == NAVI_MODE::REFERENCE_PATH || request_reference_)
+    if (navi_mode_ == NAVI_MODE::REFERENCE_PATH)
     {
       // Replan from measured state.  Starting from the old planned state can
       // accumulate tracking error and eventually detach the local trajectory
@@ -1212,10 +1054,6 @@ namespace scan_planner
       ROS_ERROR("[navi_mode=%d] Unable to refresh global trajectory from odom to current target.", navi_mode_);
       return false;
     }
-
-    // The refreshed global reference starts at the measured current pose.
-    // Its time coordinate cannot be inherited from the previous reference:
-    // the new trajectory may be shorter than the old progress time.
     reference_progress_time_ = 0.0;
 
     if (!checkGlobalTargetOccupancy())
@@ -1245,7 +1083,7 @@ namespace scan_planner
     }
 
     LocalTrajData *info = &planner_manager_->local_data_;
-    if (navi_mode_ == NAVI_MODE::REFERENCE_PATH || request_reference_)
+    if (navi_mode_ == NAVI_MODE::REFERENCE_PATH)
       return;
     if (info->start_time_.toSec() < 1e-5 || info->duration_ <= 1e-5)
       return;
@@ -1269,14 +1107,17 @@ namespace scan_planner
   void SCANReplanFSM::checkCollisionCallback(const legbot::TimerEvent &e)
   {
     updateLocalTrajTimeFreeze();
-    // The executor no longer follows the old spline once its matching
-    // controlled stop owns motion. That stale future is not a new replan.
-    if(awaiting_executor_stop_)return;
 
     LocalTrajData *info = &planner_manager_->local_data_;
     auto map = planner_manager_->grid_map_;
 
-    if (exec_state_ != EXEC_TRAJ || !have_odom_ || info->start_time_.toSec() < 1e-5)
+    if (!have_odom_) return;
+    if (normal_stopping_ && map->getInflateOccupancy(odom_pos_, getOdomYaw())) {
+      publishGoalFailure("normal_stop_collision");
+      normal_stopping_ = false;
+      return;
+    }
+    if ((exec_state_ != EXEC_TRAJ && !normal_stopping_) || info->start_time_.toSec() < 1e-5)
       return;
 
     /* ---------- check trajectory ---------- */
@@ -1290,6 +1131,11 @@ namespace scan_planner
           std::min(sample_t + time_step, info->duration_));
       if (map->getInflateOccupancy(pos, estimateYawFromSegment(pos, pos_next)))
       {
+        if (normal_stopping_) {
+          publishGoalFailure("normal_stop_collision");
+          normal_stopping_ = false;
+          return;
+        }
         if (planFromCurrentTraj()) // Make a chance
         {
           changeFSMExecState(EXEC_TRAJ, "SAFETY");
@@ -1318,9 +1164,8 @@ namespace scan_planner
 
   bool SCANReplanFSM::callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj)
   {
-    planner_manager_->clearInitializationStatus();
-    if (!getLocalTarget())
-      return false;
+
+    getLocalTarget();
 
     // Do not hand an occupied target to A*/B-spline optimization. If the
     // reference has no free point in the local window, keep the robot stopped
@@ -1329,14 +1174,15 @@ namespace scan_planner
             local_target_pt_, estimateYawFromSegment(odom_pos_, local_target_pt_)) != 0)
     {
       ROS_WARN_THROTTLE(1.0, "No collision-free local target; defer replan until the map clears.");
+      last_local_replan_failure_="local_target_occupied";
       return false;
     }
 
-    planner_manager_->setGoalStamp(active_goal_stamp_ns_);
     bool plan_success =
         planner_manager_->reboundReplan(start_pt_, start_vel_, start_acc_, local_target_pt_, local_target_vel_, (have_new_target_ || flag_use_poly_init), flag_randomPolyTraj);
     if (plan_success)
       have_new_target_ = false;
+    last_local_replan_failure_=plan_success?std::string():planner_manager_->lastReplanFailure();
 
     cout << "final_plan_success=" << plan_success << endl;
 
@@ -1413,7 +1259,7 @@ namespace scan_planner
     return true;
   }
 
-  bool SCANReplanFSM::getLocalTarget()
+  void SCANReplanFSM::getLocalTarget()
   {
     const bool manual_xy_only = navi_mode_ == NAVI_MODE::MANUAL_TARGET &&
                                 !manual_goal_use_message_z_;
@@ -1451,27 +1297,16 @@ namespace scan_planner
     double t_step = max_vel > 1e-6 ? planning_horizon_ / 20.0 / max_vel : 0.01;
     t_step = std::max(t_step, 0.01);
 
-    if (!std::isfinite(duration) || duration <= 0.0)
-    {
-      ROS_ERROR("[SCANReplanFSM] Invalid global trajectory duration: %.3f.", duration);
-      return false;
-    }
-
-    reference_progress_time_ = std::isfinite(reference_progress_time_)
-                                   ? std::clamp(reference_progress_time_, 0.0, duration)
-                                   : 0.0;
+    // A refreshed manual reference can be shorter than its predecessor.
+    // Progress is local to this trajectory and must never query past its end.
+    reference_progress_time_ = std::clamp(reference_progress_time_, 0.0, duration);
     double t_proj = reference_progress_time_;
     double min_dist_to_start = 9999.0;
     const double search_start = std::max(0.0, reference_progress_time_ - 0.2);
-    Eigen::Vector3d prior=projectedReference(planner_manager_->global_data_.getPosition(search_start));
-    const double window=std::max(.5,2.*(start_pt_-prior).norm());
-    double searched_arc=0.;
     for (double t = search_start; t < duration; t += t_step)
     {
       Eigen::Vector3d pos_t = projectedReference(
           planner_manager_->global_data_.getPosition(t));
-      searched_arc+=(pos_t-prior).norm();prior=pos_t;
-      if(request_reference_ && searched_arc>window)break;
       const double dist_xy = (pos_t.head<2>() - start_pt_.head<2>()).norm();
       const double dist_z = std::abs(pos_t.z() - start_pt_.z());
       const double dist_to_start = dist_xy +
@@ -1609,32 +1444,27 @@ namespace scan_planner
       }
     }
 
-    // Use ordered remaining arc, not a chord across a loop or a wall.
-    // Only the last braking-length portion needs integrating: farther away
-    // this boundary equals max_vel and the original reference is unchanged.
-    const double braking_acc=std::max(1e-6,std::min(max_acc,terminal_deceleration_));
-    const double braking_jerk=planner_manager_->pp_.max_jerk_>0.?
-        std::min(planner_manager_->pp_.max_jerk_,terminal_jerk_):terminal_jerk_;
-    const double far=brakingDistance(max_vel,braking_acc,braking_jerk,terminal_delay_)+finish_dist_;
-    double remaining_arc=0.;
-    Eigen::Vector3d tail=local_target_pt_;
-    for(double t=target_t;t<duration && remaining_arc<far;) {
-      t=std::min(duration,t+t_step);
-      const auto next=projectedReference(planner_manager_->global_data_.getPosition(t));
-      remaining_arc+=manual_xy_only?(next.head<2>()-tail.head<2>()).norm():(next-tail).norm();
-      tail=next;
+    const double stop_dist = max_acc > 1e-6 ? (max_vel * max_vel) / (2.0 * max_acc) : 0.0;
+    if ((end_pt_ - local_target_pt_).norm() < stop_dist)
+    {
+      // local_target_vel_ = (end_pt_ - init_pt_).normalized() * planner_manager_->pp_.max_vel_ * (( end_pt_ - local_target_pt_ ).norm() / ((planner_manager_->pp_.max_vel_*planner_manager_->pp_.max_vel_)/(2*planner_manager_->pp_.max_acc_)));
+      // cout << "A" << endl;
+      local_target_vel_ = Eigen::Vector3d::Zero();
     }
-    local_target_vel_=planner_manager_->global_data_.getVelocity(target_t);
-    if(manual_xy_only)local_target_vel_.z()=0.;
-    const double boundary=terminalSpeed(std::max(0.,remaining_arc-.5*finish_dist_),max_vel,
-                                        braking_acc,braking_jerk,terminal_delay_);
-    if(local_target_vel_.norm()>boundary)local_target_vel_*=boundary/local_target_vel_.norm();
+    else
+    {
+      local_target_vel_ = planner_manager_->global_data_.getVelocity(target_t);
+      if (manual_xy_only)
+        local_target_vel_.z() = 0.0;
+      if (local_target_vel_.norm() > max_vel)
+        local_target_vel_ = local_target_vel_.normalized() * max_vel;
+      // cout << "AA" << endl;
+    }
 
     // Keep the moving planning-horizon target separate from the current
     // reference waypoint, and visualize the corresponding horizontal yaw.
     visualization_->displayLocalTarget(local_target_pt_);
     visualization_->displayHeadingVector(odom_pos_, local_target_pt_);
-    return true;
   }
 
 } // namespace scan_planner

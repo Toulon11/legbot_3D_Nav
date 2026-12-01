@@ -140,7 +140,13 @@ class SurfaceObservation:
     def is_ground_source(self, xy, identity):
         # Explicit imported/test planner cells may have no column reference.
         # Real online cells always retain their physical surface identity.
-        return not identity or any(r.id==identity and r.orientation==1 for r in self.observed(xy))
+        if not identity:return True
+        column=self.map.columns.get(tuple(xy))
+        if column is None:return False
+        # Read the live source directly; constructing an observed-record tuple
+        # here repeated the same allocation in several commit consumers.
+        return any(r.id==identity and r.orientation==1 and math.isfinite(r.height)
+                   for r in column.values())
 
     def local_sources(self, point, kind='ground'):
         x,y=map(int,self.map.indices(point))

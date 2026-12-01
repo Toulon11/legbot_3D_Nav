@@ -4,22 +4,32 @@ import os
 
 from ament_index_python.packages import get_package_share_directory as share
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
-from launch.conditions import IfCondition
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
+from legbot_exploration.rviz_display import layer_rviz_actions
+
+
+def setup_rviz(context):
+    if LaunchConfiguration('show_layer_rviz').perform(context)!='true':return []
+    exploration=share('legbot_exploration')
+    return layer_rviz_actions(os.path.join(exploration,'rviz','multi_layer_map.rviz'),
+        os.path.join(exploration,'config','multi_layer_map.yaml'),
+        LaunchConfiguration('mapping_resolution').perform(context))
 
 
 def generate_launch_description():
     bringup = share('legbot_bringup')
     exploration = share('legbot_exploration')
     exploration_demo = os.path.join(exploration, 'launch', 'exploration_demo.launch.py')
-    rviz_config = os.path.join(exploration, 'rviz', 'multi_layer_map.rviz')
 
     return LaunchDescription([
         DeclareLaunchArgument('mission_return_home',default_value='false',choices=['true','false']),
         DeclareLaunchArgument('record_metrics',default_value='true',choices=['true','false']),
+        DeclareLaunchArgument('x',default_value='-27.0'),
+        DeclareLaunchArgument('y',default_value='6.0'),
+        DeclareLaunchArgument('z',default_value='0.50'),
+        DeclareLaunchArgument('yaw',default_value='0.0'),
         DeclareLaunchArgument('result_directory',default_value=''),
         DeclareLaunchArgument('metrics_floors',default_value='[]'),
         DeclareLaunchArgument('metrics_target_floor',default_value=''),
@@ -30,6 +40,21 @@ def generate_launch_description():
         DeclareLaunchArgument('metrics_capture_wall_seconds',default_value='0.0'),
         DeclareLaunchArgument('metrics_partial_run',default_value='false',choices=['true','false']),
         DeclareLaunchArgument('metrics_method',default_value='legbot_online_pct'),
+        DeclareLaunchArgument('metrics_protocol_file',default_value=''),
+        DeclareLaunchArgument('metrics_trial_id',default_value='1'),
+        DeclareLaunchArgument('metrics_resolution',default_value='0.1'),
+        DeclareLaunchArgument('metrics_height_tolerance',default_value='0.05'),
+        DeclareLaunchArgument('metrics_robot_reference_height',default_value=''),
+        DeclareLaunchArgument('robot_reference_height',default_value=''),
+        DeclareLaunchArgument('robot_radius',default_value=''),
+        DeclareLaunchArgument('scan_max_vel',default_value='',description='Empty: use the underlying YAML configuration'),
+        DeclareLaunchArgument('scan_max_acc',default_value='',description='Empty: use the underlying YAML configuration'),
+        DeclareLaunchArgument('scan_map_resolution',default_value='',description='Empty: use SCAN YAML; independent of PCT resolution'),
+        DeclareLaunchArgument('scan_execution_profile',default_value='legacy',choices=['legacy','online']),
+        DeclareLaunchArgument('pct_compare_wait_budget',default_value=''),
+        DeclareLaunchArgument('mapping_resolution',default_value='',description='Empty: use the underlying YAML configuration'),
+        DeclareLaunchArgument('mapping_terrain_kernel',default_value='',description='Empty: use the underlying YAML configuration'),
+        DeclareLaunchArgument('mapping_inflation_kernel',default_value='',description='Empty: use the underlying YAML configuration'),
         DeclareLaunchArgument(
             'world', default_value=os.path.join(bringup, 'worlds', 'Building.sdf'),
             description='Gazebo world used by the exploration demo.'),
@@ -50,11 +75,15 @@ def generate_launch_description():
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(exploration_demo),
             launch_arguments={
+                **{k:LaunchConfiguration(k) for k in ('mapping_resolution','mapping_terrain_kernel','mapping_inflation_kernel','pct_compare_wait_budget','scan_execution_profile','scan_map_resolution')},
+                **{k:LaunchConfiguration(k) for k in ('metrics_robot_reference_height','robot_reference_height','robot_radius')},
+                **{name:LaunchConfiguration(name) for name in ('metrics_protocol_file', 'metrics_trial_id', 'metrics_resolution', 'metrics_height_tolerance', 'scan_max_vel', 'scan_max_acc')},
                 **{name:LaunchConfiguration(name) for name in ('record_metrics','result_directory',
                     'metrics_floors','metrics_target_floor','metrics_single_floor','metrics_reference_file',
                     'metrics_spawn_ground','metrics_max_sim_seconds','metrics_method',
                     'metrics_capture_wall_seconds','metrics_partial_run')},
                 'world': LaunchConfiguration('world'),
+                **{k:LaunchConfiguration(k) for k in ('x','y','z','yaw')},
                 'localization_source': LaunchConfiguration('localization_source'),
                 'control_start_delay': LaunchConfiguration('control_start_delay'),
                 'start_rviz': 'false',
@@ -68,9 +97,5 @@ def generate_launch_description():
             }.items()),
         # The combined executable owns both explorer and map nodes. RViz
         # still receives the unchanged complete map topics from the map node.
-        Node(package='rviz2', executable='rviz2',
-             name='multi_layer_map_rviz', output='screen',
-             arguments=['-d', rviz_config],
-             parameters=[{'use_sim_time': True}],
-             condition=IfCondition(LaunchConfiguration('show_layer_rviz'))),
+        OpaqueFunction(function=setup_rviz),
     ])

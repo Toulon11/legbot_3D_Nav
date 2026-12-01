@@ -8,5 +8,9 @@ uint32 waypoint_index
 bool has_xy_tolerance
 float64 xy_tolerance
 # Optional continuous reference. Its last point must equal target.position.
-# Intermediate points shape the route, only target requires a stopped receipt.
+# Intermediate points shape one continuous reference task.
+# Supplied XY tolerance applies to both planner and original-goal arrival latch.
+# Admission resolves an omitted tolerance to the executor's configured default.
+# Completion follows the ROS2 f5766f2 controller's original-goal arrival latch;
+# the transport forwards its result without a second stop/dwell check.
 geometry_msgs/Point[] reference_points

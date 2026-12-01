@@ -71,6 +71,7 @@ class OnlineLayerMapNode : public rclcpp::Node {
     const double height=declare_parameter<double>("robot_reference_height",.32);
     std::ostringstream settings;
     settings<<'{';bool first=true;
+    settings<<"\"compute_backend\":"<<std::quoted(declare_parameter<std::string>("pct_compute_backend","auto"));first=false;
     const auto number=[&](const char *key,const char *parameter,double value) {
       if(!first)settings<<',';first=false;
       const auto configured=declare_parameter<double>(parameter,value);
@@ -97,6 +98,11 @@ class OnlineLayerMapNode : public rclcpp::Node {
     number("column_continuity_threshold","pct_column_continuity_threshold",.10);
     reliable_range_=number("reliable_observation_range","pct_reliable_observation_range",5.);
     number("new_height_threshold","pct_new_height_threshold",.10);
+    integer("gpu_min_cost_cells","pct_gpu_min_cost_cells",4096);
+    integer("gpu_min_query_items","pct_gpu_min_query_items",32768);
+    integer("gpu_min_stop_items","pct_gpu_min_stop_items",524288);
+    integer("gpu_min_points","pct_gpu_min_points",32768);
+    integer("gpu_memory_mb","pct_gpu_memory_mb",512);
     number("landing_min_area","pct_landing_min_area",1.5);
     number("planning_budget_seconds","pct_planning_budget_seconds",1.5);
     number("observation_revisit_radius","pct_observation_revisit_radius",1.0);

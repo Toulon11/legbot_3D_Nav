@@ -1,7 +1,7 @@
-"""Measured G/C equivalence to original GPU kernels on the same fixed lattice.
+"""Original fixed-cut GPU extrema vs an independent NumPy oracle.
 
-Costs intentionally differ: finite gradients and explicit unknown inflation
-replace original sentinel-gradient behaviour. No equality of those costs claimed.
+Production interval nodes have different semantics and are checked separately
+by test_batch_compute. This gate does not compare unlike map representations.
 """
 from pathlib import Path
 from copy import deepcopy
@@ -30,28 +30,20 @@ def main():
     frames=[np.column_stack((rng.integers(-b,b,(2000,2))*.1,rng.uniform(-.3,z,2000))).astype('float32')
             for b,z in ((10,1.5),(30,2.5),(35,3.5))]
     for version,frame in enumerate(frames,1):
-        backend.integrate(memoryview(frame));backend.prepare(b'',version)
-        m=backend.map
-        exported=m.export_dense();dims=list(exported['G'].shape[1:])
-        center=np.asarray([m.settings.origin_x,m.settings.origin_y])+(m.lower+np.asarray(dims)//2)*m.settings.resolution
+        points=np.vstack(frames[:version]);dims=(80,80);layers=8;first=-.5
         mapper=original(cfg)
-        mapper.initMappingEnv(center,*dims,m.last_layer-m.first_layer+1,m.settings.origin_z+m.first_layer*m.settings.slice_dh)
-        mapper.point2map(np.vstack(frames[:version]))
-        g=mapper.layers_g.get();c=mapper.layers_c.get()
-        np.testing.assert_array_equal(np.isfinite(exported['G']),g>-1e6)
-        np.testing.assert_allclose(exported['G'][np.isfinite(exported['G'])],g[g>-1e6],atol=1e-6)
-        retained=np.zeros(g.shape,dtype=bool)
-        for (x,y),layers in m.column_layers.items():
-            for layer in layers:
-                retained[layer-m.first_layer,x-m.lower[0],y-m.lower[1]]=True
-        # Sparse columns omit distant lower cuts containing only C and no G.
-        # Every actual G and every locally retained G/C representation must
-        # still equal the original kernels; omitted cuts cannot be walkable.
-        assert not (g[~retained]>-1e6).any()
-        np.testing.assert_array_equal(np.isfinite(exported['C'][retained]),c[retained]<1e6)
-        valid=retained & np.isfinite(exported['C'])
-        np.testing.assert_allclose(exported['C'][valid],c[valid],atol=1e-6)
-        print('PASS fixed-grid G/C vs original GPU, version',version,'surface records',m.surface_records)
+        mapper.initMappingEnv([0.,0.],*dims,layers,first)
+        mapper.point2map(points)
+        expected_g=np.full((layers,*dims),-1e6,np.float32)
+        expected_c=np.full_like(expected_g,1e6)
+        xy=np.rint(points[:,:2]/cfg.map.resolution).astype(int)+np.array(dims)//2
+        for k in range(layers):
+            below=points[:,2]<=first+k*cfg.map.slice_dh
+            np.maximum.at(expected_g[k],(xy[below,0],xy[below,1]),points[below,2])
+            np.minimum.at(expected_c[k],(xy[~below,0],xy[~below,1]),points[~below,2])
+        np.testing.assert_allclose(mapper.layers_g.get(),expected_g,atol=1e-6)
+        np.testing.assert_allclose(mapper.layers_c.get(),expected_c,atol=1e-6)
+        print('PASS original fixed-cut GPU G/C vs independent CPU oracle, frame',version)
     return 0
 
 

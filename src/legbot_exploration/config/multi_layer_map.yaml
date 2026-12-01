@@ -1,6 +1,12 @@
 /online_layer_map:
   ros__parameters:
     pct_mapping_mode: static           # Only static mapping is currently supported.
+    pct_compute_backend: auto         # cpu / cuda / auto; same evidence and navigation rules.
+    pct_gpu_min_cost_cells: 4096       # Small changed batches stay on native CPU.
+    pct_gpu_min_query_items: 32768
+    pct_gpu_min_stop_items: 524288     # Integer reductions need larger batches to amortize transfers.
+    pct_gpu_min_points: 32768
+    pct_gpu_memory_mb: 512             # Per-map CUDA allocation/cache budget, leaves room for Gazebo.
     pct_allow_open_ceiling: true       # Admit a top passage only with sufficient measured ray clearance.
     pct_open_ceiling_share_height: 5.0 # Additional height cap; actual C_clear limits interval sharing.
     pct_block_size: 32                 # Existing blocks never resize.

@@ -522,10 +522,20 @@ std::map<XY, std::vector<Boundary> > find_boundaries(
 }
 
 #include "interval_rays.hpp"
+#include "interval_queries.hpp"
+#include "batch_cost_commit.hpp"
 
 PYBIND11_MODULE(_legbot_layer_kernels, m) {
+  py::class_<IntervalQueries>(m,"IntervalQueries")
+    .def(py::init<int,double,double,double,double,double,std::vector<std::tuple<int,int,double,bool>>>())
+    .def("update",&IntervalQueries::update)
+    .def("directory",&IntervalQueries::directory)
+    .def("states",&IntervalQueries::states)
+    .def("traversable_mask",&IntervalQueries::traversable_mask)
+    .def("summaries",&IntervalQueries::summaries);
   m.def("trace_free_columns", &trace_free_columns);
   m.def("update_geometry", &update_geometry);
   m.def("update_costs", &update_costs);
+  m.def("commit_cost_batch", &commit_cost_batch);
   m.def("find_boundaries", &find_boundaries, py::arg("columns"), py::arg("summaries"));
 }

@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-11-30",
+  "local_mesh": {
+    "path": "src/legbot_bringup/models/Building.dae",
+    "bytes": 20034491,
+    "sha256": "40656559c56f37320789c779e59f7db4d4d3d7fcb4387cbaff3010d2cbe9fdc0",
+    "scene_graph_bounds_min_m": [
+      -7.7624004,
+      -9.35709079586646,
+      0.00803041
+    ],
+    "scene_graph_bounds_max_m": [
+      10.671745600000001,
+      8.58347,
+      7.167029987837162
+    ],
+    "bounds_size_m": [
+      18.434146000000002,
+      17.94056079586646,
+      7.158999577837162
+    ],
+    "bounds_method": "benchmark_reference.dae_triangles with identity external transform; includes COLLADA scene node transforms",
+    "triangles": 16448
+  },
+  "public_identical_copy": {
+    "repository": "https://github.com/atom-1024/legbot-3d-navi",
+    "commit": "c68b8a1ab81af1617160a09586b25d0a2f495a63",
+    "path": "src/unitree_guide/unitree_ros/unitree_gazebo/models/Building.dae",
+    "url": "https://github.com/atom-1024/legbot-3d-navi/blob/c68b8a1ab81af1617160a09586b25d0a2f495a63/src/unitree_guide/unitree_ros/unitree_gazebo/models/Building.dae",
+    "byte_identical": true,
+    "sha256": "40656559c56f37320789c779e59f7db4d4d3d7fcb4387cbaff3010d2cbe9fdc0",
+    "claim_limit": "Identical public copy established; original authorship and RAEM asset identity not established."
+  },
+  "local_world": {
+    "path": "src/legbot_bringup/worlds/BuildingCrossLayerTest.sdf",
+    "sha256": "e1d48d123395bfbfa4ccb69a22730170043f9ec0d499c3fb6f784925a15a000f",
+    "building_pose_m": [
+      -1.45,
+      0,
+      0
+    ],
+    "customizations": [
+      "finite ground",
+      "boundary walls",
+      "building translation"
+    ]
+  },
+  "raem_scene_4": {
+    "source": "https://arxiv.org/html/2608.25366v1",
+    "reported_size_m": [
+      17.6,
+      16.8,
+      6.2
+    ],
+    "reported_floors": 4,
+    "description": "customized simulation scenario",
+    "asset_comparison_status": "RAEM source world/mesh unavailable in this audit; visual similarity insufficient"
+  },
+  "dataset_status": "Public simulation mesh copy confirmed; standardized public benchmark dataset not established."
+}

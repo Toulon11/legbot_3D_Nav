@@ -9,13 +9,33 @@ go2_demo_sequencer:
     stand_max_angular_speed: 0.10    # rad/s, derived from successive orientations
     stand_max_tilt: 0.1745329252     # rad (10 degrees from world-up); tune for terrain
     stand_cmd_epsilon: 0.001        # all six Twist components must be near zero
+    # Task identity and exclusive output handoff only; no physical-stop gate.
+    handoff_timeout: 8.0
 
 scan_go2_cmd_adapter:
   ros__parameters:
-    # Normal arrival/action completion ramps to zero before reporting success.
-    stop_deceleration: 0.30           # m/s^2, same as terminal_deceleration
-    stop_yaw_deceleration: 1.0        # rad/s^2
-    stop_stable_seconds: 0.30
-    stop_max_linear_speed: 0.03       # measured from 0.2 s body-pose history
-    stop_max_angular_speed: 0.10
-    stop_timeout: 5.0
+    handoff_timeout: 8.0
+    # Legacy arguments remain accepted; no boundary-speed formula is active.
+    arrival_boundary_speed: 0.10   # Deprecated compatibility knob; inactive.
+    # One persistent velocity/acceleration state for tracking and braking.
+    cmd_jerk_limit: 1.0            # m/s^3, translation vector norm
+    cmd_yaw_jerk_limit: 4.0        # rad/s^3
+    reference_lead_distance: 0.50  # m, reference capture horizon, not a hard corridor
+    progress_timeout: 4.0         # s without signed route progress -> bounded replan
+    progress_min_distance: 0.02   # m
+    progress_max_retries: 2
+    terminal_brake_margin_ratio: 0.80 # reserved fraction of task arrival disk
+    # Normal arrival drains the last command, then checks fresh body poses.
+    # Common acceleration is bounded by cmd_accel_limit and launch max_acc.
+    normal_stop_deceleration: 0.30       # m/s^2, vector norm
+    normal_stop_max_linear_speed: 0.03  # m/s, XYZ pose difference
+    normal_stop_max_angular_speed: 0.10 # rad/s, full quaternion difference
+    normal_stop_stable_seconds: 0.20
+    normal_stop_timeout: 5.0            # simulation seconds; failure, not success
+
+scan_planner_node:
+  ros__parameters:
+    # Bound only initialization/sampling; native optimization constraints remain.
+    manager.initialization_max_iterations: 32
+    manager.initialization_max_samples: 4096
+    manager.initialization_timeout: 0.05  # seconds, steady clock

@@ -63,7 +63,7 @@ class TomographicSlice:
         settings = self.settings
         adjacent = [mapping.layers[k].blocks if k in mapping.layers else {} for k in neighbors]
         if mapping._cost_kernel is not None:
-            result = mapping._cost_kernel(self.blocks, settings.block_size, base, ground,
+            result = mapping.compute.update_costs(mapping._cost_kernel,self.blocks, settings.block_size, base, ground,
                                           vars(settings), *adjacent, neighbor_changes)
             for tile,counts in result['counts'].items():
                 old = self._block_counts.get(tile, {})

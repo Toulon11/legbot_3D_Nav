@@ -23,10 +23,27 @@ from std_srvs.srv import Trigger
 from .benchmark_metrics import ExperimentMetrics, SurfaceCoverage, ResultWriter, distribution, default_result_root
 from .surface_update_stream import SurfaceUpdateStream
 from .benchmark_reference import build_reference, save_reference, REFERENCE_VERSION
+from .comparison_metrics import ComparisonTrial, SensorPairs, load_protocol, digest, protocol_digest, parameter_audit
 
 
 def asset_hash(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def gpu_inventory():
+    try:
+        value=subprocess.check_output(['nvidia-smi','--query-gpu=name,uuid,memory.total,driver_version',
+            '--format=csv,noheader'],text=True,stderr=subprocess.DEVNULL,timeout=2)
+        return dict(devices=value.strip().splitlines(),available=True)
+    except (OSError,subprocess.SubprocessError):return dict(devices=[],available=False)
+
+
+def parameter_json(value):
+    """ROS numeric arrays are array.array, which json cannot encode directly."""
+    if hasattr(value,'tolist'):value=value.tolist()
+    if isinstance(value,(tuple,list)):return [parameter_json(v) for v in value]
+    if isinstance(value,float) and not math.isfinite(value):return None
+    return value
 
 
 class BenchmarkRecorder(Node):
@@ -44,7 +61,14 @@ class BenchmarkRecorder(Node):
         if any(not math.isfinite(v) or v<0 for v in (self.limit,self.capture)):
             raise ValueError('recording limits must be finite and nonnegative')
         self.world=str(parameter('world',''))
+        protocol_file=str(parameter('comparison_protocol_file',''))
+        self.protocol=load_protocol(protocol_file) if protocol_file else None
+        self.comparison=None
+        trial_id=int(parameter('trial_id',1))
+        if self.protocol and not 1<=trial_id<=self.protocol['repetitions']:
+            raise ValueError('trial_id outside the frozen repetition range')
         method=str(parameter('method_label','legbot_online_pct'))
+        self.method=method
         start_floor_skip=str(parameter('start_floor_skip_option',''))
         source=str(parameter('localization_source','gazebo'))
         reference=str(parameter('reference_file',''))
@@ -56,26 +80,55 @@ class BenchmarkRecorder(Node):
         target=str(parameter('target_floor',''))
         single_floor=str(parameter('single_floor',''))
         per_floor=bool(parameter('per_floor',bool(floors) and not single_floor))
+        if self.protocol:
+            expected=self.protocol
+            actual=dict(metric_resolution=resolution,surface_height_tolerance=tolerance,
+                spawn_ground=spawn,floors=floors,target_floor=target,max_sim_seconds=self.limit,
+                localization_source=source,robot_reference_height=self.reference_height)
+            for key,value in actual.items():
+                if value!=expected[key]:raise ValueError('comparison protocol mismatch: '+key)
+            if (Path(self.world).name!=Path(expected['world']).name or
+                    start_floor_skip!=str(expected['skip_start_floor_exploration']).lower() or self.partial):
+                raise ValueError('comparison world/skip policy differs from configured protocol')
         reference_issue=None
+        reference_rules=dict(step_max=.16,clearance=.5,max_slope=.4)
+        if self.protocol:reference_rules=dict(step_max=self.protocol['reference_step_max'],
+            clearance=self.protocol['reference_clearance'],max_slope=self.protocol['reference_max_slope_radians'])
         if not reference and auto and self.world:
             try:
                 from ament_index_python.packages import get_package_share_directory
                 model_root=Path(get_package_share_directory('legbot_bringup'))/'models'
-                cache=root/'.reference_cache'/('world_'+asset_hash(self.world)[:16]+'.npz')
+                request=digest(dict(world=asset_hash(self.world),spawn=spawn,resolution=resolution,
+                                    builder=REFERENCE_VERSION,**reference_rules))[:20]
+                cache_root=root/'.reference_cache'
+                cache=cache_root/('reference_'+request+'.npz')
                 valid=False
-                if cache.exists():
-                    with np.load(cache,allow_pickle=False) as f:
+                for candidate in sorted(cache_root.glob('reference_'+request+'_*.npz')):
+                    with np.load(candidate,allow_pickle=False) as f:
                         meta=json.loads(str(f['metadata']))
                     valid=(meta.get('builder_version')==REFERENCE_VERSION and meta['spawn']==spawn and meta['resolution']==resolution and
+                           meta.get('step_max')==reference_rules['step_max'] and
+                           meta.get('minimum_clearance')==reference_rules['clearance'] and
+                           meta.get('max_slope_radians')==reference_rules['max_slope'] and
                            all(Path(p).exists() and asset_hash(p)==h for p,h in meta['assets'].items()))
+                    if valid:cache=candidate;break
                 if not valid:
-                    xyz,meta=build_reference(self.world,[model_root],spawn,resolution)
+                    xyz,meta=build_reference(self.world,[model_root],spawn,resolution,**reference_rules)
+                    cache=cache_root/('reference_'+request+'_'+digest(meta)[:20]+'.npz')
                     save_reference(cache,xyz,meta)
                 reference=str(cache)
             except (OSError,ValueError,KeyError) as error:
                 reference_issue=str(error)
                 self.get_logger().warning('Coverage percentage unavailable: '+reference_issue)
         coverage=SurfaceCoverage(resolution,tolerance,reference or None)
+        if self.protocol:
+            if not reference:raise ValueError('comparison requires an independent scene reference')
+            meta=coverage.reference_meta
+            for key,expected in [('step_max',self.protocol['reference_step_max']),
+                                 ('minimum_clearance',self.protocol['reference_clearance']),
+                                 ('max_slope_radians',self.protocol['reference_max_slope_radians'])]:
+                if meta.get(key)!=expected:raise ValueError('comparison reference mismatch: '+key)
+            self.comparison=ComparisonTrial(self.protocol,reference)
         floor_dwell=float(parameter('floor_dwell_seconds',2.))
         transition_timeout=float(parameter('transition_timeout_seconds',600.))
         self.metrics=ExperimentMetrics(coverage,floors,target,floor_dwell,transition_timeout,
@@ -93,11 +146,26 @@ class BenchmarkRecorder(Node):
         for folder in ['python','cpp','config','launch']:
             paths.extend(p for p in (package/folder).rglob('*') if p.is_file() and
                          p.suffix in ('.py','.cpp','.hpp','.h','.yaml') and '__pycache__' not in p.parts)
+        snapshots={str(p.relative_to(package)):p.read_text() for p in (package/'config').glob('*.yaml')}
+        if self.protocol:
+            from ament_index_python.packages import get_package_share_directory
+            bringup=Path(get_package_share_directory('legbot_bringup'))
+            for name in ('robot_geometry.yaml','scan.yaml','go2_execution.yaml'):
+                snapshots['legbot_bringup/'+name]=(bringup/'config'/name).read_text()
+        common_assets={}
+        if self.protocol:
+            description=Path(get_package_share_directory('go2_description'))
+            for folder in ('xacro','config'):
+                for path in (description/folder).rglob('*'):
+                    if path.is_file() and path.suffix in ('.yaml','.xacro','.urdf','.onnx','.pt'):
+                        common_assets['go2_description/'+str(path.relative_to(description))]=asset_hash(path)
+            for path in (bringup/'config').glob('*.yaml'):
+                common_assets['legbot_bringup/config/'+path.name]=asset_hash(path)
         self.writer=ResultWriter(root,dict(created_at_utc=datetime.now(timezone.utc).isoformat(),
             method=method,localization_source=source,world=self.world,
             world_sha256=asset_hash(self.world) if self.world else None,
             git_head=commit,source_hashes={str(p.relative_to(package)):asset_hash(p) for p in sorted(paths)},
-            platform=platform.platform(),cpu=platform.processor(),logical_cpus=os.cpu_count(),
+            platform=platform.platform(),cpu=platform.processor(),logical_cpus=os.cpu_count(),gpu=gpu_inventory(),
             reference_file=reference or None,reference_metadata=coverage.reference_meta,
             reference_builder_version=coverage.reference_meta.get('builder_version'),
             reference_issue=reference_issue,odometry_topic=odom,surfaces_topic=self.cloud_topic,
@@ -109,6 +177,9 @@ class BenchmarkRecorder(Node):
             trial_seed=int(parameter('trial_seed',-1)),robot_reference_height=self.reference_height,
             floor_dwell_seconds=floor_dwell,transition_timeout_seconds=transition_timeout,
             reference_sha256=asset_hash(reference) if reference else None,
+            comparison_protocol=self.protocol,comparison_protocol_sha256=protocol_digest(self.protocol) if self.protocol else None,
+            trial_id=trial_id,config_snapshot=snapshots,config_sha256=digest(snapshots),
+            common_asset_hashes=common_assets,common_assets_sha256=digest(common_assets),
             source_sha256=hashlib.sha256(json.dumps(
                 {str(p.relative_to(package)):asset_hash(p) for p in sorted(paths)},sort_keys=True).encode()).hexdigest()))
         self.updates_topic=str(parameter('surface_updates_topic',''))
@@ -131,6 +202,16 @@ class BenchmarkRecorder(Node):
         if self.surface_stream is not None:
             self.subscriptions_owned.append(self.create_subscription(String,self.updates_topic,
                 self.on_surface_update,QoSProfile(depth=100,durability=DurabilityPolicy.TRANSIENT_LOCAL)))
+        if self.comparison is not None:
+            self.pairs=SensorPairs(self.protocol['sensors'],self.protocol['sensor_pair_queue'],self.comparison_cloud)
+            for sensor in self.protocol['sensors']:
+                name=sensor['name']
+                self.subscriptions_owned.extend([
+                    self.create_subscription(PointCloud2,sensor['cloud_topic'],
+                        lambda message,n=name:self.on_comparison_cloud(n,message),qos_profile_sensor_data),
+                    self.create_subscription(Odometry,sensor['pose_topic'],
+                        lambda message,n=name:self.on_comparison_sensor_pose(n,message),qos_profile_sensor_data)])
+        self.parameter_clients={};self.parameter_pending=set();self.runtime_parameters={}
         self.summary_pub=self.create_publisher(String,'/exploration/benchmark',retained)
         self.create_service(Trigger,'/exploration/benchmark/finish',self.finish_service)
         self.timer=self.create_timer(1.,self.sample,clock=Clock(clock_type=ClockType.STEADY_TIME))
@@ -140,9 +221,10 @@ class BenchmarkRecorder(Node):
     def now_sim(self):return self.get_clock().now().nanoseconds*1e-9
 
     def maybe_start(self):
-        if self.pose is not None and (self.immediate or (self.ready and self.status.get('task_active') and
+        if self.pose is not None and (self.immediate or (self.protocol is not None and self.ready) or (self.ready and self.status.get('task_active') and
                 not self.status.get('paused') and not self.status.get('observation_only'))):
             self.metrics.start(time.monotonic(),self.now_sim())
+            if self.comparison is not None:self.comparison.start(self.metrics.started_sim,self.metrics.started_wall)
 
     def on_ready(self,message):self.ready=message.data;self.maybe_start()
 
@@ -191,6 +273,50 @@ class BenchmarkRecorder(Node):
         seconds=stamp.sec+stamp.nanosec*1e-9
         before=self.metrics.path_last_sample
         self.metrics.odometry(self.pose,seconds,time.monotonic(),self.reference_height)
+        if self.comparison is not None:
+            twist=message.twist.twist
+            speed=math.sqrt(sum(getattr(twist.linear,k)**2 for k in ('x','y','z')))
+            angular=math.sqrt(sum(getattr(twist.angular,k)**2 for k in ('x','y','z')))
+            self.comparison.odometry(self.pose,seconds,time.monotonic(),speed,angular)
+
+    def comparison_cloud(self,name,stamp,points,origin):
+        self.comparison.observe(name,stamp,points,origin,self.now_sim())
+
+    def on_comparison_cloud(self,name,message):
+        if message.header.frame_id!=self.protocol['frame_id']:
+            self.comparison.quality[name+'_invalid_frame']+=1;return
+        data=point_cloud2.read_points(message,field_names=['x','y','z'],skip_nans=False)
+        points=np.column_stack([data[k].reshape(-1) for k in ('x','y','z')])
+        stamp=message.header.stamp
+        self.pairs.put(name,0,stamp.sec*10**9+stamp.nanosec,points)
+
+    def on_comparison_sensor_pose(self,name,message):
+        if message.header.frame_id!=self.protocol['frame_id']:
+            self.comparison.quality[name+'_invalid_pose_frame']+=1;return
+        p=message.pose.pose.position;stamp=message.header.stamp
+        self.pairs.put(name,1,stamp.sec*10**9+stamp.nanosec,(p.x,p.y,p.z))
+
+    def capture_parameters(self):
+        """Read parameter services asynchronously; no shell calls in callbacks."""
+        if self.protocol is None:return
+        from rclpy.parameter_client import AsyncParameterClient
+        from rclpy.parameter import parameter_value_to_python
+        for node in self.protocol['runtime_parameter_nodes']:
+            if node in self.runtime_parameters or node in self.parameter_pending:continue
+            if node not in self.parameter_clients:self.parameter_clients[node]=AsyncParameterClient(self,node)
+            client=self.parameter_clients[node]
+            if not client.services_are_ready():continue
+            self.parameter_pending.add(node)
+            def listed(future,n=node,c=client):
+                try:
+                    names=future.result().result.names
+                    def received(result):
+                        try:self.runtime_parameters[n]={k:parameter_json(parameter_value_to_python(v)) for k,v in zip(names,result.result().values)}
+                        except Exception as error:self.get_logger().warning('Parameter snapshot: '+str(error))
+                        finally:self.parameter_pending.discard(n)
+                    c.get_parameters(names).add_done_callback(received)
+                except Exception:self.parameter_pending.discard(n)
+            client.list_parameters([],depth=0).add_done_callback(listed)
 
     def on_surfaces(self,message):
         if self.coverage_source!='pct_surfaces' or self.surface_stream is not None:return
@@ -256,7 +382,9 @@ class BenchmarkRecorder(Node):
 
     def sample(self):
         if self.closed:return
+        self.capture_parameters()
         self.metrics.tick(time.monotonic(),self.now_sim());self.resources()
+        if self.comparison is not None:self.comparison.sample(self.now_sim(),time.monotonic())
         summary=self.metrics.summary();m=self.metrics.map_status
         row={name:summary[name] for name in ['elapsed_sim_seconds','elapsed_wall_seconds',
             'path_length_xy_m','mapped_surface_area_m2','covered_reference_area_m2','reference_area_m2',
@@ -280,7 +408,12 @@ class BenchmarkRecorder(Node):
         response.message=str(self.writer.prefix.with_suffix('.json'));return response
 
     def extras(self):
-        return dict(coverage_export=(None if self.surface_stream is None else dict(
+        return dict(comparison_metrics=None if self.comparison is None else self.comparison.summary(),
+            comparison_conditions=None if self.protocol is None else parameter_audit(self.protocol,self.runtime_parameters,self.method),
+            comparison_sensor_pairing=None if self.comparison is None else self.pairs.summary(),
+            runtime_parameters=self.runtime_parameters,
+            compute_status=self.metrics.map_status.get('pct_map'),
+            coverage_export=(None if self.surface_stream is None else dict(
             version=self.surface_stream.version,epoch=self.surface_stream.epoch,
             synchronized=self.surface_stream.synchronized,gaps=self.surface_stream.gaps,
             pending_closures=len(self.pending_status))),resources=self.resource,frontier_deferrals={k:self.status.get('pct_'+k) for k in
@@ -291,6 +424,7 @@ class BenchmarkRecorder(Node):
 
     def finalize(self,reason):
         if self.closed:return
+        if self.comparison is not None:self.comparison.finish(self.now_sim(),time.monotonic())
         self.metrics.finish(reason,time.monotonic(),self.now_sim())
         self.writer.event('finished',self.now_sim(),dict(reason=reason))
         self.writer.snapshot(self.metrics.summary(),self.extras())

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Run Python with the isolated PCT runtime, without changing the caller's shell.
+set -euo pipefail
+pct_workspace="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+pct_runtime="${pct_workspace}/.pct_runtime"
+pct_python="${PCT_PYTHON:-/usr/bin/python3}"
+if [[ ! -d "${pct_runtime}/cupy" ]]; then
+  echo "PCT runtime missing: ${pct_runtime}/cupy" >&2
+  exit 1
+fi
+for pct_component in cuda_runtime cuda_nvrtc; do
+  pct_library="${pct_runtime}/nvidia/${pct_component}/lib"
+  if [[ ! -d "${pct_library}" ]]; then
+    echo "PCT CUDA library directory missing: ${pct_library}" >&2
+    exit 1
+  fi
+  export LD_LIBRARY_PATH="${pct_library}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+done
+export PYTHONPATH="${pct_runtime}:${pct_workspace}/src/legbot_exploration/python${PYTHONPATH:+:${PYTHONPATH}}"
+export CUPY_CACHE_DIR="${CUPY_CACHE_DIR:-${pct_runtime}/kernel_cache}"
+exec "${pct_python}" "$@"

@@ -42,7 +42,7 @@ def main():
     pubs = {key: node.create_publisher(kind, topic,
         latched if key in ('plan', 'complete', 'task') else 20) for key, kind, topic in (
         ('task', Bool, '/exploration/task_active'),
-        ('goal', PoseStamped, '/scan/goal'), ('request', GoalRequest, '/scan/goal_request'), ('ack', PoseStamped, '/scan/goal_stop_ack'),
+        ('goal', PoseStamped, '/scan/goal'), ('request', GoalRequest, '/scan/navigation_admitted'), ('ack', PoseStamped, '/scan/goal_completed'),
         ('failure', String, '/scan/goal_plan_failed'), ('plan', Bool, '/scan/plan_ready'),
         ('complete', Bool, '/scan/mission_complete'), ('action', String, '/scan/recovery_action_state'),
         ('odom', Odometry, '/test/body'), ('cloud', PointCloud2, '/test/cloud'),
@@ -109,7 +109,8 @@ def main():
             request.has_xy_tolerance=True;request.xy_tolerance=.15
             pubs['request'].publish(request)
         else:
-            pubs['goal'].publish(pose(stamp))
+            request=GoalRequest();request.target=pose(stamp);request.goal_id=stamp
+            pubs['request'].publish(request)
         pump(.10)
 
     def ack(stamp):
@@ -122,7 +123,7 @@ def main():
         assert not any(t >= since and mode == 2 for t,mode in modes), modes[-12:]
 
     try:
-        pump(until=lambda: any(ready) and pubs['goal'].get_subscription_count() > 0)
+        pump(until=lambda: any(ready) and pubs['request'].get_subscription_count() > 0)
         goal(1)
         pubs['plan'].publish(Bool(data=True))
         pump(until=lambda: any(mode == 3 for _,mode in modes))

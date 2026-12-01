@@ -114,8 +114,11 @@ class ObservationPoseSearch:
         if m.first_layer is None or (not len(targets) and minimum_gain>0):return result
         if stances is None:
             stances=self._stances(base,attitude,targets,floor,ascent,preferred,motions)
+        stances=list(stances)
+        fields=timed('batch_prepare_ms',self._batch_fields,stances,attitude,targets,headings,ascent,range_margin,result['rays'])
+        if not current:timed('batch_stops_ms',self._prime_stops,[p[0] for p in stances],tolerance)
         roll,pitch,yaw=attitude
-        for stand,action,can_turn in stances:
+        for stance_at,(stand,action,can_turn) in enumerate(stances):
             stand=np.asarray(stand,dtype=float)
             if diagnostics:result['stances_checked']+=1
             if floor is not None and abs(stand[2]-self.reference_height-floor[0])>floor[1]+1e-7:
@@ -150,8 +153,10 @@ class ObservationPoseSearch:
                     if diagnostics:result['view_counts']['repeated_headings']+=1
                     continue
                 sensor_pose=self._sensor_pose(stand,roll,pitch,heading)
-                visible=timed('fov_ms',self.model.visible,ground,heading,targets,False,
-                              sensor_pose=sensor_pose,range_margin=range_margin)
+                visible=fields.get((stance_at,heading))
+                if visible is None:
+                    visible=timed('fov_ms',self.model.visible,ground,heading,targets,False,
+                                  sensor_pose=sensor_pose,range_margin=range_margin)
                 if diagnostics:
                     result['view_counts']['max_in_field']=max(result['view_counts']['max_in_field'],int(visible.sum()))
                 if visible.sum()<minimum_gain or (best is not None and visible.sum()<=best['gain']):
@@ -205,6 +210,41 @@ class ObservationPoseSearch:
         mount=Rotation.from_euler('y',s.ground_lidar_pitch)
         sensor=stand+body.apply([s.ground_lidar_x,0.,s.ground_lidar_z])
         return (*map(float,sensor),*((body*mount).as_matrix().ravel()))
+
+    def _batch_fields(self, stances, attitude, targets, headings, ascent, margin, dependencies=None):
+        """One mounted-sensor transform batch; scalar checks resolve edge ties."""
+        if not len(targets):return {}
+        s=self.map.settings;origins=[];matrices=[];keys=[]
+        estimate=len(stances)*(min(16,len(targets))+7)*len(targets)
+        if not self.map.compute._use_cuda(estimate,s.gpu_min_query_items):return {}
+        roll,pitch,yaw=attitude
+        mount=Rotation.from_euler('y',s.ground_lidar_pitch)
+        for at,(stand,_,can_turn) in enumerate(stances):
+            proposals=self._headings(stand,targets,yaw,ascent,can_turn) if headings is None else headings
+            for heading in proposals:
+                body=Rotation.from_euler('xyz',(roll,pitch,heading))
+                origins.append(np.asarray(stand)+body.apply([s.ground_lidar_x,0.,s.ground_lidar_z]))
+                matrices.append((body*mount).as_matrix());keys.append((at,heading))
+        if len(keys)<8 or not self.map.compute._use_cuda(
+                len(keys)*len(targets),s.gpu_min_query_items):return {}
+        masks,near=self.map.compute.field_of_view(np.asarray(origins),np.asarray(matrices),targets,margin)
+        masks=self.map.compute.occlusion_filter(np.asarray(origins),targets,masks,self.model,dependencies)
+        return {key:mask for key,mask,edge in zip(keys,masks,near) if not edge}
+
+    def _prime_stops(self, poses, tolerance):
+        m,s=self.map,self.map.settings
+        if not poses:return
+        radius=s.robot_radius+s.safety_margin+tolerance
+        items=len(poses)*len(tuple(m.footprint_cells(poses[0],radius)))
+        if not m.compute._use_cuda(items,s.gpu_min_stop_items):return
+        pending=[];revisions={}
+        for pose in poses:
+            key=(*pose,tolerance);revision=self._arrival_geometry(pose,tolerance)[2]
+            old=self._cache.get(key)
+            if old is None or old[0]!=revision:pending.append(pose);revisions[tuple(pose)]=revision
+        for pose,stop in self._arrival_stops(pending,radius).items():
+            self._cache[(*pose,tolerance)]=[revisions[pose],stop,{},None]
+        while len(self._cache)>1024:self._cache.popitem(last=False)
 
     def _stances(self, base, attitude, targets, floor, ascent, preferred, motions,limit=128):
         m,s=self.map,self.map.settings
@@ -379,6 +419,43 @@ class ObservationPoseSearch:
             visited.update(cell for cell in area if mapping.frontier_observed(layer,cell))
             coverage.append((layer, area - visited))
         return coverage, area
+
+    def _arrival_stops(self, poses, radius):
+        """Share physical support lookups across a batch; never infer missing G."""
+        m=self.map;results={};records=[];states=[];offsets=[0];cache={}
+        for pose in poses:
+            key=tuple(pose);check=self._admission(pose,height_tolerance=.02,collect_blockers=True)
+            if not check['ready']:
+                results[key]=self._arrival_stop(pose,radius);continue
+            stopping={(x,y) for x,y,_ in m.footprint_cells(pose,radius)}
+            for layer in check['safe_layers']:
+                height=float(m.observed_cell((layer,*m.indices(pose)))['G'])
+                missing={};known=[];blockers=[]
+                for x,y in stopping:
+                    item=(layer,x,y,height)
+                    if item not in cache:cache[item]=footprint_status(m,layer,(x,y),height)
+                    state,row=cache[item];states.append(1 if state=='missing' else 2 if state=='unsafe' else 0)
+                    if state=='missing':missing[x,y]=height
+                    elif state=='unsafe':blockers.extend(m.unknown_blockers(layer,[(x,y)],height))
+                    else:known.append((x,y,float(row['G'])))
+                offsets.append(len(states))
+                records.append((key,pose,stopping,layer,known,missing,blockers))
+        if not records:return results
+        scores=m.compute.reduce_stops(np.asarray(states,np.int8),np.asarray(offsets,np.int64))
+        grouped={}
+        for record,score in zip(records,scores):grouped.setdefault(record[0],[]).append((record,tuple(map(int,score))))
+        for key,items in grouped.items():
+            best,score=min(items,key=lambda item:item[1]);_,pose,stopping,layer,_,missing,blockers=best
+            footprints=set();layers=[]
+            for record,item_score in items:
+                _,_,_,cut,known,_,_=record
+                if item_score==(0,0) and tuple(known) not in footprints:
+                    footprints.add(tuple(known));layers.append((cut,known))
+            result=self._arrival_result(pose,radius,layer,missing,score[0])
+            result['unknown_blockers']=[] if result['ready'] else m.merge_unknown_blockers(
+                result['unknown_blockers']+blockers,pose)
+            results[key]=(stopping,layers,result)
+        return results
 
     def _arrival_stop(self, xyz, radius):
         m,s=self.map,self.map.settings

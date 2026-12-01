@@ -67,7 +67,7 @@ class WaypointMission(Node):
         self.pose_history = deque(maxlen=30)
         self.reached_since = None
         self.goal_stamp = None
-        self.stop_ack_received = False
+        self.native_completion_received = False
         self.last_goal_stamp_ns = -1
         self.bspline_count = 0
         self.bspline_at_send = 0
@@ -109,7 +109,7 @@ class WaypointMission(Node):
             SetBool, '/scan/waypoints/set_direct_mode', self.on_set_direct_mode)
         self.create_subscription(Odometry, args.odom_topic, self.on_odom, qos_profile_sensor_data)
         self.create_subscription(Bspline, args.bspline_topic, self.on_bspline, 10)
-        self.create_subscription(PoseStamped, '/scan/goal_stop_ack', self.on_stop_ack, 10)
+        self.create_subscription(PoseStamped, '/scan/goal_completed', self.on_native_completion, 10)
         self.create_timer(0.1, self.step)
         self.create_timer(0.5, self.publish_markers)
         self.write_state('waiting_for_waypoint' if not self.waypoints else 'waiting_for_scan')
@@ -189,7 +189,7 @@ class WaypointMission(Node):
                 self.request_goal_pub.publish(self.active_request)
             self.direct_goal = values
             self.goal_stamp = (direct.header.stamp.sec, direct.header.stamp.nanosec)
-            self.stop_ack_received = False
+            self.native_completion_received = False
             self.last_send = time.monotonic()
             self.reached_since = None
             self.completed = False
@@ -408,29 +408,18 @@ class WaypointMission(Node):
                     # a reliable indication that the base has settled.
                     self.linear_speed = math.hypot(p.x - oldest[1], p.y - oldest[2]) / dt
 
-    def on_stop_ack(self, msg):
-        # The execution adapter publishes this only after latching a zero
-        # command at the final goal. Match the exact goal timestamp/position;
-        # an old acknowledgment must never complete a replacement target.
+    def on_native_completion(self, msg):
+        # Native SCAN FSM completion is authoritative. Only identity and
+        # message validity are checked here; no second arrival decision.
         stamp = (msg.header.stamp.sec, msg.header.stamp.nanosec)
         if (self.last_send is None or self.completed or
-                self.goal_stamp != stamp or self.stop_ack_received):
+                self.goal_stamp != stamp or self.native_completion_received):
             return
-        if self.mode == 'direct':
-            target = self.direct_goal
-        else:
-            target = self.waypoints[self.index] if self.index < len(self.waypoints) else None
-        if (target is None or msg.header.frame_id != self.frame_id or
-                math.hypot(msg.pose.position.x - target[0],
-                           msg.pose.position.y - target[1]) > self.active_reach_xy or
-                (self.reach_z > 0.0 and
-                 abs(msg.pose.position.z - target[2]) > self.reach_z)):
-            return
-        self.stop_ack_received = True
+        self.native_completion_received = True
         self.reached_since = time.monotonic()
         self.write_state('settling_at_direct_goal' if self.mode == 'direct'
                          else 'settling_at_waypoint')
-        self.get_logger().info('Execution adapter confirmed final-goal zero command')
+        self.get_logger().info('Native SCAN confirmed task completion')
 
     def on_bspline(self, msg):
         self.bspline_count += 1
@@ -468,7 +457,7 @@ class WaypointMission(Node):
         self.attempts[self.index] += 1
         self.last_send = time.monotonic()
         self.goal_stamp = (msg.header.stamp.sec, msg.header.stamp.nanosec)
-        self.stop_ack_received = False
+        self.native_completion_received = False
         self.reached_since = None
         self.goal_pub.publish(msg)
         print('WAYPOINT_SENT index=%d attempt=%d goal=(%.2f,%.2f,%.2f)' %
@@ -489,7 +478,7 @@ class WaypointMission(Node):
         if self.last_send is None:
             self.send_current()
             return
-        if not self.acknowledged[self.index] and not self.stop_ack_received:
+        if not self.acknowledged[self.index] and not self.native_completion_received:
             if time.monotonic() - self.last_send >= self.ack_timeout:
                 if self.attempts[self.index] >= self.max_attempts:
                     self.failed = True
@@ -499,22 +488,7 @@ class WaypointMission(Node):
                     self.send_current()
             return
 
-        target = self.waypoints[self.index]
-        xy_error = math.hypot(self.pose[0] - target[0], self.pose[1] - target[1])
-        z_error = abs(self.pose[2] - target[2])
-        # A 2D RViz goal carries z=0, while SCAN projects it onto the current
-        # FAST-LIO height when manual_goal_use_message_z is false.  Treat a
-        # non-positive threshold as an XY-only reach check so vertical odometry
-        # drift cannot block a flat-ground waypoint queue.
-        if not self.stop_ack_received or self.reached_since is None:
-            return
-        if time.monotonic() - self.reached_since < self.dwell_seconds:
-            return
-        # A non-positive threshold explicitly disables the optional velocity
-        # gate.  FAST-LIO pose noise otherwise makes an exact zero threshold
-        # impossible to satisfy and leaves a reached waypoint stuck forever.
-        if (self.max_reach_speed > 0.0 and
-                (self.linear_speed is None or self.linear_speed > self.max_reach_speed)):
+        if not self.native_completion_received:
             return
         self.reached[self.index] = True
         print('WAYPOINT_REACHED index=%d pose=(%.2f,%.2f,%.2f)' %
@@ -543,14 +517,8 @@ class WaypointMission(Node):
                 self.direct_goal is None or self.last_send is None):
             return
 
-        if not self.stop_ack_received or self.reached_since is None:
+        if not self.native_completion_received:
             return
-        if time.monotonic() - self.reached_since < self.dwell_seconds:
-            return
-        if self.max_reach_speed > 0.0 and (
-                self.linear_speed is None or self.linear_speed > self.max_reach_speed):
-            return
-
         self.completed = True
         print('DIRECT_GOAL_REACHED goal=(%.2f,%.2f,%.2f) pose=(%.2f,%.2f,%.2f)' %
               (*self.direct_goal, *self.pose), flush=True)

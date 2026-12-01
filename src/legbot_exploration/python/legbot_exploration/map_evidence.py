@@ -117,7 +117,9 @@ class SurfaceColumn:
         """
         # Historical occupied spans are already ordered. Sort only this batch,
         # then merge the two sequences without re-sorting accumulated history.
-        spans=merge(self._obstacle_samples,sorted((float(z),float(z)) for z in heights))
+        additions=sorted((float(z),float(z)) for z in heights)
+        spans=(merge(self._obstacle_samples,additions) if self._obstacle_samples and additions
+               else self._obstacle_samples or additions)
         merged=[]
         for low,high in spans:
             if merged and low-merged[-1][1] < clearance-1e-7:

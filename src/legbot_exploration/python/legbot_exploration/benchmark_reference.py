@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-REFERENCE_VERSION=2
+REFERENCE_VERSION=3
 
 def pose_matrix(text):
     x,y,z,r,p,yaw=map(float,(text or '0 0 0 0 0 0').split())
@@ -126,7 +126,7 @@ def collision_meshes(world,model_roots,dependencies):
     yield from load(Path(world),np.eye(4))
 
 
-def build_reference(world,model_roots,spawn=(-6.75,9.6,0.),resolution=.1,step_max=.16,clearance=.5):
+def build_reference(world,model_roots,spawn=(-6.75,9.6,0.),resolution=.1,step_max=.16,clearance=.5,max_slope=.4):
     supports=defaultdict(list);solids=defaultdict(list);dependencies=set()
     for triangles in collision_meshes(world,model_roots,dependencies):
         hits=defaultdict(list)
@@ -144,7 +144,7 @@ def build_reference(world,model_roots,spawn=(-6.75,9.6,0.),resolution=.1,step_ma
             valid=(u>=-1e-7)&(v>=-1e-7)&(u+v<=1+1e-7)
             z=t[0,2]+u*a[2]+v*b[2]
             sign=1 if normal[2]>0 else -1
-            walkable=sign>0 and normal[2]/np.linalg.norm(normal)>=math.cos(.4)
+            walkable=sign>0 and normal[2]/np.linalg.norm(normal)>=math.cos(max_slope)
             for ix,iy,height in zip(x.ravel()[valid],y.ravel()[valid],z[valid]):
                 key=int(ix),int(iy);hits[key].append((float(height),sign))
                 if walkable:supports[key].append(float(height))
@@ -178,7 +178,7 @@ def build_reference(world,model_roots,spawn=(-6.75,9.6,0.),resolution=.1,step_ma
     xyz=np.asarray([(x*resolution,y*resolution,usable[x,y][i]) for (x,y),i in sorted(reached)],dtype=np.float32)
     metadata=dict(builder_version=REFERENCE_VERSION,
         definition='reachable static collision support surface; point-robot, 4-neighbor, projected XY area',
-        resolution=resolution,step_max=step_max,minimum_clearance=clearance,spawn=list(spawn),
+        resolution=resolution,step_max=step_max,minimum_clearance=clearance,max_slope_radians=max_slope,spawn=list(spawn),
         cells=len(xyz),area_m2=len(xyz)*resolution**2,
         assets={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(dependencies)})
     return xyz,metadata

@@ -116,6 +116,15 @@ class DemoSequencer(Node):
             positive_parameter('stand_max_tilt', math.radians(10.)), self.feedback_timeout)
         if self.settling.window >= self.feedback_timeout:
             raise ValueError('stand_motion_window must be less than stand_feedback_timeout')
+        self.handoff_timeout=positive_parameter('handoff_timeout',8.)
+        self.pending_navigation=None
+        self.navigation_releases=set()
+        self.navigation_terminals=set()
+        self.recovery_parent=0
+        self.handoff_started=0.
+        self.handoff_phase=''
+        self.handoff_gate=''
+        self.handoff_timeout_reported=False
         self.task_active = False
         self.command_received = self.command_zero_since = None
         self.command_is_zero = False
@@ -150,6 +159,9 @@ class DemoSequencer(Node):
         latched.reliability = ReliabilityPolicy.RELIABLE
         latched.durability = DurabilityPolicy.TRANSIENT_LOCAL
         self.mode_pub = self.create_publisher(Int32, '/go2/control_mode', 10)
+        self.action_release_pub=self.create_publisher(String,'/scan/action_release_permit',10)
+        self.action_cancel_pub=self.create_publisher(String,'/scan/recovery_action_cancel',10)
+        self.create_subscription(String,'/scan/navigation_released',self.on_navigation_released,10)
         self.action_enabled_pub = self.create_publisher(
             String, '/scan/recovery_action_enabled', 10)
         self.create_subscription(
@@ -164,12 +176,11 @@ class DemoSequencer(Node):
         self.create_subscription(
             PointCloud2, self.cloud_topic, self.on_cloud, qos_profile_sensor_data)
         self.create_subscription(Bspline, '/scan/planning/bspline', self.on_plan, 10)
-        self.create_subscription(PoseStamped, '/scan/goal', self.on_navigation_goal, 10)
         # The extended command is the same stamped navigation-start event.
         # Reuse the existing idle/gait policy; never publish a second pose command.
-        self.create_subscription(GoalRequest, '/scan/goal_request',
+        self.create_subscription(GoalRequest, '/scan/navigation_admitted',
                                  lambda request: self.on_navigation_goal(request.target), 10)
-        self.create_subscription(PoseStamped, '/scan/goal_stop_ack', self.on_stop_ack, 10)
+        self.create_subscription(PoseStamped, '/scan/goal_completed', self.on_native_completion, 10)
         self.create_subscription(String, '/scan/goal_plan_failed', self.on_navigation_failure, 10)
         self.create_subscription(Bool, '/scan/plan_ready', self.on_plan_ready, latched)
         self.create_subscription(Bool, '/scan/mission_complete', self.on_complete, latched)
@@ -194,13 +205,14 @@ class DemoSequencer(Node):
                           and max(abs(p.x), abs(p.y), abs(p.z)) <= 10000.0
                           and 0.5 <= q_norm <= 1.5)
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
-        if (not self.odom_seen or stamp <= 0 or
-                abs(self.get_clock().now().nanoseconds * 1e-9 - stamp) > self.feedback_timeout):
-            self.settling.invalidate()
-            return
-        self.settling.update(stamp, (p.x, p.y, p.z),
-                             tuple(v/q_norm for v in (q.x, q.y, q.z, q.w)),
-                             msg.header.frame_id, time.monotonic())
+        if not self.odom_seen or stamp<=0:
+            self.settling.invalidate();return
+        now=time.monotonic()
+        for tracker in (self.settling,):
+            if abs(self.get_clock().now().nanoseconds*1e-9-stamp)>tracker.timeout:
+                tracker.invalidate()
+            else:
+                tracker.update(stamp,(p.x,p.y,p.z),tuple(v/q_norm for v in (q.x,q.y,q.z,q.w)),msg.header.frame_id,now)
 
     def on_command(self, msg):
         now = time.monotonic()
@@ -244,11 +256,13 @@ class DemoSequencer(Node):
     def publish_execution_status(self):
         data = json.dumps({'state': self.state, 'task_active': self.task_active,
                            'navigation_active': self.navigation_active,
+                           'navigation_stamp': self.navigation_stamp,
                            'recovery_active': bool(self.recovery_stamp),
                            'walking_active': self.walking_active, 'stand_gate': self.stand_reason(),
                            'linear_speed': self.settling.speed,
                            'angular_speed': self.settling.angular_speed,
-                           'tilt': self.settling.tilt}, allow_nan=False)
+                           'tilt': self.settling.tilt, 'handoff_phase':self.handoff_phase,
+                           'handoff_gate':self.handoff_gate,'action_parent_stamp':self.recovery_parent}, allow_nan=False)
         if data != self.last_execution_status:
             self.execution_status_pub.publish(String(data=data))
             self.last_execution_status = data
@@ -291,21 +305,27 @@ class DemoSequencer(Node):
                 self.enter('waiting_for_scan_plan')
 
     def on_navigation_goal(self, msg):
-        # A new navigation goal can preempt an action. Its completion=False
-        # may arrive before the adapter's action-finished event, so release
-        # the recovery gate using the goal's own identity first.
+        # Only executor-admitted navigation arrives here. Raw requests queued
+        # behind an action cannot reset its gait/lease state.
         stamp = msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
         if stamp and stamp <= max(self.navigation_stamp, self.last_recovery_stamp):
             return
+        if self.recovery_stamp:
+            pending_stamp=(self.pending_navigation.header.stamp.sec*1_000_000_000+
+                           self.pending_navigation.header.stamp.nanosec) if self.pending_navigation else 0
+            if stamp>pending_stamp:self.pending_navigation=msg
+            return
         self.navigation_stamp = stamp
-        self.recovery_stamp = 0
+        self.recovery_parent=0
+        self.handoff_phase=''
         self.navigation_active = True
         self.mission_complete = False
         self.plan_seen = False
         if self.navigation_enabled:
             # Receiving a task cancels idle immediately, including while its
             # planner is still working and /cmd_vel is temporarily zero.
-            self.enter('waiting_for_scan_plan')
+            if stamp in self.navigation_terminals:self.finish_navigation()
+            else:self.enter('waiting_for_scan_plan')
 
     def finish_navigation(self):
         if self.mission_complete and not self.navigation_active:
@@ -316,19 +336,26 @@ class DemoSequencer(Node):
         if self.navigation_enabled:
             self.begin_idle()
 
-    def on_stop_ack(self, msg):
+    def on_native_completion(self, msg):
         stamp = msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
-        if self.navigation_active and not self.recovery_stamp and stamp == self.navigation_stamp:
-            self.finish_navigation()
+        if stamp<=0:return
+        self.navigation_terminals.add(stamp)
+        if len(self.navigation_terminals)>64:self.navigation_terminals.remove(min(self.navigation_terminals))
+        if stamp == self.navigation_stamp:
+            if self.recovery_stamp:self.navigation_active=False
+            else:self.finish_navigation()
 
     def on_navigation_failure(self, msg):
         fields = msg.data.split('|', 1)
         if len(fields) != 2 or not fields[0].isascii() or not fields[0].isdigit():
             return
-        if (self.navigation_active and not self.recovery_stamp and
-                int(fields[0]) == self.navigation_stamp):
+        if int(fields[0]) == self.navigation_stamp:
+            self.navigation_terminals.add(self.navigation_stamp)
             # SCAN latches zero before sending this terminal failure.
-            self.finish_navigation()
+            if self.recovery_stamp:
+                self.navigation_active = False
+            else:
+                self.finish_navigation()
 
     def begin_idle(self):
         if self.task_active:
@@ -346,29 +373,57 @@ class DemoSequencer(Node):
                 self.goal_settle_seconds)
             self.enter('settling_at_goal')
 
+    def on_navigation_released(self,msg):
+        try:stamp=int(msg.data)
+        except ValueError:return
+        if stamp>0:
+            self.navigation_releases.add(stamp)
+            # Sets are bounded but retain enough history for callback reordering.
+            if len(self.navigation_releases)>64:self.navigation_releases.remove(min(self.navigation_releases))
+            if len(self.navigation_terminals)>64:self.navigation_terminals.remove(min(self.navigation_terminals))
+
+    def start_handoff(self,phase):
+        self.handoff_phase=phase
+        self.handoff_started=time.monotonic()
+        self.handoff_timeout_reported=False
+        self.enter('action_handoff' if phase=='before_action' else 'action_release_wait')
+
+    def handoff_reason(self):
+        if self.handoff_phase == 'before_action' and self.recovery_parent and (self.recovery_parent not in self.navigation_releases or
+                                    self.recovery_parent not in self.navigation_terminals):
+            return 'navigation_not_released'
+        # The executor already latched navigation/action output to zero.
+        # This gate only transfers exclusive ownership, without another body
+        # pose, velocity, tilt or dwell-based arrival decision.
+        return 'ready'
+
     def on_recovery_action(self, msg):
-        # Recovery starts only after the normal startup sequence. Repeated
-        # announcements are intentional; stale requests never reactivate RL.
-        if not self.navigation_enabled:
-            return
-        fields = msg.data.split('|')
-        if len(fields) != 2 or not fields[0].isascii() or not fields[0].isdigit():
-            return
-        stamp = int(fields[0])
-        if fields[1] == 'accepted':
-            if stamp <= max(self.last_recovery_stamp, self.navigation_stamp):
-                return
-            self.last_recovery_stamp = stamp
-            self.recovery_stamp = stamp
-            self.mission_complete = False
-            self.navigation_active = False
-            self.plan_seen = False
-            self.enter('recovery_running' if self.walking_active else 'recovery_rl_pulse')
-        elif fields[1] == 'finished' and stamp == self.recovery_stamp:
-            self.recovery_stamp = 0
-            self.mission_complete = True
-            self.plan_seen = False
-            self.begin_idle()
+        if not self.navigation_enabled:return
+        fields=msg.data.split('|')
+        if len(fields) not in (2,3) or not fields[0].isascii() or not fields[0].isdigit():return
+        stamp=int(fields[0])
+        try:parent=int(fields[2]) if len(fields)==3 else 0
+        except ValueError:return
+        if fields[1]=='accepted':
+            if stamp<=max(self.last_recovery_stamp,self.navigation_stamp) or self.recovery_stamp:return
+            self.last_recovery_stamp=stamp;self.recovery_stamp=stamp;self.recovery_parent=parent
+            self.mission_complete=False;self.plan_seen=False
+            self.start_handoff('before_action')
+        elif fields[1]=='await_release':
+            # The executor repeats this zero-output state. After a coordinator
+            # restart, recover the release barrier without granting motion.
+            if not self.recovery_stamp and stamp>max(self.last_recovery_stamp,self.navigation_stamp):
+                self.last_recovery_stamp=stamp;self.recovery_stamp=stamp;self.recovery_parent=parent
+                self.mission_complete=False;self.plan_seen=False
+            if stamp==self.recovery_stamp and parent==self.recovery_parent:
+                if self.handoff_phase!='after_action':self.start_handoff('after_action')
+        elif fields[1]=='finished' and stamp==self.recovery_stamp and parent==self.recovery_parent:
+            self.recovery_stamp=0;self.recovery_parent=0;self.handoff_phase=''
+            self.mission_complete=True;self.plan_seen=False
+            if self.pending_navigation:
+                pending=self.pending_navigation;self.pending_navigation=None
+                self.on_navigation_goal(pending)
+            else:self.begin_idle()
 
     def publish_mode(self, mode):
         self.mode_pub.publish(Int32(data=mode))
@@ -432,14 +487,28 @@ class DemoSequencer(Node):
                     '(topics: %s, %s)' %
                     (self.localization_label, self.odom_seen, self.cloud_seen,
                      self.odom_topic, self.cloud_topic))
+        elif self.state in ('action_handoff','action_release_wait'):
+            self.handoff_gate=self.handoff_reason()
+            if self.handoff_gate=='ready':
+                identity=str(self.recovery_stamp)+(('|'+str(self.recovery_parent)) if self.recovery_parent else '')
+                if self.handoff_phase=='after_action':
+                    self.action_release_pub.publish(String(data=identity))
+                elif self.walking_active:
+                    self.enter('recovery_running')
+                    self.action_enabled_pub.publish(String(data=identity))
+                else:self.enter('recovery_rl_pulse')
+            elif time.monotonic()-self.handoff_started>self.handoff_timeout and not self.handoff_timeout_reported:
+                self.handoff_timeout_reported=True
+                self.get_logger().warning('Action handoff timeout: %s; keeping zero-output barrier' % self.handoff_gate)
+                self.action_cancel_pub.publish(String(data=str(self.recovery_stamp)))
         elif self.state == 'recovery_rl_pulse':
             self.publish_mode(3)
             if elapsed >= self.pulse_seconds:
                 self.enter('recovery_running')
-                self.action_enabled_pub.publish(String(data=str(self.recovery_stamp)))
+                self.action_enabled_pub.publish(String(data=str(self.recovery_stamp)+(('|'+str(self.recovery_parent)) if self.recovery_parent else '')))
         elif self.state == 'recovery_running':
             # A lease prevents motion if this coordinator disappears.
-            self.action_enabled_pub.publish(String(data=str(self.recovery_stamp)))
+            self.action_enabled_pub.publish(String(data=str(self.recovery_stamp)+(('|'+str(self.recovery_parent)) if self.recovery_parent else '')))
         elif self.state == 'waiting_for_scan_plan':
             self.ready_pub.publish(Bool(data=True))
             if self.mission_complete:

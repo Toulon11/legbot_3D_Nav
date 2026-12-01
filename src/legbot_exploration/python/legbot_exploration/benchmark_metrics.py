@@ -431,11 +431,9 @@ class ResultWriter:
         with self.prefix.with_suffix('.json').open('x') as handle:
             json.dump(dict(schema_version=5 if metadata.get('per_floor') else 4,
                            finalized=False,termination='initializing'),handle)
-        keys=('created_at_utc','method','world','world_sha256','git_head','localization_source',
-              'start_floor_skip_option','metric_resolution','height_tolerance','reference_issue','reference_builder_version',
-              'source_sha256','reference_sha256','floor_dwell_seconds','transition_timeout_seconds',
-              'robot_reference_height','coverage_source','target_floor','trial_seed','single_floor','per_floor')
-        self.metadata={k:metadata[k] for k in keys if k in metadata}
+        # Preserve the frozen protocol, source/configuration and hardware
+        # evidence. These were collected by the recorder but previously lost.
+        self.metadata=dict(metadata)
         self.metadata['run_id']=name
 
     def event(self,kind,sim,data):pass
@@ -492,6 +490,16 @@ class ResultWriter:
             includes_return=bool(summary.get('includes_return',False)))
         if extra and extra.get('coverage_export') is not None:
             result['accounting']['coverage_export']=extra['coverage_export']
+        if extra:
+            result['diagnostics']={k:extra[k] for k in ('resources','frontier_deferrals',
+                'frontier_deferral_peak_per_query','map_counters','compute_status') if k in extra}
+            result['diagnostics']['timing_ms']=summary.get('timing_ms',{})
+            result['diagnostics']['data_quality']=summary.get('data_quality',{})
+            if extra.get('comparison_metrics') is not None:
+                result['comparison_metrics']=extra['comparison_metrics']
+                result['comparison_sensor_pairing']=extra.get('comparison_sensor_pairing',{})
+                result['comparison_conditions']=extra.get('comparison_conditions',{})
+                result['runtime_parameters']=extra.get('runtime_parameters',{})
         result['definitions']={
             'coverage':('仅评价'+scope['name']+'；结束时已观测地面面积/该层独立参考面积；包含到达前提前扫到的该层地面，按物理地面去重。' if scope else
                 '参考范围内成熟实测地面投影面积/独立参考总面积；按XY及地面高度去重，切片别名不重复计数。'),

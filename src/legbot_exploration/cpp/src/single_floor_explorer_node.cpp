@@ -86,6 +86,9 @@ le::ExplorationSettings declare_exploration_settings(
     throw std::invalid_argument("observation_min_distance must exceed valid observation_goal_xy_tolerance");
   options.cooldown_ = node.declare_parameter<double>("failed_frontier_cooldown", 45.0);
   options.pct_round_budget_=node.declare_parameter<double>("pct_candidate_round_budget",1.0);
+  options.pct_compare_wait_budget_=node.declare_parameter<double>("pct_compare_wait_budget",3.0);
+  if(!std::isfinite(options.pct_compare_wait_budget_) || options.pct_compare_wait_budget_<=0.)
+    throw std::invalid_argument("pct_compare_wait_budget must be positive");
   options.pct_detour_ratio_=node.declare_parameter<double>("pct_detour_ratio",2.0);
   options.pct_detour_excess_=node.declare_parameter<double>("pct_detour_excess",1.5);
   options.pct_compare_clusters_=node.declare_parameter<int>("pct_compare_clusters",3);
@@ -318,7 +321,7 @@ class Explorer final : public rclcpp::Node {
         goal_topic, 10,
         [this](geometry_msgs::msg::PoseStamped::ConstSharedPtr msg) { controller_->on_goal(*msg); });
     ack_sub_ = create_subscription<geometry_msgs::msg::PoseStamped>(
-        "/scan/goal_stop_ack", 10,
+        "/scan/goal_completed", 10,
         [this](geometry_msgs::msg::PoseStamped::ConstSharedPtr msg) { controller_->on_ack(*msg); });
     complete_sub_ = create_subscription<std_msgs::msg::Bool>(
         "/scan/mission_complete", state_qos,

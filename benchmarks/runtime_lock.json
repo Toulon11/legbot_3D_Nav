@@ -1,0 +1,12 @@
+{
+  "ubuntu_base_url": "https://cdimage.ubuntu.com/ubuntu-base/releases/20.04/release/ubuntu-base-20.04.5-base-amd64.tar.gz",
+  "sha256": "60e216b60947653dc8989be3821380268315b99b2959c29882781541bfe5a426",
+  "isolation": "bubblewrap user namespace; no host package changes",
+  "directory": "runtime/focal",
+  "status": "base_extracted_no_ros_yet",
+  "ubuntu_apt_mirror": "https://mirrors.huaweicloud.com/repository/ubuntu",
+  "optional_package_file_exclusions": [
+    "/etc/sudoers.d/README"
+  ],
+  "exclusion_scope": "project-local rootfs only; optional example file; host sudo configuration never mounted"
+}

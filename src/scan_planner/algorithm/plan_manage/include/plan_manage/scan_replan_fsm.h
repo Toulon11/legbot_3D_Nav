@@ -3,7 +3,6 @@
 
 #include <Eigen/Eigen>
 #include <algorithm>
-#include <cstdint>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <iostream>
 #include <nav_msgs/msg/odometry.hpp>
@@ -12,17 +11,18 @@
 #include <legbot_runtime/runtime.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/empty.hpp>
-#include <std_msgs/msg/string.hpp>
 #include <vector>
+#include <optional>
+#include <cstdint>
+#include <std_msgs/msg/string.hpp>
+#include <scan_planner/msg/goal_request.hpp>
 #include <visualization_msgs/msg/marker.hpp>
 
 #include <bspline_opt/bspline_optimizer.h>
 #include <plan_env/grid_map.h>
 #include <scan_planner/msg/bspline.hpp>
 #include <scan_planner/msg/data_disp.hpp>
-#include <scan_planner/msg/goal_request.hpp>
 #include <plan_manage/planner_manager.h>
-#include <plan_manage/reference_progress.h>
 #include <traj_utils/planning_visualization.h>
 
 using std::vector;
@@ -59,10 +59,8 @@ namespace scan_planner
     /* parameters */
     int navi_mode_; // 1 manual select, 2 hard code
     double no_replan_thresh_, replan_thresh_;
-    double finish_dist_, finish_dist_z_, default_finish_dist_;
-    double terminal_deceleration_=.30,terminal_jerk_=4.,terminal_delay_=.30;
-    bool request_reference_ = false;
-    bool awaiting_executor_stop_=false;
+    double finish_dist_, finish_dist_z_;
+    double default_finish_dist_;
     std::vector<Eigen::Vector3d> preset_waypoints_;
     int waypoint_num_;
     double planning_horizon_;
@@ -100,7 +98,6 @@ namespace scan_planner
 
     Eigen::Vector3d init_pt_, start_pt_, start_vel_, start_acc_, start_yaw_; // start state
     Eigen::Vector3d end_pt_, end_vel_;                                       // goal state
-    scan_planner::ReferenceProgress reference_progress_;
     Eigen::Vector3d local_target_pt_, local_target_vel_;                     // local target state
     std::vector<Eigen::Vector3d> active_waypoints_;
     int current_wp_;
@@ -110,16 +107,25 @@ namespace scan_planner
     /* ROS utils */
     legbot::NodeHandle node_;
     legbot::Timer exec_timer_, safety_timer_;
-    legbot::Subscriber goal_request_sub_, goal_sub_, odom_sub_, path_sub_, go2_execution_frozen_sub_, goal_failure_sub_, goal_stop_sub_, goal_braking_sub_;
-    legbot::Publisher replan_pub_, new_pub_, bspline_pub_, data_disp_pub_, self_inflation_pub_, goal_failure_pub_;
-    std::uint64_t active_goal_stamp_ns_{0};
+    legbot::Subscriber goal_sub_, odom_sub_, path_sub_, go2_execution_frozen_sub_;
+    legbot::Publisher replan_pub_, new_pub_, bspline_pub_, data_disp_pub_, self_inflation_pub_;
+
+    // Current exploration/action transport only; ROS2 planner decisions stay intact.
+    std::uint64_t active_goal_stamp_ns_{0}, completed_goal_stamp_ns_{0};
+    std::uint64_t stopping_goal_stamp_ns_{0};
+    bool normal_stopping_{false};
+    std::optional<scan_planner::msg::GoalRequest> active_execution_request_;
     bool active_goal_failure_sent_{false};
-    bool active_goal_reached_{false};
-    legbot::Publisher tolerance_status_pub_;
-    void publishGoalFailure(const char *reason);
+    std::string last_local_replan_failure_;
+    std::optional<scan_planner::msg::GoalRequest> pending_request_;
+    legbot::Subscriber goal_request_sub_, goal_failure_sub_, goal_complete_sub_, goal_stopping_sub_, goal_resume_sub_;
+    legbot::Publisher goal_failure_pub_, goal_tolerance_pub_, planning_failure_detail_pub_;
+    void goalRequestCallback(const scan_planner::msg::GoalRequest::ConstSharedPtr &msg);
     void goalFailureCallback(const std_msgs::msg::String::ConstSharedPtr &msg);
-    void goalStopCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg);
-    void goalBrakingCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg);
+    void goalCompleteCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg);
+    void goalResumeCallback(const std_msgs::msg::String::ConstSharedPtr &msg);
+    void goalStoppingCallback(const std_msgs::msg::String::ConstSharedPtr &msg);
+    void publishGoalFailure(const char *reason);
 
     /* helper functions */
     bool callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj); // front-end and back-end method
@@ -138,10 +144,9 @@ namespace scan_planner
     bool isWaypointSequenceMode() const;
     bool advanceReferencePath();
     bool referenceGoalReached() const;
-    bool stopIfPointGoalReached();
     bool goalFloorMatches() const;
     bool checkGlobalTargetOccupancy();
-    bool getLocalTarget();
+    void getLocalTarget();
     void finishProcess();
     void publishSelfInflationMarker();
     double getOdomYaw() const;
@@ -151,8 +156,6 @@ namespace scan_planner
     /* ROS functions */
     void execFSMCallback(const legbot::TimerEvent &e);
     void checkCollisionCallback(const legbot::TimerEvent &e);
-    void goalRequestCallback(const scan_planner::msg::GoalRequest::ConstSharedPtr &msg);
-    void acceptGoal(const scan_planner::msg::GoalRequest &request);
     void rvizGoalCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg);
     void waypointCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg);
     nav_msgs::msg::Path::ConstSharedPtr pending_path_;

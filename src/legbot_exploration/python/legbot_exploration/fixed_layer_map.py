@@ -23,6 +23,12 @@ class MapSettings:
     origin_y: float = 0.
     origin_z: float = 0.
     block_size: int = 32
+    compute_backend: str = 'auto'  # One calculation contract: cpu / cuda / auto.
+    gpu_min_cost_cells: int = 4096
+    gpu_min_query_items: int = 32768
+    gpu_min_stop_items: int = 524288
+    gpu_min_points: int = 32768
+    gpu_memory_mb: int = 512
     mapping_mode: str = 'static'
     allow_open_ceiling: bool = True  # Interval mode requires actual ray clearance for top passages.
     open_ceiling_share_height: float = 5.0  # Inclusive vertical limit above measured G, metres.
@@ -69,6 +75,11 @@ class MapSettings:
     max_cells: int = 20000000
 
     def __post_init__(self):
+        if self.compute_backend not in ('auto', 'cpu', 'cuda'):
+            raise ValueError('pct_invalid_compute_backend')
+        for name in ('gpu_min_cost_cells','gpu_min_query_items','gpu_min_stop_items','gpu_min_points','gpu_memory_mb'):
+            if int(getattr(self,name))!=getattr(self,name) or getattr(self,name)<1:
+                raise ValueError('pct_invalid_gpu_setting:'+name)
         for f in fields(self):
             value = getattr(self, f.name)
             if isinstance(value, (int, float)) and not np.isfinite(value):
@@ -143,6 +154,7 @@ class FixedLayerMap:
         self.settings = settings or MapSettings()
         self.clock = clock
         self.columns, self.column_layers, self.blocks = {}, {}, {}
+        self._tile_layers={}
         self._column_geometry = {}
         self._column_intervals = {}
         self._column_known_intervals = {}
@@ -151,6 +163,8 @@ class FixedLayerMap:
         self._auxiliary_tiles = {}
         self._planning_states = {}
         self._planning_records = {}
+        self._native_record_cache=None
+        self._interval_query_backend=None
         self.export_dirty_columns = set()
         self.export_dirty_blocks = set()
         self.export_epoch = 0
@@ -181,6 +195,8 @@ class FixedLayerMap:
         self._geometry_kernel=None
         self._boundary_kernel=None
         self._rebuild_pending=False
+        from .batch_compute import BatchCompute
+        self.compute=BatchCompute(self.settings)
         if native_updates:
             try:
                 from _legbot_layer_kernels import update_geometry, update_costs, find_boundaries
@@ -307,13 +323,15 @@ class FixedLayerMap:
         """Cached robot-disk exclusion using only nearby obstacle columns."""
         if key in self._obstacle_costs:return self._obstacle_costs[key]
         k,x,y=key;s=self.settings;b=s.block_size
-        center=self.observed_cell(key)
-        reference=float(center['G']) if center is not None else math.nan
+        reference=None
         reach=math.ceil((s.robot_radius+s.safety_margin)/s.resolution+.5)
         for bx in range((x-reach)//b,(x+reach)//b+1):
             for by in range((y-reach)//b,(y+reach)//b+1):
                 for ox,oy in self._obstacle_tiles.get((k,bx,by),()):
                     if (ox-x,oy-y) in self._footprint_offset_set:
+                        if reference is None:
+                            center=self.observed_cell(key)
+                            reference=float(center['G']) if center is not None else math.nan
                         row=self.observed_cell((k,ox,oy))
                         if (math.isfinite(reference) and row is not None and
                                 self.tread_above_riser(k,ox,oy,row,reference) is not None):continue
@@ -321,12 +339,14 @@ class FixedLayerMap:
         return self._cache_auxiliary(self._obstacle_costs,key,False)
 
     def _covers_cut(self, row, cut, ground_height=None):
-        if (row is None or row['unknown'] or not np.isfinite(row['G']) or
-                np.isnan(row['C']) or row['C']<=row['G'] or cut<=row['G']+1e-7):return False
-        if ground_height is not None and abs(float(row['G'])-ground_height)>self.settings.surface_noise_tolerance+1e-7:
+        if row is None or row['unknown']:return False
+        ground,ceiling=float(row['G']),float(row['C'])
+        if (not math.isfinite(ground) or math.isnan(ceiling) or
+                ceiling<=ground or cut<=ground+1e-7):return False
+        if ground_height is not None and abs(ground-ground_height)>self.settings.surface_noise_tolerance+1e-7:
             return False
-        if np.isfinite(row['C']):return cut<row['C']-1e-7
-        return cut<=row['G']+self.settings.open_ceiling_share_height+1e-7
+        if math.isfinite(ceiling):return cut<ceiling-1e-7
+        return cut<=ground+self.settings.open_ceiling_share_height+1e-7
 
     def frontier_observed(self, layer, xy):
         """Ordinary frontiers use geometric knownness, never a target G."""
@@ -338,18 +358,48 @@ class FixedLayerMap:
     def frontier_cost(self, layer, xy, row=None):
         return self.planning_cost((layer,*xy))
 
-    def _index_column_intervals(self, xy):
-        """Refresh only a changed column; deduplicate intervals across cuts."""
-        previous=self._column_known_intervals.get(xy,())
-        intervals = {}
-        known={}
-        signature=[]
+    def _column_index_records(self, xy):
         s=self.settings
         for k,row in self.layers_at(*xy):
             row=self._effective_row(row)
-            if not self._covers_cut(row,s.origin_z+k*s.slice_dh):continue
-            pair = (float(row['G']),float(row['C']))
-            identity=int(row['g_surface_id'])
+            if self._covers_cut(row,s.origin_z+k*s.slice_dh):
+                yield k,float(row['G']),float(row['C']),int(row['g_surface_id'])
+
+    def _index_columns(self, columns):
+        for xy in columns:yield xy,self._index_column_intervals(xy)
+
+    def _index_column_intervals(self, xy, records=None):
+        """Refresh only a changed column; deduplicate intervals across cuts."""
+        previous=self._column_known_intervals.get(xy,())
+        if records is not None:
+            records=tuple(records)
+            if records==self._column_frontier_signatures.get(xy,()):
+                return set(),False
+            if len(records)==1:
+                # Online physical intervals already have unique, ordered
+                # owners. A single record needs no grouping dictionaries.
+                k,g,c,identity=records[0];s=self.settings
+                lo=math.floor((g-s.origin_z+1e-7)/s.slice_dh)+1
+                hi=(math.ceil((c-s.origin_z-1e-7)/s.slice_dh)-1 if math.isfinite(c) else
+                    math.floor((g+s.open_ceiling_share_height-s.origin_z+1e-7)/s.slice_dh))
+                current=((g,c,identity,lo,hi),)
+                limit=c if math.isfinite(c) else g+s.open_ceiling_share_height+2e-7
+                self._column_intervals[xy]=((g,),(limit,),((g,c,(k,)),))
+                self._column_known_intervals[xy]=current
+                self._column_ground_intervals[xy]={(identity,g if not identity else 0.):((lo,hi),)}
+                self._column_frontier_signatures[xy]=records
+                self._support_columns[xy]=((g,k),)
+                self._support_tiles.setdefault((xy[0]//s.block_size,xy[1]//s.block_size),set()).add(xy)
+                changed_records=set(previous)^set(current)
+                return {cut for _,_,_,a,b in changed_records for cut in range(a,b+1)},previous!=current
+        intervals = {}
+        known={}
+        signature=[]
+        support_entries=[]
+        s=self.settings
+        for k,g,c,identity in self._column_index_records(xy) if records is None else records:
+            pair = (g,c)
+            support_entries.append((pair[0],k))
             signature.append((k,*pair,identity))
             lo=math.floor((pair[0]-s.origin_z+1e-7)/s.slice_dh)+1
             hi=(math.ceil((pair[1]-s.origin_z-1e-7)/s.slice_dh)-1 if math.isfinite(pair[1]) else
@@ -379,8 +429,7 @@ class FixedLayerMap:
             self._column_frontier_signatures.pop(xy,None)
         # Per-column physical/support entries are height ordered. The XY tile
         # directory never includes an empty allocation or an unconfirmed G.
-        entries=tuple(sorted((float(row['G']),k) for k,row in self.layers_at(*xy)
-                            if self._covers_cut(row,s.origin_z+k*s.slice_dh)))
+        entries=tuple(sorted(support_entries))
         tile=xy[0]//s.block_size,xy[1]//s.block_size
         if entries:
             self._support_columns[xy]=entries
@@ -426,6 +475,7 @@ class FixedLayerMap:
     def _invalidate_auxiliary(self, changed):
         # Cached footprint costs read a spatial disk and adjacent real treads.
         # Invalidate that conservative halo, preserving unrelated rooms.
+        if not self._auxiliary_tiles and self._native_record_cache is None:return
         s=self.settings;b=s.block_size
         reach=max((max(abs(dx),abs(dy)) for dx,dy,*_ in self._seam_footprint),default=0)
         reach=max(reach,max((max(abs(dx),abs(dy)) for dx,dy in self._footprint_offsets),default=0))
@@ -438,10 +488,24 @@ class FixedLayerMap:
                for alias in range(k-bands,k+bands+1)
                for ox in range(bx-halo,bx+halo+1)
                for oy in range(by-halo,by+halo+1)}
+        if self._native_record_cache is not None:self._native_record_cache.erase_tiles(list(tiles))
+        # Keep storage at 32x32 but avoid evicting every Python query in a
+        # neighbouring 3.2m tile for a few changed 10cm cells. A conservative
+        # sub-tile halo still covers the complete existing dependency radius.
+        small=min(8,b);small_halo=math.ceil(reach/small)
+        local={(k,x//small,y//small) for k,x,y in changed}
+        affected={(alias,ox,oy) for k,bx,by in local
+                  for alias in range(k-bands,k+bands+1)
+                  for ox in range(bx-small_halo,bx+small_halo+1)
+                  for oy in range(by-small_halo,by+small_halo+1)}
         for tile in tiles:
-            keys=self._auxiliary_tiles.pop(tile,())
-            if keys and tile in self.blocks:self.export_dirty_blocks.add(tile)
-            for key in keys:
+            keys=self._auxiliary_tiles.get(tile)
+            if not keys:continue
+            expired={key for key in keys if (key[0],key[1]//small,key[2]//small) in affected}
+            if expired and tile in self.blocks:self.export_dirty_blocks.add(tile)
+            keys.difference_update(expired)
+            if not keys:self._auxiliary_tiles.pop(tile,None)
+            for key in expired:
                 self._seam_costs.pop(key,None);self._obstacle_costs.pop(key,None)
                 self._planning_states.pop(key,None);self._planning_records.pop(key,None)
 
@@ -547,6 +611,7 @@ class FixedLayerMap:
             layer = self.layers[k] = TomographicSlice(self,k)
         block = layer.allocate((bx,by))
         self.blocks[key] = block  # PCT's existing sparse accessor borrows the same arrays.
+        self._tile_layers.setdefault((bx,by),set()).add(k)
         return block
 
     def _run_slice_tasks(self, operation, inputs):
@@ -611,15 +676,12 @@ class FixedLayerMap:
             # Sensor pose remains necessary for measured footprints and scans,
             # but neither its Z nor fitted normals gate support selection.
         cell_xy=(points[:,:2]-[s.origin_x,s.origin_y])/s.resolution+.5
-        xy=np.floor(cell_xy).astype(np.int64)
+        xy,keys,order,boundaries=self.compute.group_points(points,[s.origin_x,s.origin_y],s.resolution)
         footprints=tops=None
         if sensor_origin is not None:
             subcells=np.minimum(3,((cell_xy-xy)*4).astype(np.int64))
             footprints=1 << (subcells[:,0]+4*subcells[:,1])
             tops=np.ceil((points[:,2].astype(float)-1e-7)*100).astype(np.int64)
-        keys,inv=np.unique(xy,axis=0,return_inverse=True)
-        order=np.argsort(inv,kind='stable')
-        boundaries=np.r_[0,np.cumsum(np.bincount(inv))]
         self.evidence_preparation_ms=1000*(time.perf_counter()-started)
         self.geometry_returns=len(points)
         # Near capacity, stage only touched columns to reject an over-capacity
@@ -735,6 +797,7 @@ class FixedLayerMap:
 
     def _reset_slice_products(self):
         self.blocks.clear()
+        self._tile_layers.clear()
         self.layers.clear()
         self.column_layers.clear()
         self._column_geometry.clear()
@@ -750,6 +813,7 @@ class FixedLayerMap:
         self._seam_costs.clear()
         self._obstacle_costs.clear()
         self._planning_states.clear();self._planning_records.clear()
+        if self._native_record_cache is not None:self._native_record_cache.clear()
         self.lower=self.upper=self.first_layer=self.last_layer=None
         self.dirty=set(self.columns)
         self.frontier_index.reset_geometry()
@@ -772,6 +836,8 @@ class FixedLayerMap:
             self.frontier_index.commit([])
             return False
         s = self.settings
+        shared_frontiers=getattr(self,'frontier_query_height',None) is not None
+        physical_intervals=getattr(self,'_interval_nodes',None) is not None
         started=time.perf_counter()
         evidence_columns=set(self.dirty) | self.evidence_dirty
         work = self.dirty
@@ -792,7 +858,7 @@ class FixedLayerMap:
             # Open ground may live just below a grid boundary while its
             # G+16 cm scheduling cut is above it. Keep a frontier index for
             # that cut, without allocating/filling any neighbor work cells.
-            for ground,ceiling in cut_surfaces.values():
+            for ground,ceiling in (() if physical_intervals else cut_surfaces.values()):
                 if ceiling is not None:continue
                 k=math.floor((ground.height+.16-s.origin_z+1e-7)/s.slice_dh)+1
                 if k not in self.layers:
@@ -800,7 +866,7 @@ class FixedLayerMap:
                     self.layers[k]=TomographicSlice(self,k)
                     self.first_layer=min(self.first_layer,k)
                     self.last_layer=max(self.last_layer,k)
-                frontiers[k].add(xy)
+                if not shared_frontiers:frontiers[k].add(xy)
             self.column_layers[xy]=set(cut_surfaces)
             _,records=geometry
             signature=self._geometry_signature(xy,geometry)
@@ -812,19 +878,26 @@ class FixedLayerMap:
             pending_geometry[xy]=(signature,layers)
             geometry_candidate_cells+=len(layers)
             # Frontier observations can change while each retained cut keeps the same G/C.
-            if xy in work:
+            if not shared_frontiers:
                 for k in layers:
                     frontiers[k].add(xy)
             for k in removed:
-                frontiers[k].add(xy)
+                if not shared_frontiers:frontiers[k].add(xy)
                 frontier_resets[k].add(xy)
                 batches[k][xy]=((math.nan,0,False),(math.nan,0,False))
             for k in changed:
-                ground,ceiling=cut_surfaces[k]
-                surfaces=tuple((r.height,r.id,r.mature) if r else (np.nan,0,False)
-                               for r in (ground,ceiling))
-                if ground is not None and ceiling is None and s.allow_open_ceiling:
-                    surfaces=(surfaces[0],(math.inf,0,False))
+                if physical_intervals:
+                    # Consume the committed physical description directly;
+                    # no temporary per-endpoint namespace or copied cut map.
+                    node=cut_surfaces[k]
+                    surfaces=((node.ground,node.ground_id,node.ground_mature),
+                              (node.ceiling,node.ceiling_id,node.ceiling_mature))
+                else:
+                    ground,ceiling=cut_surfaces[k]
+                    surfaces=tuple((r.height,r.id,r.mature) if r else (np.nan,0,False)
+                                   for r in (ground,ceiling))
+                    if ground is not None and ceiling is None and s.allow_open_ceiling:
+                        surfaces=(surfaces[0],(math.inf,0,False))
                 batches[k][xy]=surfaces
                 block_key=(k,xy[0]//b,xy[1]//b)
                 if block_key not in self.blocks:
@@ -869,18 +942,17 @@ class FixedLayerMap:
                 if (x,y) in self.frontier_index.by_column or any(
                         k in self.column_layers.get((x+dx,y+dy),())
                         for dx in (-1,0,1) for dy in (-1,0,1)):
-                    frontiers[k].add((x,y))
+                    if not shared_frontiers:frontiers[k].add((x,y))
                 cut=s.origin_z+k*s.slice_dh
                 was_blocked=any(lo-1e-7<=cut<=hi+1e-7 for lo,hi in old)
                 if was_blocked != (self.obstacle_at((k,x,y)) is not None):
-                    frontiers[k].add((x,y))
+                    if not shared_frontiers:frontiers[k].add((x,y))
                     self.geometry_changed.update((k,x+dx,y+dy) for dx,dy in self._footprint_offsets)
         cost_columns={(x,y) for _,x,y in self.geometry_changed}
-        for xy in work:
-            aliases,changed_interval=self._index_column_intervals(xy)
+        for xy,(aliases,changed_interval) in self._index_columns(work):
             if changed_interval:
                 for k in aliases:
-                    frontiers[k].add(xy)
+                    if not shared_frontiers:frontiers[k].add(xy)
                     self.geometry_changed.add((k,*xy))
         # Neighbor cost/standability changes also affect virtual aliases,
         # even when no ray hit that column in this batch.
@@ -891,7 +963,7 @@ class FixedLayerMap:
                 if not any(lo<=k<=hi for k in touched_layers):continue
                 for k in range(lo,hi+1):
                     if k in self.layers:
-                        frontiers[k].add(xy)
+                        if not shared_frontiers:frontiers[k].add(xy)
                         self.geometry_changed.add((k,*xy))
         # Initialize a new cut's logical index once from the column interval
         # catalog. Existing cuts subsequently receive only local changes.
@@ -902,15 +974,16 @@ class FixedLayerMap:
             self._invalidate_auxiliary(self.geometry_changed)
         # A hit can resolve a frontier even if its cut's G/C did not change.
         # Include cuts which have a local dependency on the touched column.
-        for layer,(_,changes,_) in results:
-            frontiers[layer.index].update(changes)
-        for x,y in evidence_columns | work:
-            for dx in (-1,0,1):
-                for dy in (-1,0,1):
-                    for k in self.column_layers.get((x+dx,y+dy),()):
-                        frontiers.setdefault(k,set()).add((x,y))
-            for key in self.frontier_index.by_column.get((x,y),()):
-                frontiers.setdefault(key[0],set()).add((x,y))
+        if not shared_frontiers:
+            for layer,(_,changes,_) in results:
+                frontiers[layer.index].update(changes)
+            for x,y in evidence_columns | work:
+                for dx in (-1,0,1):
+                    for dy in (-1,0,1):
+                        for k in self.column_layers.get((x+dx,y+dy),()):
+                            frontiers.setdefault(k,set()).add((x,y))
+                for key in self.frontier_index.by_column.get((x,y),()):
+                    frontiers.setdefault(key[0],set()).add((x,y))
         self._query_frontier_updates(frontiers, evidence_columns | work | cost_columns,
                                      self.layers.keys()-previous_slices)
         def update_frontiers(index, columns):
@@ -1248,6 +1321,15 @@ class FixedLayerMap:
         state=self._compute_planning_state(key)
         return self._cache_auxiliary(self._planning_states,key,state)
 
+    def prime_planning_states(self, keys):
+        """One common batch cache for frontiers, candidate queries and A* reads."""
+        pending=[key for key in keys if key not in self._planning_states]
+        if self._interval_query_backend is None:
+            for key in pending:self.planning_state(key)
+            return
+        for key,cost,reason in self._interval_query_backend.states(pending):
+            self._cache_auxiliary(self._planning_states,tuple(key),(cost,reason))
+
     def _compute_planning_state(self, key):
         row = self.observed_cell(key)
         if row is None or row['unknown']:return (50.,'missing_support')
@@ -1283,6 +1365,10 @@ class FixedLayerMap:
     def traversable_block(self, key, block, floor=None):
         """Use the same footprint support for selecting and routing to poses."""
         k,bx,by=key
+        native=self._interval_query_backend
+        if native is not None and hasattr(native,'traversable_mask'):
+            mask=native.traversable_mask(k,bx,by,block,floor)
+            if mask is not None:return mask
         s=self.settings
         cut=s.origin_z+k*s.slice_dh
         upper=np.where(block['interval_node'] & np.isnan(block['C']),block['C_clear'],block['C'])
@@ -1300,6 +1386,8 @@ class FixedLayerMap:
             gap=np.minimum(abs(block['G']-cut),abs(block['G']-cut+s.slice_dh))
             seam=(eligible & (block['unknown_hard'] | block['solid_hard']) &
                   (block['terrain_cost']>=0) & (block['terrain_cost']<=20) & (gap<=2*s.step_max+1e-7))
+            seam_keys=[(k,bx*s.block_size+int(i),by*s.block_size+int(j)) for i,j in zip(*np.nonzero(seam))]
+            self.prime_planning_states(seam_keys)
             for i,j in zip(*np.nonzero(seam)):
                 traversable[i,j]=self.planning_cost((k,bx*s.block_size+int(i),by*s.block_size+int(j)))<=20
         return traversable
