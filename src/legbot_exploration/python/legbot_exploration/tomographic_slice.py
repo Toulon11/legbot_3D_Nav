@@ -56,12 +56,15 @@ class TomographicSlice:
 
     def update_costs(self, mapping, changes):
         base, ground = changes.get(self.index,(set(),set()))
-        neighbors = (self.index-1,self.index+1)
-        neighbor_changes = set().union(*(changes.get(k,((),()))[1] for k in neighbors))
+        # Read-only neighboring physical nodes are compared by actual G.
+        # They never fill or overwrite this cut's G/C.
+        neighbor_changes=set().union(*(set(changes.get(k,(set(),set()))[0])
+                                      for k in (self.index-1,self.index+1)))
         if not (base or ground or neighbor_changes):
             return base, set(), {}
         settings = self.settings
-        adjacent = [mapping.layers[k].blocks if k in mapping.layers else {} for k in neighbors]
+        adjacent=tuple(mapping.layers[k].blocks if k in mapping.layers else {}
+                       for k in (self.index-1,self.index+1))
         if mapping._cost_kernel is not None:
             result = mapping.compute.update_costs(mapping._cost_kernel,self.blocks, settings.block_size, base, ground,
                                           vars(settings), *adjacent, neighbor_changes)
@@ -81,6 +84,9 @@ class TomographicSlice:
                 self._block_counts = layer._block_counts
                 self.counts = layer.counts
 
+            def comparison_ground(self,key,reference):
+                return mapping.comparison_ground(*key,reference)
+
             def cell(self, key):
                 k,x,y = key
                 block = self.blocks.get((k,x//settings.block_size,y//settings.block_size))
@@ -88,11 +94,6 @@ class TomographicSlice:
                     return block[x%settings.block_size,y%settings.block_size]
                 return None
 
-            def nearby_height(self, key, reference):
-                _,x,y=key
-                return mapping.nearby_cut_height(self_layer,x,y,reference)
-
-        self_layer=self.index
         view = CostView(self)
         changed = update_costs(view, {(self.index,*xy) for xy in base},
                               {(self.index,*xy) for xy in ground},

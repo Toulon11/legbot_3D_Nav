@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "protocol_id": "building_four_floors_pct020_scan010_develop332c68b_rl_zero_command_050mps_v44",
+  "world": "BuildingCrossLayerTest.sdf",
+  "frame_id": "map",
+  "localization_source": "gazebo",
+  "spawn_ground": [
+    -6.75,
+    9.6,
+    0.0
+  ],
+  "spawn_body_z": 0.5,
+  "spawn_yaw": -1.5707963,
+  "floors": [
+    {
+      "name": "floor_1",
+      "height": 0.0
+    },
+    {
+      "name": "floor_2",
+      "height": 1.46
+    },
+    {
+      "name": "floor_3",
+      "height": 2.96
+    },
+    {
+      "name": "floor_4",
+      "height": 4.43
+    }
+  ],
+  "target_floor": "floor_4",
+  "skip_start_floor_exploration": false,
+  "return_home": true,
+  "repetitions": 3,
+  "trial_id": 1,
+  "random_seed": null,
+  "random_seed_policy": "Unseeded repeated runs; trial_id is an index, never a claimed simulator seed.",
+  "max_sim_seconds": 7200.0,
+  "metric_resolution": 0.2,
+  "surface_height_tolerance": 0.05,
+  "floor_height_tolerance": 0.08,
+  "reference_step_max": 0.16,
+  "reference_clearance": 0.5,
+  "reference_max_slope_radians": 0.4,
+  "coverage_thresholds": [
+    0.5,
+    0.8,
+    0.9,
+    0.95
+  ],
+  "success_coverage_ratio": 0.95,
+  "sensor_min_range": 0.7,
+  "sensor_max_range": 5.0,
+  "sensor_pair_queue": 32,
+  "sensors": [
+    {
+      "name": "main",
+      "cloud_topic": "/slam/global_cloud_registered",
+      "pose_topic": "/slam/odometry_lidar"
+    },
+    {
+      "name": "ground",
+      "cloud_topic": "/ground_lidar/points_registered",
+      "pose_topic": "/ground_lidar/odometry_lidar"
+    }
+  ],
+  "enable_ground_lidar": true,
+  "scan_max_vel": 0.5,
+  "scan_max_lateral_vel": 0.22,
+  "scan_max_yaw_rate": 1.0,
+  "scan_max_acc": 0.3,
+  "scan_robot_radius": 0.35,
+  "robot_reference_height": 0.32,
+  "path_sample_period": 0.1,
+  "path_deadband": 0.01,
+  "path_gap_seconds": 2.0,
+  "path_jump_speed": 3.0,
+  "path_jump_margin": 0.5,
+  "return_xy_tolerance": 0.3,
+  "return_z_tolerance": 0.16,
+  "return_speed_tolerance": 0.05,
+  "return_angular_speed_tolerance": 0.1,
+  "return_dwell_seconds": 2.0,
+  "curve_period_sim_seconds": 1.0,
+  "runtime_parameter_nodes": [
+    "/legbot_explorer",
+    "/online_layer_map",
+    "/scan_planner_node",
+    "/scan_go2_cmd_adapter",
+    "/go2_demo_sequencer",
+    "/robot_state_publisher",
+    "/go2_command_adapter"
+  ],
+  "baselines": [
+    "TARE",
+    "FAEL",
+    "HPHS"
+  ],
+  "map_resolution": 0.2,
+  "map_traversability_kernel_size": 5,
+  "map_inflation_kernel_size": 7,
+  "kernel_policy": "Terrain uses direct physical-neighbor G comparisons; the legacy terrain window no longer imposes a flat-cell-count gate. Obstacle inflation window is 0.6 m at 0.2 m resolution. Robot footprint/step/clearance limits remain in metres.",
+  "scan_execution_profile": "legacy",
+  "scan_map_resolution": 0.1,
+  "arrival_completion_policy": "task_tolerance_and_published_zero_command_keep_rl",
+  "execution_parameters": {
+    "/scan_go2_cmd_adapter": {
+      "navigation_activation_required": true,
+      "navigation_activation_feedback_timeout": 0.35
+    }
+  }
+}

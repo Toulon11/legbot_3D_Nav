@@ -1,7 +1,11 @@
 #include "exploration_controller.hpp"
 #include "exploration_controller_util.hpp"
+#include "legbot_exploration/frontier_approach.hpp"
 
 namespace legbot_exploration {
+void ExplorationController::on_scan_execution(const scan_planner::msg::ExecutionState &msg) {
+  scan_execution_=msg;scan_execution_wall_=wall_now();
+}
 
 // 计算二维欧氏距离，返回 double 精度
 double xy_distance(const XY &a, const XY &b) {
@@ -48,6 +52,9 @@ void ExplorationController::start() {
 }
 
 void ExplorationController::set_paused(bool paused) {
+  if(paused && observation_task_ && observation_task_->scan_request) {
+    std_msgs::msg::String m;m.data=std::to_string(observation_task_->scan_request);output_.scan_observation_cancel(m);
+  }
   paused_ = paused;
   if(paused_)floor_comparison_.reset();
   if(paused_ && observation_task_)end_observation(false,"paused");
@@ -100,46 +107,45 @@ void ExplorationController::on_foot_forces(const control_msgs::msg::DynamicJoint
   }
 }
 
+void ExplorationController::on_scan_observation_result(const scan_planner::msg::ObservationResult &result) {
+  if(!observation_task_ || !observation_task_->scan_request || result.request_id!=observation_task_->scan_request)return;
+  if(observation_task_->scan_result)return;
+  observation_task_->scan_result=result;
+  observation_task_->views_completed=result.views_completed;
+  // PCT coverage is measured around its requested view center, not the
+  // inter-heading turn angle (left-to-right can be twice the sweep radius).
+  observation_task_->coverage=0.;
+  for(std::size_t i=0;i<std::min<std::size_t>(result.views_completed,observation_task_->headings.size());++i)
+    observation_task_->coverage=std::max(observation_task_->coverage,
+        std::abs(std::remainder(observation_task_->headings[i]-observation_task_->center,2*M_PI)));
+  if(result.views_completed>observation_task_->headings.size())observation_task_->coverage=M_PI;
+}
 void ExplorationController::tick_observation() {
+  if(!deferred_observations_.empty()) {
+    LayerMapReadPhase read(*shared_layer_,true);
+    if(read.ready()) {
+      const auto pending=deferred_observations_.front();
+      shared_layer_->pct->observation_task(shared_layer_->current_version.load(),pending.operation,pending.id,
+          pending.pose,pending.yaw,pending.coverage);
+      deferred_observations_.erase(deferred_observations_.begin());
+    }
+  }
   if(pending_scan_failure_ && active_ && active_->stamp && pending_scan_failure_->first==*active_->stamp) {
-    const auto pending=*pending_scan_failure_;pending_scan_failure_.reset();
-    handle_scan_failure(pending.first,pending.second);
+    const auto pending=*pending_scan_failure_;pending_scan_failure_.reset();handle_scan_failure(pending.first,pending.second);
   }
   if(observation_task_ && observation_task_->pending_end) {
-    const auto [success,reason,settled]=*observation_task_->pending_end;
-    end_observation(success,reason,settled);return;
+    const auto [success,reason,settled]=*observation_task_->pending_end;end_observation(success,reason,settled);return;
   }
-  if(paused_ || options_.observation_only_ || !ready_)return;
-  const double current=wall_now();
-  if(!observation_task_)return;
-  const auto &task=*observation_task_;
-  if((task.initialized || task.floor_attempt) && task.frontier.id &&
-     shared_layer_->pct->committed_floor_task_resolved(task.frontier.id)) {
-    end_observation(true,"frontier_resolved_in_observation");return;
-  }
-  if(task.arm_pending) {handle_observation(current);return;}
-  if(active_ || path_processor_.active()) {
-    // Watch pose health and task deadlines without querying the map or
-    // re-running selection while a turn is executing.
-    if(!base_ || !base_yaw_ || current-base_wall_>options_.odom_timeout_ ||
-       current-yaw_wall_>options_.odom_timeout_ || task.pose_wait_since ||
-       current-task.began>options_.observation_timeout_+options_.observation_pose_wait_timeout_)
-      handle_observation(current);
-    return;
-  }
-  const bool frame_gated=task.targeted_blocker_scan;
-  if(task.directional() && !frame_gated)return;
-  if(!task.waiting_since ||
-     (frame_gated?
-     shared_layer_->last_integration_wall_seconds.load()>task.waiting_since:
-     current-task.waiting_since>=options_.observation_flat_wait_))
-    handle_observation(current);
+  if(!observation_task_ || paused_ || options_.observation_only_ || !ready_)return;
+  handle_observation(wall_now());
 }
 
 void ExplorationController::report(const std::string &state, const std::string &detail) {
   // Only unfinished selection is resumed quickly. Executing, observing and
   // unavailable-data states keep their existing event/normal-timer handling.
-  const bool resume=state=="waiting_for_map_update" || (options_.floor_exploration_ && (state=="pct_local_search_pending" || state=="pct_floor_frontier_settled" ||
+  const bool resume=state=="waiting_for_map_update" || state=="scan_escape_selecting" ||
+      (state=="scan_escape_completed" && (detail=="global_map_stale" || detail=="global_map_read_busy")) ||
+      (options_.floor_exploration_ && (state=="pct_local_search_pending" || state=="pct_floor_frontier_settled" ||
       state=="pct_floor_local_empty" || state=="pct_floor_complete" || state=="pct_floor_handoff_with_deferred_frontiers" ||
       (state=="cross_layer_waiting_for_forward_route" && policy_.pct_frontiers_.query_pending)));
   if(resume)selection_resume_at_=wall_now()+options_.pct_query_resume_delay_;
@@ -191,9 +197,13 @@ void ExplorationController::report(const std::string &state, const std::string &
   stream << ",\"mission\":{\"return_enabled\":" << (options_.mission_return_home_?"true":"false")
          << ",\"exploration_finished\":" << (mission_exploration_finished_?"true":"false")
          << ",\"returning\":" << (mission_returning_?"true":"false")
-         << ",\"returned_home\":" << (mission_finished_?"true":"false") << '}';
+         << ",\"returned_home\":" << (mission_finished_?"true":"false")
+         << ",\"execution_failures\":" << mission_execution_failures_
+         << ",\"failure_reason\":" << json_string(mission_execution_failure_) << '}';
   stream << ",\"navigation_segment\":{\"partial\":" << (selected_partial_?"true":"false")
+         << ",\"target_role\":" << json_string(selected_pct_role_)
          << ",\"final_goal_pending\":" << (navigation_goal_?"true":"false");
+  if(navigation_goal_)stream<<",\"target_segments\":"<<navigation_goal_->target_segments;
   if(navigation_goal_) {
     const auto &p=navigation_goal_->target.observations.front();
     stream << ",\"final_target\":[" << p[0] << ',' << p[1] << ',' << p[2] << ']'
@@ -303,15 +313,39 @@ void ExplorationController::report(const std::string &state, const std::string &
            << ",\"pct_unreachable_observers\":" << policy_.pct_frontiers_.unreachable_observers
            << ",\"pct_query_ms\":" << policy_.pct_frontiers_.query_ms
            << ",\"pct_query_pending\":" << (policy_.pct_frontiers_.query_pending?"true":"false")
+           << ",\"pct_observer_progress\":" << policy_.pct_frontiers_.observer_progress
+           << ",\"pct_ascent_priority_rounds\":" << policy_.cross_priority_rounds_
+           << ",\"pct_ascent_priority_round_limit\":" << options_.pct_ascent_priority_round_limit_
+           << ",\"pct_stair_search_pending\":" << (pct_stair_search_pending_?"true":"false")
            << ",\"pct_support_query_pending\":" << (policy_.pct_frontiers_.support_query_pending?"true":"false")
            << ",\"pct_query_checked_clusters\":" << policy_.pct_frontiers_.query_checked_clusters
            << ",\"pct_observer_prepare_ms\":" << policy_.pct_frontiers_.observer_prepare_ms
+           << ",\"pct_observer_batch_prepared\":" << (policy_.pct_frontiers_.observer_batch_prepared?"true":"false")
+           << ",\"pct_observer_batch_poses\":" << policy_.pct_frontiers_.observer_batch_poses
+           << ",\"pct_observer_batch_pairs\":" << policy_.pct_frontiers_.observer_batch_pairs
+           << ",\"pct_observer_batch_ms\":" << policy_.pct_frontiers_.observer_batch_ms
            << ",\"pct_observer_geometry_ms\":" << policy_.pct_frontiers_.observer_geometry_ms
            << ",\"pct_observer_visibility_ms\":" << policy_.pct_frontiers_.observer_visibility_ms
            << ",\"pct_candidate_round_budget\":" << options_.pct_round_budget_
            << ",\"pct_compare_wait_budget\":" << options_.pct_compare_wait_budget_
+           << ",\"pct_near_distance_band\":" << options_.pct_near_distance_band_
+           << ",\"pct_distance_band_selection\":" << (options_.pct_distance_band_selection_?"true":"false")
+           << ",\"pct_distance_band_first_acceptable\":" << (options_.pct_distance_band_first_acceptable_?"true":"false")
+           << ",\"pct_route_length_tie\":" << options_.pct_route_length_tie_
+           << ",\"pct_distance_band_max_clusters\":" << options_.pct_distance_band_max_clusters_
+           << ",\"pct_distance_band_max_expansions\":" << options_.pct_distance_band_max_expansions_
+           << ",\"pct_distance_band_no_progress_timeout\":" << options_.pct_distance_band_no_progress_timeout_
+           << ",\"pct_distance_band_suspended\":false"
+           << ",\"pct_distance_band_total_limit\":null"
+           << ",\"pct_distance_band_current\":" << (floor_comparison_ && floor_comparison_->distance_bands?floor_comparison_->distance_bands->band():0)
+           << ",\"pct_distance_band_upper\":" << (floor_comparison_ && floor_comparison_->distance_bands?floor_comparison_->distance_bands->upper():0.)
+           << ",\"pct_distance_band_pending_proposals\":" << (floor_comparison_ && floor_comparison_->distance_bands?
+                floor_comparison_->proposals.size():0)
+           << ",\"pct_near_review_radius\":" << options_.pct_near_review_radius_
+           << ",\"pct_near_review_compute_budget\":" << options_.pct_near_review_budget_
+           << ",\"pct_near_review_wait_budget\":" << options_.pct_near_review_wait_budget_
+           << ",\"pct_near_review_pending\":" << (floor_comparison_ && floor_comparison_->near_review && !floor_comparison_->near_review_done?"true":"false")
            << ",\"pct_comparison_pending\":" << (floor_comparison_?"true":"false")
-           << ",\"pct_detour_ratio\":" << options_.pct_detour_ratio_
            << ",\"pct_detour_excess\":" << options_.pct_detour_excess_
            << ",\"pct_compare_clusters\":" << options_.pct_compare_clusters_
            << ",\"pct_selection_scope\":\"" << policy_.pct_frontiers_.scope << "\""
@@ -681,6 +715,7 @@ bool ExplorationController::integrate_cloud(const sensor_msgs::msg::PointCloud2 
 }
 
 void ExplorationController::on_input(const geometry_msgs::msg::PoseStamped &msg) {
+  if(active_ && active_->source_at_send=="recovery_local_goal")return; // Backend child task, not a manual override.
   XY xy{msg.pose.position.x, msg.pose.position.y};
   // 若已有活动目标且与本次输入距离 < 0.05 m 且时间戳相同，则认为是重复输入，直接忽略
   // 只有时间戳与本轮消息匹配时才采用这份数据。
@@ -700,6 +735,7 @@ void ExplorationController::on_input(const geometry_msgs::msg::PoseStamped &msg)
 }
 
 void ExplorationController::on_goal(const geometry_msgs::msg::PoseStamped &msg) {
+  if(active_ && active_->source_at_send=="recovery_local_goal")return;
   // 只有表达式为真，才执行下面缩进或花括号内的代码。
   if (msg.header.frame_id != options_.frame_id_) return;
   if (active_ && (active_->turn || active_->reverse)) return;
@@ -792,7 +828,8 @@ void ExplorationController::finish_if_complete() {
     }
     if(recovery_.stair_reposition_ && path_processor_.is_last() &&
        recovery_.stair_reposition_->stage==StairReposition::Stage::forward)recovery_.stair_reposition_.reset();
-    RCLCPP_INFO(logger_, "Frontier goal reached: %.2f, %.2f", active_->xy[0], active_->xy[1]);
+    RCLCPP_INFO(logger_, "%s reached: %.2f, %.2f",selected_partial_?"Navigation segment":
+        "Frontier goal", active_->xy[0], active_->xy[1]);
     if(selected_partial_ && path_processor_.is_last() && navigation_goal_) {
       const auto stop=active_->stop_position.value_or(*base_);
       auto final=navigation_goal_->target.observations.front();final[2]+=options_.layer_body_height_;
@@ -804,22 +841,36 @@ void ExplorationController::finish_if_complete() {
       const auto measured=cross_ground_pose();
       const bool height_ok=!ascent || !navigation_goal_->segment_ground ||
           measured[2]>=*navigation_goal_->segment_ground-.05;
-      const bool progress=height_ok && (!navigation_goal_->best_remaining || remaining<=*navigation_goal_->best_remaining-.10 ||
-          (navigation_goal_->best_height_error && height_error<=*navigation_goal_->best_height_error-.05) ||
+      const bool progress=height_ok && (std::hypot(stop[0]-active_->pose_at_send[0],stop[1]-active_->pose_at_send[1])>=
+          options_.observation_goal_xy_tolerance_ ||
           (evidence && navigation_goal_->segment_evidence && evidence!=navigation_goal_->segment_evidence));
       navigation_goal_->no_progress_segments=progress?0:navigation_goal_->no_progress_segments+1;
-      const bool exhausted=note_navigation_recovery(progress);
+      note_navigation_recovery(progress,false);
       if(height_ok) {
         navigation_goal_->best_remaining=std::min(navigation_goal_->best_remaining.value_or(remaining),remaining);
         navigation_goal_->best_height_error=std::min(navigation_goal_->best_height_error.value_or(height_error),height_error);
       }
       active_.reset();reset_planned_route();
-      if(exhausted || navigation_goal_->no_progress_segments>=2) {
-        defer_navigation_goal("segments_without_effective_progress");return;
+      { // All selected destinations share the same partial-navigation handoff.
+        if(!progress) {
+          auto target=navigation_goal_->target.observations.front();target[2]+=options_.layer_body_height_;
+          const std::vector<PctUnknownBlocker> origin{{*base_,0,shared_layer_->current_version.load()}};
+          if(navigation_goal_->target.attempt)shared_layer_->pct->observation_task(
+              shared_layer_->current_version.load(),"floor_reject_route",navigation_goal_->target.id,target,0.,0.,&origin);
+          defer_navigation_goal("target_segment_without_progress");return;
+        }
+        // A prefix receipt completes only this movement. SCAN/EGO owns the
+        // serialized sweep; neither frontier completion nor a new target is
+        // fabricated. Retry the same destination after fresh scanning.
+        ObservationTask scan;scan.frontier=navigation_goal_->target;scan.began=wall_now();
+        scan.initialized=scan.support_scan=scan.local_execution_review=true;
+        scan.center=base_yaw_.value_or(0.);
+        const double sweep=options_.local_execution_review_sweep_;
+        scan.headings={scan.center-sweep,scan.center+sweep,scan.center};
+        observation_task_=std::move(scan);
+        navigation_goal_->retry_at=wall_now()+.3;navigation_goal_->full_first=true;
+        report("navigation_segment_reached","scan_then_retry_original_target");return;
       }
-      navigation_goal_->retry_at=wall_now()+.3;
-      navigation_goal_->full_first=true;
-      report("navigation_segment_reached","final_goal_pending");return;
     }
     finish_active_goal();
     route_stage_reached_wall_=wall_now();
@@ -943,8 +994,21 @@ void ExplorationController::publish_goal_diagnostic(const Active &goal, const ch
 
 void ExplorationController::handle_scan_failure(std::int64_t stamp, const std::string &reason) {
   if (!active_ || !active_->stamp || *active_->stamp != stamp) return;
+  if(active_->source_at_send=="recovery_local_goal") {
+    if(auto result=path_processor_.resolve_execution(stamp,false,reason))publish_execution_result(*result);
+    publish_goal_diagnostic(*active_,"failed",reason);++scan_failure_count_;scan_last_failure_=reason;
+    active_.reset();reset_planned_route();
+    // The backend already used its whole bounded retry budget. Do not fall
+    // through to the old outer escape loop and silently restart three rounds.
+    finish_blocker_recovery(reason.c_str());return;
+  }
   std::optional<LayerMapReadPhase> read;
-  if(shared_layer_ && shared_layer_->pct) {
+  const bool scan_stance_handoff=reason=="scan_start_blocked" && !active_->turn && !active_->recovery &&
+      selected_pct_ && selected_pct_observation_ && base_ && base_yaw_ &&
+      !recovery_.blocker_recovery_ && !recovery_.stair_reposition_;
+  const bool scan_recovery_failure=scan_stance_handoff || (recovery_.blocker_recovery_ && recovery_.blocker_recovery_->action &&
+      (recovery_.blocker_recovery_->scan_managed || recovery_.blocker_recovery_->action->kind==PctRecoveryAction::Kind::delegate));
+  if(!scan_recovery_failure && shared_layer_ && shared_layer_->pct) {
     read.emplace(*shared_layer_,true);
     if(!read->ready()) {pending_scan_failure_=std::make_pair(stamp,reason);return;}
   }
@@ -954,6 +1018,113 @@ void ExplorationController::handle_scan_failure(std::int64_t stamp, const std::s
   publish_execution_result(*result);
   ++scan_failure_count_;
   scan_last_failure_ = reason;
+  if(mission_returning_ && active_->source_at_send=="layer" &&
+     !recovery_.blocker_recovery_ && !active_->turn && !active_->recovery) {
+    // Task IDs and repeated map frames never replenish this budget. Actual
+    // travel permits a new local failure budget at a different physical spot.
+    if(base_ && mission_failure_anchor_ &&
+       std::hypot(std::hypot((*base_)[0]-(*mission_failure_anchor_)[0],
+                             (*base_)[1]-(*mission_failure_anchor_)[1]),
+                  (*base_)[2]-(*mission_failure_anchor_)[2])>=2*options_.observation_goal_xy_tolerance_) {
+      mission_execution_failures_=0;mission_failure_anchor_.reset();
+    }
+    if(!mission_failure_anchor_)mission_failure_anchor_=base_;
+    ++mission_execution_failures_;mission_execution_failure_=reason;
+    active_.reset();reset_planned_route();
+    const double retry_delay=(reason=="ego_execution_timeout" || reason=="ego_execution_no_progress")?
+        options_.mission_execution_retry_delay_:options_.cooldown_;
+    mission_route_retry_at_=wall_now()+retry_delay;
+    if(navigation_goal_)navigation_goal_->retry_at=mission_route_retry_at_;
+    if(mission_execution_failures_>=static_cast<unsigned>(options_.mission_execution_attempts_)) {
+      navigation_goal_.reset();report("return_home_failed",reason);
+    } else {
+      RCLCPP_INFO(logger_,"Return-home execution retry reason=%s delay=%.3f failure=%u/%d",
+          reason.c_str(),retry_delay,mission_execution_failures_,options_.mission_execution_attempts_);
+      report("return_home_retry",reason);
+    }
+    return;
+  }
+  const bool dynamics_failure=reason=="local_dynamics_failure";
+  const bool scan_observation_done=reason=="prediction_observation_exhausted";
+  const bool compute_failure=reason=="local_planning_timeout" || reason=="initialization_budget_exhausted" ||
+      reason=="planning_wait_timeout";
+  const bool feedback_failure=reason=="execution_feedback_unavailable" || reason=="execution_feedback_stale" ||
+      reason=="local_motion_envelope_expired" || reason=="local_motion_envelope_missing";
+  const bool stance_failure=reason=="scan_start_blocked";
+  const bool state_recovery=dynamics_failure || compute_failure || scan_observation_done || feedback_failure || stance_failure;
+  if(scan_stance_handoff) {
+    const auto frontier=*selected_pct_;
+    // Reservation cleanup belongs to the global bookkeeping queue. It
+    // cannot block the SCAN recovery request behind a global read lock.
+    deferred_observations_.push_back({frontier.id,*base_,*base_yaw_,0.,"cancel"});
+    auto target=frontier;auto ground=*selected_pct_observation_;ground[2]-=options_.layer_body_height_;
+    target.observations={ground};
+    const auto policy=frontier.id==0?"pct_upward_support":
+        control_mode_==ExplorationMode::cross_layer?"pct_floor_ascent_frontier":"pct_frontier";
+    if(!navigation_goal_)navigation_goal_=NavigationGoal{target,policy,std::nullopt,{},wall_now()};
+    navigation_goal_->full_first=true;
+    active_.reset();reset_planned_route();pending_scan_stance_recovery_=true;
+    report("scan_stance_recovery_pending",reason);return;
+  }
+  if((local_execution_needs_review(reason) || state_recovery) && !active_->turn && !active_->recovery &&
+     selected_pct_ && selected_pct_observation_ && base_ && base_yaw_ &&
+     !recovery_.blocker_recovery_ && !recovery_.stair_reposition_) {
+    const auto frontier=*selected_pct_;
+    // Release only the view reservation; do not settle its physical frontier.
+    shared_layer_->pct->observation_task(shared_layer_->current_version.load(),"cancel",frontier.id,*base_);
+    auto target=frontier;
+    auto ground=*selected_pct_observation_;ground[2]-=options_.layer_body_height_;
+    target.observations={ground};
+    const auto local_policy=frontier.id==0?"pct_upward_support":
+        control_mode_==ExplorationMode::cross_layer?"pct_floor_ascent_frontier":"pct_frontier";
+    if(!navigation_goal_)navigation_goal_=NavigationGoal{target,local_policy,std::nullopt,{},wall_now()};
+    navigation_goal_->full_first=true;
+    const Point key=navigation_goal_->target.observations.front();
+    for(auto it=local_execution_reviews_.begin();it!=local_execution_reviews_.end();) {
+      if(it->second.attempts>static_cast<unsigned>(options_.local_execution_review_attempts_) &&
+         wall_now()-it->second.time>std::max(1.,options_.cooldown_))it=local_execution_reviews_.erase(it);
+      else ++it;
+    }
+    if(local_execution_reviews_.size()>=64)local_execution_reviews_.erase(local_execution_reviews_.begin());
+    auto record=std::find_if(local_execution_reviews_.begin(),local_execution_reviews_.end(),[&](const auto &item) {
+      return std::hypot(item.first[0]-key[0],item.first[1]-key[1])<.10 && std::abs(item.first[2]-key[2])<.05;
+    });
+    if(record==local_execution_reviews_.end())
+      record=local_execution_reviews_.emplace(key,LocalExecutionReview{*base_,0,wall_now()}).first;
+    auto &review=record->second;
+    if(std::hypot((*base_)[0]-review.anchor[0],(*base_)[1]-review.anchor[1])>=.30 ||
+       (review.attempts>static_cast<unsigned>(options_.local_execution_review_attempts_) &&
+        wall_now()-review.time>=std::max(1.,options_.cooldown_)))review={*base_,0,wall_now()};
+    active_.reset();reset_planned_route();
+    // A newly diagnosed blocked stance needs the existing escape owner's own
+    // finite budget; earlier feedback retries must not suppress that exit.
+    if(stance_failure) {
+      pending_scan_stance_recovery_=true;
+      report("scan_stance_recovery_pending",reason);return;
+    }
+    if(review.attempts++>=static_cast<unsigned>(options_.local_execution_review_attempts_)) {
+      review.time=wall_now();
+      defer_navigation_goal("local_execution_wait");
+      return; // Temporarily deferred, never floor_execution_failed/disconnected.
+    }
+    if(state_recovery) {
+      // SCAN drains the old command before admitting this replacement task.
+      // A motion-boundary failure supplies no missing-ray observation target.
+      navigation_goal_->retry_at=wall_now()+.25;
+      report(feedback_failure?"execution_feedback_retry":dynamics_failure?
+          "local_dynamics_state_recovery":"local_planning_compute_retry",reason);return;
+    }
+    ObservationTask task;task.frontier=frontier;task.began=wall_now();
+    task.initialized=task.support_scan=task.local_execution_review=true;
+    task.center=*base_yaw_;
+    const double sweep=options_.local_execution_review_sweep_;
+    task.headings={task.center-sweep,task.center+sweep,task.center};
+    observation_task_=std::move(task);
+    RCLCPP_INFO(logger_,"Local execution review keeps PCT target=(%.3f,%.3f) attempt=%u reason=%s",
+        key[0],key[1],review.attempts,reason.c_str());
+    report("local_execution_observation",reason);
+    return;
+  }
   if(selected_partial_ && navigation_goal_ && !recovery_.blocker_recovery_) {
     active_.reset();reset_planned_route();navigation_goal_->retry_at=wall_now()+2.;
     if(note_navigation_recovery(false)) {
@@ -967,6 +1138,22 @@ void ExplorationController::handle_scan_failure(std::int64_t stamp, const std::s
     active_.reset();
     reset_planned_route();
     recovery_.blocker_recovery_->action.reset();
+    const bool startup_delegate=delegated && !recovery_.startup_finished_ && policy_.floor_number_==0 &&
+        !recovery_.blocker_recovery_->navigation && !recovery_.blocker_recovery_->cross_layer;
+    if(startup_delegate) {
+      auto &task=*recovery_.blocker_recovery_;
+      task.delegation_started=false;task.stopped_pose.reset();task.result_at=wall_now();
+      ++task.startup_delegate_failures;
+      report("pct_startup_delegate_failed",reason);return;
+    }
+    if(delegated || recovery_.blocker_recovery_->scan_managed) {
+      auto &task=*recovery_.blocker_recovery_;
+      task.scan_managed=task.scan_stance_blocked=task.unsafe_start=true;
+      task.delegation_started=false;task.stopped_pose.reset();task.retry_wait.reset();
+      task.result_at=wall_now();task.escape_pending=0;task.escape_reply=false;
+      task.escape_retry_at=wall_now();
+      report("scan_escape_pending",reason);return;
+    }
     if(recovery_.blocker_recovery_->navigation && note_navigation_recovery(false)) {
       finish_blocker_recovery("navigation_recovery_execution_exhausted");return;
     }
@@ -1096,7 +1283,7 @@ void ExplorationController::on_recovery_action_result(const std_msgs::msg::Strin
   const auto parsed = std::from_chars(begin, begin + separator, stamp);
   if (parsed.ec != std::errc{} || parsed.ptr != begin + separator ||
       stamp != *active_->stamp) return;
-  const bool shifting=active_->source_at_send=="recovery_shift";
+  const bool shifting=active_->source_at_send=="recovery_shift" || active_->source_at_send=="recovery_scan_escape";
   auto result = path_processor_.resolve_execution(
       stamp, true, turn ? "turn_completed" : shifting ? "shift_completed" : "reverse_completed",
       shifting || recovery_.stair_reposition_?base_:std::nullopt);
@@ -1112,17 +1299,7 @@ void ExplorationController::on_recovery_action_result(const std_msgs::msg::Strin
     await_stair_stop();
     return;
   }
-  if(turn && observation_task_ && !active_->recovery) {
-    active_.reset();
-    if(path_processor_.advance()) {
-      try_dispatch_route();report("observation_turning");return;
-    }
-    reset_planned_route();
-    observation_task_->turning=false;
-    if(base_ && base_yaw_)arm_observation_view();
-    if(observation_task_->waiting_since>0)report("observation_waiting_for_local_frames");
-    return;
-  }
+
   active_.reset();
   reset_planned_route();
 }
@@ -1275,16 +1452,34 @@ void ExplorationController::publish_pct_frontiers() {
   if (selected_pct_observation_) {
     visualization_msgs::msg::Marker selected;
     selected.header.frame_id=options_.frame_id_;selected.header.stamp=clock_->now();
-    selected.ns="pct_selected_observation";selected.id=0;
+    const bool observation=selected_pct_role_=="observation";
+    selected.ns=observation?"pct_selected_observation":"pct_navigation_hint";selected.id=0;
     selected.type=visualization_msgs::msg::Marker::SPHERE;
     selected.action=visualization_msgs::msg::Marker::ADD;selected.pose.orientation.w=1;
     selected.pose.position.x=(*selected_pct_observation_)[0];
     selected.pose.position.y=(*selected_pct_observation_)[1];
     selected.pose.position.z=(*selected_pct_observation_)[2];
     selected.scale.x=selected.scale.y=selected.scale.z=0.35;
-    selected.color.r=1;selected.color.g=1;selected.color.a=1;
+    selected.color.r=observation?1.:.75;selected.color.g=observation?1.:.3;
+    selected.color.b=observation?0.:1.;selected.color.a=1;
     current.emplace(selected.ns,selected.id);
     array.markers.push_back(selected);
+    if(!observation) {
+      auto label=selected;label.ns="pct_navigation_hint_label";
+      label.type=visualization_msgs::msg::Marker::TEXT_VIEW_FACING;label.scale.z=.2;
+      label.pose.position.z+=.35;
+      label.text=selected_pct_role_=="upward_support"?"Upward support hint":
+          selected_pct_role_=="pending_observation"?"Pending observation goal":"Navigation destination";
+      current.emplace(label.ns,label.id);array.markers.push_back(label);
+    }
+    if(selected_partial_ && !path_processor_.xyz().empty()) {
+      auto endpoint=selected;endpoint.ns="pct_navigation_stage_goal";
+      const auto &point=path_processor_.xyz().back();
+      endpoint.pose.position.x=point[0];endpoint.pose.position.y=point[1];endpoint.pose.position.z=point[2];
+      endpoint.scale.x=endpoint.scale.y=endpoint.scale.z=.24;
+      endpoint.color.r=0.;endpoint.color.g=1.;endpoint.color.b=1.;
+      current.emplace(endpoint.ns,endpoint.id);array.markers.push_back(endpoint);
+    }
   }
   for(const auto &key:pct_marker_keys_) {
     if(current.count(key))continue;
@@ -1297,17 +1492,6 @@ void ExplorationController::publish_pct_frontiers() {
   output_.pct_frontier(array);
 }
 
-void ExplorationController::arm_observation_view() {
-  auto &task=*observation_task_;
-  LayerMapReadPhase lock(*shared_layer_,true);
-  if(!lock.ready()) {task.arm_pending=true;return;}
-  task.arm_pending=false;
-  shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
-      task.targeted_blocker_scan?"arm_blocker_review":"arm",
-      task.frontier.id,*base_,*base_yaw_);
-  task.waiting_since=wall_now();
-}
-
 void ExplorationController::observation_phase(const char *phase,double current) {
   if(!observation_task_)return;
   auto &task=*observation_task_;
@@ -1318,18 +1502,19 @@ void ExplorationController::observation_phase(const char *phase,double current) 
 
 void ExplorationController::end_observation(bool success,const std::string &reason,bool floor_attempt_settled) {
   if(!observation_task_)return;
-  LayerMapReadPhase read(*shared_layer_,true);
-  if(!read.ready()) {
-    auto &task=*observation_task_;
-    if(active_ && task.action_owner && active_->turn &&
-       active_->goal_id==task.action_owner->first && active_->attempt_id==task.action_owner->second) {
-      cancel_recovery_action();
-      if(active_->stamp)if(auto result=path_processor_.resolve_execution(*active_->stamp,false,reason,base_))
-        publish_execution_result(*result);
-      active_.reset();pending_scan_ack_.reset();
-    }
-    if(!task.pending_end)task.pending_end=std::make_tuple(success,reason,floor_attempt_settled);
-    observation_phase("map_wait",wall_now());report("observation_waiting_for_map");return;
+  if(observation_task_->scan_request && !observation_task_->scan_result) {
+    std_msgs::msg::String m;m.data=std::to_string(observation_task_->scan_request);output_.scan_observation_cancel(m);
+    observation_task_->pending_end=std::make_tuple(success,reason,floor_attempt_settled);
+    report("scan_observation_cancelling",reason);return;
+  }
+  std::optional<LayerMapReadPhase> read;
+  if(!observation_task_->local_execution_review)read.emplace(*shared_layer_,true);
+  const bool map_ready=!read || read->ready();
+  if(!map_ready && base_ && base_yaw_ && deferred_observations_.size()<64) {
+    const auto &task=*observation_task_;
+    const std::string operation=task.targeted_blocker_scan?"finish_blocker_review":
+        success&&!task.support_scan?"finish":"cancel";
+    deferred_observations_.push_back({task.frontier.id,*base_,*base_yaw_,task.coverage,operation});
   }
   observation_task_->pending_end.reset();
   const double ended=wall_now();
@@ -1354,8 +1539,10 @@ void ExplorationController::end_observation(bool success,const std::string &reas
   const auto frontier=observation_task_->frontier;
   RCLCPP_INFO(logger_,"Observation task %s: %s",success?"completed":"unresolved",reason.c_str());
   const bool support_scan=observation_task_->support_scan;
+  const bool local_review=observation_task_->local_execution_review;
+  const bool targeted_scan=observation_task_->targeted_blocker_scan;
   bool recovery_settled=false,recovery_exhausted=false;
-  if(observation_task_->targeted_blocker_scan && shared_layer_ && shared_layer_->pct && base_) {
+  if(map_ready && observation_task_->targeted_blocker_scan && shared_layer_ && shared_layer_->pct && base_) {
     LayerMapReadPhase lock(*shared_layer_);
     const auto result=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
         "finish_blocker_review",0,*base_);
@@ -1373,7 +1560,7 @@ void ExplorationController::end_observation(bool success,const std::string &reas
     // Navigation completed its original physical target; no scan occurred.
     // Keep the begin/settlement result rather than recording a failed view.
     settlement=observation_metadata_;
-  } else if(success && !support_scan && base_ && base_yaw_) {
+  } else if(map_ready && success && !support_scan && base_ && base_yaw_) {
     LayerMapReadPhase lock(*shared_layer_);
     const auto result=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),"finish",
         frontier.id,*base_,*base_yaw_,observation_task_->coverage);
@@ -1382,7 +1569,7 @@ void ExplorationController::end_observation(bool success,const std::string &reas
     settlement=result.metadata;
     if(observation_task_->floor_attempt && result.floor_attempt=="inconclusive")
       policy_.pct_floor_wait_for_frame_after_=shared_layer_->last_integration_wall_seconds.load();
-  } else if(!success && !support_scan && !floor_attempt_settled && reason!="paused" && reason!="manual_override") {
+  } else if(map_ready && !success && !support_scan && !floor_attempt_settled && reason!="paused" && reason!="manual_override") {
     if(observation_task_->floor_attempt && base_ && reason!="pose_timeout" && reason!="frontier_resolved") {
       LayerMapReadPhase lock(*shared_layer_);
       const auto result=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
@@ -1421,7 +1608,7 @@ void ExplorationController::end_observation(bool success,const std::string &reas
   if(base_yaw_)event<<",\"actual_yaw\":"<<*base_yaw_;
   event<<",\"sweep_half_angle\":"<<observation_task_->coverage<<'}';
   std_msgs::msg::String feedback;feedback.data=event.str();output_.observation_feedback(feedback);
-  if((!success || support_scan) && shared_layer_ && shared_layer_->pct && base_) {
+  if(map_ready && !local_review && (!success || support_scan) && shared_layer_ && shared_layer_->pct && base_) {
     LayerMapReadPhase lock(*shared_layer_);
     const char *operation=support_scan && (continuation_attempt ||
         (recovery_.blocker_recovery_ && recovery_.blocker_recovery_->floor_attempt))?
@@ -1431,8 +1618,15 @@ void ExplorationController::end_observation(bool success,const std::string &reas
   observation_task_.reset();
   // No observer is allowed to erase a route already owned by a newer task.
   if(!active_)reset_planned_route();
+  if(local_review) {
+    if(reason=="observation_need_safe_stance" || reason=="observation_turn_blocked")
+      pending_scan_stance_recovery_=true;
+    if(navigation_goal_) {navigation_goal_->full_first=true;navigation_goal_->retry_at=wall_now()+.2;}
+    report("local_execution_observed",reason);
+    return; // Scan evidence requests a retry, not frontier completion/failure.
+  }
   if (support_scan) {
-    recovery_.complete_scan(success || recovery_settled);
+    recovery_.complete_scan((success && !targeted_scan) || recovery_settled);
     if(recovery_exhausted && recovery_.blocker_recovery_) {
       finish_blocker_recovery("navigation_recovery_no_progress");return;
     }
@@ -1457,6 +1651,7 @@ void ExplorationController::end_observation(bool success,const std::string &reas
     selected_pct_=frontier;
     selected_pct_observation_=path_processor_.xyz().empty()?std::nullopt:
         std::optional<Point>{path_processor_.xyz().back()};
+    selected_pct_role_="observation";
     selected_platform_frontier_=platform_frontier;
     selected_floor_attempt_=continuation_attempt;
     route_selection_target_=XY{frontier.frontier[0],frontier.frontier[1]};
@@ -1464,31 +1659,6 @@ void ExplorationController::end_observation(bool success,const std::string &reas
   // Cross-layer selection checks the current footprint and platform before
   // choosing a route or recovery after a failed segment scan.
   report(success?"observation_completed":"observation_unresolved",reason);
-}
-
-bool ExplorationController::dispatch_observation_turn(double angle) {
-  static const std::unordered_map<Cell,int,CellHash> empty_grid;
-  static const std::vector<XY> empty_obstacles;
-  LayerMapReadPhase lock(*shared_layer_);
-  if(observation_task_ && observation_task_->support_scan && observation_task_->cross_layer && std::abs(angle)>.71)return false;
-  PlanningGoal goal;goal.goal_id=++goal_id_;goal.attempt_id=++planning_attempt_id_;
-  goal.mode=policy_.cross_task_.engaged()?ExplorationMode::cross_layer:ExplorationMode::flat;
-  goal.layer_version=shared_layer_->current_version.load();
-  goal.occupancy_version=map_.version();goal.request_layer=true;goal.request_occupancy=false;
-  goal.recovery_request=RecoveryRequest::turn;goal.recovery_turn_angle=angle;
-  goal.recovery_yaw=*base_yaw_;goal.observation={(*base_)[0],(*base_)[1]};goal.target=goal.observation;
-  const PlanningSnapshot snapshot{empty_grid,empty_obstacles,cfg_,*base_,options_.layer_body_height_,true,nullptr,shared_layer_.get(),map_.version()};
-  const auto plans=route_planner_.plan(goal,snapshot);
-  const auto *chosen=plans.selected();
-  if(!chosen || !path_processor_.load(goal,*chosen,false,&snapshot)) {
-    for(const auto &result:plans.candidates)RCLCPP_WARN(logger_,"Observation turn rejected: %s, %s",result.reason.c_str(),result.backend_metadata.c_str());
-    return false;
-  }
-  observation_task_->action_owner=std::make_pair(goal.goal_id,goal.attempt_id);
-  observation_task_->turning=true;
-  // Map work may temporarily age the last odometry message. Keep a valid
-  // checked action queued until fresh odometry arrives, like a position route.
-  try_dispatch_route();return true;
 }
 
 PctObservation ExplorationController::stair_observation_progress() {
@@ -1500,140 +1670,51 @@ PctObservation ExplorationController::stair_observation_progress() {
 
 bool ExplorationController::handle_observation(double current) {
   if(!observation_task_)return false;
-  if(paused_ || options_.observation_only_ || !ready_) {report("observation_paused");return true;}
-  // Repeated short pose outages must not extend one task indefinitely.
-  if(current-observation_task_->began>options_.observation_timeout_+options_.observation_pose_wait_timeout_) {
-    end_observation(false,"observation_timeout");return true;
-  }
-  if(!base_ || !base_yaw_ || current-base_wall_>options_.odom_timeout_ || current-yaw_wall_>options_.odom_timeout_) {
-    auto &task=*observation_task_;
-    if(!task.pose_wait_since)task.pose_wait_since=current;
-    observation_phase("pose_wait",current);
-    if(current-*task.pose_wait_since>=options_.observation_pose_wait_timeout_)end_observation(false,"pose_timeout");
-    else report("observation_waiting_for_pose");return true;
-  }
-  if(observation_task_->pose_wait_since) {
-    observation_task_->pose_wait_seconds+=std::max(0.,current-*observation_task_->pose_wait_since);
-    observation_task_->pose_wait_since.reset();
-  }
-  if(current-observation_task_->began-observation_task_->pose_wait_seconds>options_.observation_timeout_) {
-    end_observation(false,"observation_timeout");return true;
-  }
-  if(active_) {observation_phase("turn",current);report("observation_turning");return true;}
-  if(path_processor_.active()) {observation_phase("motion_queue",current);try_dispatch_route();return true;}
-  LayerMapReadPhase read(*shared_layer_,true);
-  if(!read.ready()) {observation_phase("map_wait",current);report("observation_waiting_for_map");return true;}
-  if(observation_task_->targeted_blocker_scan) {
-    const auto progress=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
-        "blocker_review_progress",0,*base_);
-    if(progress.ready) {
-      observation_metadata_=progress.metadata;
-      end_observation(true,"blocker_evidence_settled");return true;
-    }
-  }
-  if(observation_task_->arm_pending) {arm_observation_view();return true;}
-  observation_phase(observation_task_->waiting_since>0?"evidence_wait":"view_check",current);
   auto &task=*observation_task_;
-  const bool stair_frontier=task.cross_layer && !task.platform_frontier && !task.support_scan;
-  // Already observed and reachable is sufficient: avoid a redundant turn
-  // or dwell when the next stance is available before starting this sweep.
-  if(task.next==0 && !task.waiting_since && !task.targeted_blocker_scan && stair_frontier) {
-    const auto progress=stair_observation_progress();
-    observation_metadata_=progress.metadata;
-    if(progress.ready) {
-      end_observation(true,"stair_frontier_continuation_ready");return true;
+  if(task.scan_result) {
+    const auto result=*task.scan_result;
+    observation_phase("scan_result",current);
+    // SCAN reports motion/sensor completion; PCT settlement remains a separate
+    // evidence query in end_observation, never a gate in SCAN's sweep.
+    const std::string reason=result.success?(task.support_scan?"blocker_sweep_executed":"sweep_executed"):result.reason;
+    end_observation(result.success && result.fresh_observation,reason);return true;
+  }
+  if(task.scan_request) {
+    if(paused_ || !ready_ || current-task.scan_sent>options_.observation_timeout_+options_.observation_pose_wait_timeout_) {
+      std_msgs::msg::String m;m.data=std::to_string(task.scan_request);output_.scan_observation_cancel(m);
     }
+    observation_phase("scan_owned",current);report("scan_observation_running");return true;
+  }
+  if(paused_ || options_.observation_only_ || !ready_)return true;
+  if(!base_ || !base_yaw_ || current-base_wall_>options_.odom_timeout_ || current-yaw_wall_>options_.odom_timeout_) {
+    report("observation_waiting_for_pose");return true;
   }
   if(!task.initialized) {
-    PctObservation view;
+    LayerMapReadPhase read(*shared_layer_,true);
+    if(!read.ready()) {report("observation_preparing_pct_request");return true;}
     const bool directional=task.directional();
-    {LayerMapReadPhase lock(*shared_layer_);
-     view=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
-         directional?"begin_forward":options_.floor_exploration_?"begin_floor":"begin_flat",task.frontier.id,*base_,
-         directional?task.stair_heading.value_or(policy_.cross_task_.forward_yaw()):*base_yaw_,
-         directional?std::min(options_.observation_sweep_,.35):options_.observation_sweep_);}
+    const auto view=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
+        directional?"begin_forward":options_.floor_exploration_?"begin_floor":"begin_flat",task.frontier.id,*base_,
+        directional?task.stair_heading.value_or(policy_.cross_task_.forward_yaw()):*base_yaw_,
+        directional?std::min(options_.observation_sweep_,.35):options_.observation_sweep_);
     observation_metadata_=view.metadata;
-    RCLCPP_INFO(logger_,"Observation view: %s",view.metadata.c_str());
-    if(!view.ready) {
-      end_observation(view.reason=="frontier_resolved",view.reason,
-                      !view.floor_attempt.empty() && view.floor_attempt!="untracked");
-      return true;
-    }
-    task.center=view.ready?view.yaw:policy_.cross_task_.ascent_yaw();
-    task.coverage=0.;task.initialized=true;
-    task.headings={task.center};
-    // Climbing observes the selected target only. No fixed left/right sweep.
-    if(!directional && !policy_.cross_task_.engaged() && view.side_yaw)
-      task.headings.push_back(*view.side_yaw);
+    if(!view.ready) {end_observation(view.reason=="frontier_resolved",view.reason,!view.floor_attempt.empty()&&view.floor_attempt!="untracked");return true;}
+    task.center=view.yaw;task.initialized=true;task.headings={task.center};
+    if(!directional && !policy_.cross_task_.engaged() && view.side_yaw)task.headings.push_back(*view.side_yaw);
+    shared_layer_->pct->observation_task(shared_layer_->current_version.load(),"arm",task.frontier.id,*base_,*base_yaw_);
   }
-  if(task.waiting_since>0) {
-    const double dwell=task.directional()?options_.observation_wait_:options_.observation_flat_wait_;
-    if(stair_frontier && !task.targeted_blocker_scan) {
-      if(shared_layer_->last_integration_wall_seconds.load()>task.waiting_since) {
-        const auto progress=stair_observation_progress();
-        observation_metadata_=progress.metadata;
-        if(progress.ready) {
-          ++task.views_completed;
-          end_observation(true,"stair_frontier_continuation_ready");return true;
-        }
-      }
-      if(current-task.waiting_since<dwell) {report("observation_waiting_for_local_frames");return true;}
-      task.waiting_since=0.;
-      ++task.views_completed;
-      if(task.next>=task.headings.size()) {
-        end_observation(true,"sweep_executed");return true;
-      }
-    } else {
-      if(task.targeted_blocker_scan) {
-        PctObservation progress;
-        {LayerMapReadPhase lock(*shared_layer_);
-         progress=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
-             "blocker_review_progress",0,*base_);}
-        observation_metadata_=progress.metadata;
-        if(progress.ready) {
-          ++task.views_completed;
-          end_observation(true,"stair_support_sweep_executed");return true;
-        }
-        if(current-task.waiting_since>=dwell) {
-          end_observation(false,progress.fresh?"blocker_navigation_evidence_pending":"blocker_no_target_return");return true;
-        }
-        report(progress.fresh?"observation_waiting_for_navigation_evidence":
-                             "observation_waiting_for_target_returns",progress.reason);return true;
-      }
-      if(current-task.waiting_since<dwell) {
-        report("observation_waiting_for_local_frames");return true;
-      }
-      PctObservation progress;
-      {LayerMapReadPhase lock(*shared_layer_);
-       progress=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
-           "progress",task.frontier.id,*base_);}
-      observation_metadata_=progress.metadata;
-      task.waiting_since=0.;
-      ++task.views_completed;
-    }
+  scan_planner::msg::ObservationRequest request;request.header.frame_id=options_.frame_id_;request.header.stamp=clock_->now();
+  request.request_id=std::max<std::uint64_t>(1,stamp_ns(request.header.stamp));
+  request.purpose=task.local_execution_review?"prediction":task.support_scan?"support":"frontier";
+  request.xy_tolerance=options_.observation_goal_xy_tolerance_;
+  request.headings=task.headings;request.dwell=task.directional()?options_.observation_wait_:options_.observation_flat_wait_;
+  if(task.targeted_blocker_scan && recovery_.blocker_recovery_ && recovery_.blocker_recovery_->action) {
+    const auto &gap=recovery_.blocker_recovery_->action->gap;request.has_target=true;
+    request.target.x=gap[0];request.target.y=gap[1];request.target.z=gap[2];
   }
-  if(task.next>=task.headings.size()) {
-    if(!task.directional() && !task.fast_floor && !policy_.cross_task_.engaged() &&
-       options_.observation_full_sweep_ && task.next==task.headings.size()) {
-      ++task.next;task.coverage=M_PI;
-      if(!dispatch_observation_turn(2*M_PI))end_observation(false,"full_sweep_space_rejected");
-    } else end_observation(true,task.support_scan?
-        (task.cross_layer?"stair_support_sweep_executed":"blocker_sweep_executed"):"sweep_executed");
-    return true;
-  }
-  const double heading=task.headings[task.next++];
-  const double angle=std::atan2(std::sin(heading-*base_yaw_),std::cos(heading-*base_yaw_));
-  const double offset=std::abs(std::remainder(heading-task.center,2*M_PI));
-  if(std::abs(angle)<=.06) {
-    arm_observation_view();
-    if(task.waiting_since>0)report("observation_waiting_for_local_frames");
-  } else if(!dispatch_observation_turn(angle)) {
-    const bool primary_done=!task.directional() && task.views_completed>0;
-    end_observation(primary_done,primary_done?"side_turn_space_rejected":"turn_space_rejected");
-    return true;
-  }
-  task.coverage=std::max(task.coverage,offset);
-  return true;
+  request.timeout=options_.observation_timeout_;request.full_sweep=options_.observation_full_sweep_ && !task.directional() && !task.fast_floor;
+  task.scan_request=request.request_id;task.scan_sent=current;
+  output_.scan_observation(request);observation_phase("scan_owned",current);report("scan_observation_requested");return true;
 }
 
 void ExplorationController::tick_pct(double current) {
@@ -1651,7 +1732,7 @@ void ExplorationController::tick_pct(double current) {
   }
   if(shared_layer_ && wall_now()-pct_marker_wall_>=1. &&
      shared_layer_->current_version.load()!=pct_marker_version_)pct_markers_dirty_=true;
-  if(pct_markers_dirty_) {
+  if(pct_markers_dirty_ && !(recovery_.blocker_recovery_ && recovery_.blocker_recovery_->scan_managed)) {
     pct_markers_dirty_=false;
     publish_pct_frontiers();
   }
@@ -1661,6 +1742,13 @@ void ExplorationController::tick_pending_selection() {
   if(!selection_resume_at_ || wall_now()<*selection_resume_at_)return;
   if(map_read_retry_ && !paused_ && ready_ && !options_.observation_only_) {
     map_read_retry_=false;selection_resume_at_.reset();++selection_resume_count_;tick_pct(wall_now());return;
+  }
+  // A SCAN-managed recovery is itself the pending transaction. Do not apply
+  // the ordinary selector's "no recovery active" gate to its map/reply retry.
+  if(recovery_.blocker_recovery_ && recovery_.blocker_recovery_->scan_managed &&
+     !active_ && !path_processor_.active() && !observation_task_ &&
+     !paused_ && ready_ && !options_.observation_only_) {
+    selection_resume_at_.reset();++selection_resume_count_;tick_pct(wall_now());return;
   }
   if(active_ || path_processor_.active() || observation_task_ || recovery_.blocker_recovery_ ||
      recovery_.stair_reposition_ || paused_ || !ready_ || options_.observation_only_) {

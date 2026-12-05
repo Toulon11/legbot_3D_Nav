@@ -1,7 +1,10 @@
 go2_demo_sequencer:
   ros__parameters:
-    # Idle duration remains the launch argument goal_settle_seconds (1.5s).
-    # Physical settling is required in addition to that wait.
+    startup_verify_posture: true
+    startup_joint_tolerance: 0.35
+    startup_retry_limit: 2
+    # Body evidence still gates startup and exclusive recovery/observation.
+    # Navigation arrival/idle keeps RL active; no automatic FixedStand.
     stand_stable_seconds: 0.5
     stand_motion_window: 0.2
     stand_feedback_timeout: 0.3
@@ -14,6 +17,9 @@ go2_demo_sequencer:
 
 scan_go2_cmd_adapter:
   ros__parameters:
+    execution_state_period: 0.05  # 20Hz telemetry; stop/ownership changes publish immediately.
+    navigation_activation_required: true # Initial RL activation or same-session readiness.
+    navigation_activation_feedback_timeout: 0.35
     handoff_timeout: 8.0
     # Legacy arguments remain accepted; no boundary-speed formula is active.
     arrival_boundary_speed: 0.10   # Deprecated compatibility knob; inactive.
@@ -25,7 +31,8 @@ scan_go2_cmd_adapter:
     progress_min_distance: 0.02   # m
     progress_max_retries: 2
     terminal_brake_margin_ratio: 0.80 # reserved fraction of task arrival disk
-    # Normal arrival drains the last command, then checks fresh body poses.
+    # Final arrival: fresh pose inside task tolerance plus a published zero Twist.
+    # Measured settling thresholds below remain for recovery/replan handoff.
     # Common acceleration is bounded by cmd_accel_limit and launch max_acc.
     normal_stop_deceleration: 0.30       # m/s^2, vector norm
     normal_stop_max_linear_speed: 0.03  # m/s, XYZ pose difference

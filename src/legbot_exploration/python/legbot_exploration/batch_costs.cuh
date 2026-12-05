@@ -3,7 +3,7 @@
 #define NAN __longlong_as_double(0x7ff8000000000000ULL)
 #define INFINITY __longlong_as_double(0x7ff0000000000000ULL)
 enum {G,C,CC,INTERVAL,MEASURED,Q,M,GX,GY,VALID,FLAT,PASSAGE,RELIEF,TERRAIN,
-      INFLATED,REFERENCE,SOLID,UNKNOWN,HARD,SOLID_HARD,UNKNOWN_HARD,LOWER,UPPER};
+      INFLATED,REFERENCE,SOLID,UNKNOWN,HARD,SOLID_HARD,UNKNOWN_HARD,LOWER,UPPER,LOWER_C,UPPER_C};
 struct Grid {
   double *a,*p; int *seed,*w,*adj,b,n,kh,ih;
   __device__ int at(int i,int dx,int dy) {
@@ -23,9 +23,11 @@ struct Grid {
     return x!=y&&(category(x)!=category(y)||fabs(x-y)>p[dead]);
   }
   __device__ double height(int i,double ref) {
-    double cur=get(G,i);if(fabs(cur-ref)<=p[4]+1e-5)return cur;
-    double best=cur,d=p[4]+1e-5;
-    for(int f=LOWER;f<=UPPER;f++){double h=get(f,i),gap=fabs(h-ref);if(gap<=d){best=h;d=gap;}}
+    double best=NAN,distance=2*p[4]+p[11]+1e-7;
+    for(int f=G;f<=UPPER;f+=(f==G?LOWER-G:1)) {
+      double h=get(f,i),gap=fabs(h-ref),upper=f==G?(isnan(get(C,i))&&get(INTERVAL,i)?get(CC,i):get(C,i)):get(f==LOWER?LOWER_C:UPPER_C,i);
+      if(isfinite(h)&&upper-fmax(h,ref)+1e-7>=p[5]&&gap<=distance){best=h;distance=gap;}
+    }
     return best;
   }
   __device__ void differences(int i,double z,double &dx,double &dy) {
@@ -64,9 +66,6 @@ extern "C" __global__ void relief(ARGS) {
   START
   if(!g.get(MEASURED,i))return;
   bool yes=g.s(0,i)||g.mark(1,i);
-  for(int dx=-kh-1;dx<=kh+1&&!yes;dx++)for(int dy=-kh-1;dy<=kh+1;dy++){
-    int j=g.at(i,dx,dy);if(g.s(2,j)||(abs(dx)<=kh&&abs(dy)<=kh&&g.mark(2,j))){yes=true;break;}
-  }
   if(!yes)return;w[5*g.n+i]=1;
   bool old_solid=g.get(SOLID,i),old_unknown=g.get(UNKNOWN,i),old_pending=g.get(PASSAGE,i)<0;
   double z=g.get(G,i),upper=isfinite(g.get(C,i))?g.get(C,i):g.get(INTERVAL,i)?g.get(CC,i):g.get(C,i);
@@ -79,13 +78,7 @@ extern "C" __global__ void relief(ARGS) {
   if(g.get(VALID,i)){
     if(g.get(FLAT,i))relief=15.*g.get(Q,i)/sq;
     else if(g.get(M,i)<=p[4]*p[4]&&p[4]>0){
-      int count=0;
-      for(int dx=-kh;dx<=kh;dx++)for(int dy=-kh;dy<=kh;dy++){
-        int j=g.at(i,dx,dy);double h=g.height(j,z);
-        if(j>=0&&h==g.get(G,j))count+=g.get(FLAT,j)&&g.get(Q,j)<sq;
-        else {double x,y;g.differences(j,h,x,y);count+=x*x+y*y<sq;}
-      }
-      relief=count>=(int)(p[7]*((2*kh+1)*(2*kh+1)))-1?20.*g.get(M,i)/(p[4]*p[4]):50.;
+      relief=18.*g.get(M,i)/(p[4]*p[4]);
     }else relief=50.;
   }else if(passage>=50)relief=0.;
   if(g.changed(g.get(RELIEF,i),relief,8)){g.put(RELIEF,i,relief);w[i]=1;}
@@ -103,17 +96,17 @@ extern "C" __global__ void relief(ARGS) {
     }
   }
   if(g.changed(old,terrain,9)||boundary){g.put(REFERENCE,i,terrain);w[3*g.n+i]=1;}
-  g.put(SOLID,i,terrain>=50);g.put(UNKNOWN,i,!isfinite(z));
-  if(old_solid!=(terrain>=50)||old_unknown!=(!isfinite(z))||old_pending!=(passage<0))w[4*g.n+i]=1;
+  g.put(SOLID,i,passage>=50);g.put(UNKNOWN,i,!isfinite(z));
+  if(old_solid!=(passage>=50)||old_unknown!=(!isfinite(z))||old_pending!=(passage<0))w[4*g.n+i]=1;
 }
 extern "C" __global__ void inflate(ARGS) {
   START
   if(!g.get(MEASURED,i))return;bool yes=false;
   for(int dx=-ih;dx<=ih&&!yes;dx++)for(int dy=-ih;dy<=ih;dy++)if(g.mark(3,g.at(i,dx,dy))){yes=true;break;}
-  if(!yes)return;w[6*g.n+i]=1;double value=-1.;
+  if(!yes)return;w[6*g.n+i]=1;double value=g.get(TERRAIN,i);
   if(g.get(TERRAIN,i)>=0)for(int dx=-ih;dx<=ih;dx++)for(int dy=-ih;dy<=ih;dy++){
-    double t=g.get(TERRAIN,g.at(i,dx,dy)),v=t*g.weight(dx,dy);
-    if(t>=0&&g.weight(dx,dy)>0&&v>value)value=v;
+    int j=g.at(i,dx,dy);double v=50.*g.weight(dx,dy);
+    if(j>=0&&g.get(SOLID,j)&&g.weight(dx,dy)>0&&v>value)value=v;
   }
   if(g.changed(g.get(INFLATED,i),value,10)){g.put(INFLATED,i,value);w[i]=1;}
 }
@@ -121,12 +114,12 @@ extern "C" __global__ void hard(ARGS) {
   START
   if(!g.get(MEASURED,i))return;
   double radius=p[1]+p[2];int half=(int)ceil(radius/p[0]+.5);bool yes=false;
-  for(int dx=-half;dx<=half&&!yes;dx++)for(int dy=-half;dy<=half;dy++)if(g.mark(4,g.at(i,dx,dy))){yes=true;break;}
+  for(int dx=-half;dx<=half&&!yes;dx++)for(int dy=-half;dy<=half;dy++)if(g.mark(4,g.at(i,dx,dy))||g.s(0,g.at(i,dx,dy))||g.s(2,g.at(i,dx,dy))){yes=true;break;}
   if(!yes)return;w[7*g.n+i]=1;bool unknown=false,solid=false;
   for(int dx=-half;dx<=half;dx++)for(int dy=-half;dy<=half;dy++){
     double x=fabs((double)dx)*p[0]-.5*p[0],y=fabs((double)dy)*p[0]-.5*p[0];
     if(hypot(x>0?x:0,y>0?y:0)>radius+1e-8)continue;
-    int j=g.at(i,dx,dy);unknown|=j<0||g.get(UNKNOWN,j)||g.get(PASSAGE,j)<0.;solid|=j>=0&&g.get(SOLID,j);
+    int j=g.at(i,dx,dy);unknown|=!isfinite(g.height(j,g.get(G,i)));solid|=j>=0&&g.get(SOLID,j);
   }
   if(unknown!=g.get(UNKNOWN_HARD,i)||solid!=g.get(SOLID_HARD,i)){
     g.put(UNKNOWN_HARD,i,unknown);g.put(SOLID_HARD,i,solid);g.put(HARD,i,unknown||solid);w[i]=1;

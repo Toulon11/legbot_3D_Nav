@@ -11,6 +11,43 @@ int main(int argc,char **argv) {
   assert(argc==2 || argc==3);
   const bool cuda=argc==3;
   {
+    // Exercise the complete C++ -> Python band-search -> native PCT path,
+    // including score conversion, with real parking and visibility checks.
+    le::PctBackend bands(argv[1],.32,100000,200000,
+        "{\"resolution\":0.2,\"maturity_min_points\":1,\"robot_radius\":0.1,\"safety_margin\":0,"
+        "\"traversability_kernel_size\":3,\"inflation_kernel_size\":1,\"floor_observation_band_search\":true}");
+    std::vector<le::LayerPoint> room;
+    for(int x=-9;x<=9;++x)for(int y=-9;y<=9;++y)if(x || y) {
+      room.push_back({x*.2,y*.2,0.});room.push_back({x*.2,y*.2,2.8});
+    }
+    bands.append(room);bands.refresh(1);
+    bool planned=false;
+    le::FloorViewLimits limits{.15,2.,4.,.2};
+    for(int batch=0;batch<8 && !planned;++batch) {
+      // Zero travel filter deliberately exercises moving-station generation;
+      // otherwise this small room can be observed from the current stance.
+      auto candidates=bands.frontiers(1,{0.,-1.,.32},0.,std::nullopt,.2,std::nullopt,
+          le::XY{0.,.08},false,std::nullopt,limits);
+      assert(candidates.valid);
+      for(const auto &cluster:candidates.clusters)if(cluster.band_search) {
+        assert(!cluster.observations.empty());
+        assert(cluster.observation_band_scores.size()==cluster.observations.size());
+        for(const auto &ground:cluster.observations) {
+          const auto route=bands.plan(1,{0.,-1.,.32},{ground[0],ground[1],ground[2]+.32},true);
+          if(route.reason=="ok") {
+            // A finite set of occluded views is retryable, not a permanent
+            // physical wall. Verify the new failure code crosses the API.
+            auto failure=bands.observation_task(1,"floor_view_occluded",cluster.id,
+                {ground[0],ground[1],ground[2]+.32},0.,0.);
+            assert(failure.ready && failure.floor_attempt!="blacklisted");
+            planned=true;break;
+          }
+        }
+      }
+    }
+    assert(planned);
+  }
+  {
     le::SharedLayerMap map;
     std::atomic<bool> writing{false},release{false};
     std::thread writer([&]{std::unique_lock<std::shared_mutex> lock(map.mutex);
@@ -58,6 +95,26 @@ int main(int argc,char **argv) {
   assert(result.start_safe && *result.start_safe && result.goal_safe && *result.goal_safe);
   for(const auto &point:result.points) assert(std::abs(point[2]-0.32)<1e-9);
   assert(backend.start_ready(1,{-0.5,0,0.32}));
+  {
+    std::vector<le::Point> dense;for(int i=0;i<=20;++i)dense.push_back({-.5+i*.05,0.,.32});
+    le::PctReferencePreparationOptions cfg;cfg.budget_ms=1000.;std::string diagnostic;
+    auto prepared=backend.prepare_reference(1,{-0.5,0.,.32},dense,std::nullopt,cfg,&diagnostic);
+    assert(backend.last_error().empty());
+    assert(prepared.front()==dense.front() && prepared.back()==dense.back() && prepared.size()<dense.size());
+    std::cout<<"Prepared native PCT reference: "<<diagnostic<<'\n';
+    std::vector<le::Point> zigzag{{-.5,0.,.32},{-.25,.10,.32},{0.,-.05,.32},{.25,.10,.32},{.5,0.,.32}};
+    le::PctReferenceGeometryOptions geometry;geometry.budget_ms=1000.;
+    const auto refined=backend.optimize_reference(1,zigzag.front(),zigzag,std::nullopt,geometry,&diagnostic);
+    assert(backend.last_error().empty());
+    assert(refined.size()==zigzag.size() && refined.front()==zigzag.front() && refined.back()==zigzag.back());
+    for(std::size_t i=0;i<refined.size();++i) {
+      assert(refined[i][2]==zigzag[i][2]);
+      assert(std::hypot(refined[i][0]-zigzag[i][0],refined[i][1]-zigzag[i][1])<=geometry.max_offset+1e-7);
+    }
+    assert(diagnostic.find("\"accepted\": true")!=std::string::npos);
+    std::cout<<"Refined native PCT reference: "<<diagnostic<<'\n';
+  }
+
   const auto inspection=backend.inspect(1,{-0.5,0,0.32},true,1000,true,3.,.07,8,1000);
   if(!inspection.valid) std::cerr<<backend.last_error()<<'\n';
   assert(inspection.valid && !inspection.surfaces.empty() && !inspection.display.empty());
@@ -84,6 +141,10 @@ int main(int argc,char **argv) {
   // A temporary comparison filter must not remove map/frontier evidence.
   const auto offered_again=backend.frontiers(1);
   assert(offered_again.valid && offered_again.clusters.size()==frontiers.clusters.size());
+  le::FloorViewLimits near_limits{.15,.2,.4,.1};near_limits.review_remaining=.2;
+  const auto near_probe=backend.frontiers(1,{0.,0.,.32},.1,le::Point{1.,.5,.5},.1,
+      std::nullopt,le::XY{0.,.08},false,std::nullopt,near_limits,std::nullopt,false,{},true);
+  assert(near_probe.valid && backend.last_error().empty());
   bool observation_planned=false;
   for(const auto &c:frontiers.clusters) for(const auto &point:c.observations) {
     const le::Point body{point[0],point[1],point[2]+0.32};
@@ -108,7 +169,15 @@ int main(int argc,char **argv) {
   };
   assert(sorted_rows(native.surfaces)==sorted_rows(inspection.surfaces));
   assert(update.find("\"version\":1")!=std::string::npos);
+  le::PctInspectionCache publication_cache;
+  auto full_view=publication_cache.apply(*snapshot,true);
+  auto coverage_only=le::PctBackend::render_inspection(*full_view,1000,false,&update,true);
+  assert(coverage_only.valid && coverage_only.surfaces.empty() && coverage_only.display.empty());
+  assert(update.find("\"full\":true")!=std::string::npos);
   auto unchanged=backend.capture_inspection(1,false);
+  auto unchanged_view=publication_cache.apply(*unchanged,false);
+  assert(le::PctBackend::render_inspection(*unchanged_view,1000,false,&update).valid);
+  assert(update.find("\"coverage\":[]")!=std::string::npos);
   auto delta=le::PctBackend::render_inspection(*unchanged,1000,false,&update);
   assert(delta.valid && delta.surfaces.empty() && update.find("\"coverage\":[]")!=std::string::npos);
   const auto records=backend.point_count();
@@ -124,12 +193,19 @@ int main(int argc,char **argv) {
   assert(backend.refresh(3));
   const auto old_render=le::PctBackend::render_inspection(*snapshot,1000,true);
   assert(old_render.surfaces==native.surfaces && old_render.returns==native.returns);
-  auto changed_snapshot=backend.capture_inspection(3);
+  // Online export defers all historical buffer assembly until after the lock.
+  auto changed_snapshot=backend.capture_inspection(3,false,true);
   assert(changed_snapshot);
-  auto changed_export=le::PctBackend::render_inspection(*changed_snapshot,1000,true);
+  auto changed_view=publication_cache.apply(*changed_snapshot,true);
+  auto changed_export=le::PctBackend::render_inspection(*changed_view,1000,true);
   auto changed_legacy=backend.inspect(3,{},true,1000,false,3.,.07,8,1000);
   assert(changed_export.valid && changed_legacy.valid);
   assert(sorted_rows(changed_export.surfaces)==sorted_rows(changed_legacy.surfaces));
+  assert(le::PctBackend::render_inspection(*full_view,1000,true).surfaces==native.surfaces);
+  assert(le::PctBackend::render_inspection(*full_view,1000,true).returns==native.returns);
+  bool gap_detected=false;
+  try {publication_cache.apply(*unchanged,false);}catch(const std::runtime_error &){gap_detected=true;}
+  assert(gap_detected); // Coverage deltas may never be dropped like visual jobs.
   // Place the start inside the configured 0.35 m body + 0.05 m margin.
   auto unsafe=backend.plan(3,{-0.3,0,0.32},{0.5,0,0.32});
   assert(unsafe.reason=="pct_unsafe_start");
@@ -137,6 +213,17 @@ int main(int argc,char **argv) {
   auto around=backend.plan(3,{-1,0,0.32},{1,0,0.32});
   assert(around.reason=="ok");
   assert(around.metadata.find("incremental_blocks")!=std::string::npos);
+  {
+    le::PctReferencePreparationOptions cfg;cfg.budget_ms=1000.;std::string diagnostic;
+    const auto prepared=backend.prepare_reference(3,{-1.,0.,.32},around.points,std::nullopt,cfg,&diagnostic);
+    assert(backend.last_error().empty());
+    assert(prepared.front()==around.points.front() && prepared.back()==around.points.back());
+    // The real native wall at (0,0) must not lose any nearby path vertices.
+    for(const auto &point:around.points)if(std::hypot(point[0],point[1])<=.6)
+      assert(std::find(prepared.begin(),prepared.end(),point)!=prepared.end());
+    std::cout<<"Prepared native wall detour: "<<diagnostic<<'\n';
+  }
+
   le::PctBackend raw(argv[1],0.32,100000,200000,"{\"maturity_min_points\":1}");
   std::vector<le::LayerPoint> noisy_floor;
   for(int i=-20;i<=20;++i) for(int j=-20;j<=20;++j)

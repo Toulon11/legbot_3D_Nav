@@ -1,0 +1,89 @@
+PCT参考路线几何优化与独立对照（2026-12-05）
+
+当前状态
+
+已实现独立、可关闭的几何模块与同图同起终点对照。默认关闭，不替换论文入口现有路线。
+这是借鉴PCT平滑/近障代价思路的几何优化，不是原版GPMP/五次时间轨迹优化器复现。
+EGO地图、原生轨迹优化、跟踪器和运动所有权均不变；模块不生成速度或cmd_vel。
+
+位置与接口
+
+运行链：PCT A* → 原有去重/自适应稀疏化 → 可选几何优化 → EGO原生局部规划 → 执行。
+旧prepare_reference仍严格只选取原始点，新optimize_reference接口允许有界XY调整。
+C++桥接再次验证点数、有限性、首末点、每点Z和最大位移；异常或契约不符原样回退。
+Python模块：reference_geometry.py、reference_geometry_comparison.py。
+地图接口：OnlinePct.reference_geometry_queries / optimize_reference。
+
+目标与约束
+
+在固定的参考点序列上最小化：
+  J = 0.05 * Jsmooth + Jclear + 0.1 * Jreference + 0.05 * Lxy
+  Jsmooth = Σ |t_i - t_(i-1)|² / ((l_i+l_(i-1))/2)
+  Jclear = Σ w_i * [max(0,(d_pref-d_i)/d_pref)]²
+  Jreference = Σ w_i * |q_i-p_i|² / max_offset²
+其中t为二维单位切向，l为相邻段长度，w为局部弧长权重。权重是首轮工程参数，不是原论文原值。
+采用有界坐标更新及回溯，不把GPMP原来的速度、加速度和时间直接接到执行器。
+输出仍是参考折线，不声称它本身已是C2连续运动轨迹，后续仍由EGO生成并验收B样条。
+
+硬条件：
+- 首末点完全固定，所有点的Z保持原值。
+- 原轨迹高度变化超过既有surface_noise_tolerance时，锁住变化两侧及紧邻的接近/离开点。
+- 每个可移动点在其原始XY的max_offset圆内，不借用另一层地面。
+- 使用实测物理G/C与墙柱区间，顶点地面匹配沿用现有地面噪声阈值。
+- 整段连接按地图分辨率1/4采样，复查原有足迹、支撑、净空、单步高差及共享净空。
+- 近障软代价使用机身现有安全包络之外的额外距离；半径和安全余量仅扣除一次，不再给膨胀代价格二次膨胀。
+- d_pref只是偏好，不能因未达到偏好而封死原本安全的窄通道。
+- 优化前后对整条折线复查；若采样最小额外间隙比原路线差，拒绝整条优化结果。
+- 近障查询的距离在d_pref处截断。显示0.15 m表示该采样范围内的下界，不是“最近实体恰好15厘米”。
+
+没有净空证据、原路线当前不安全、优化无收益、最终检查失败、超时或接口异常时，返回输入路线。
+回退不授予原路线新的安全许可；后续原有验收仍然生效，不能凭回退越过安全流程。
+不清除障碍，不制造地面，不使簇失败，也不新增脱困动作。
+
+计算预算
+
+默认最多8轮、50 ms目标预算，包含输入和输出折线复查。给最终复查预留时间，超时丢弃所有尚未完成证书的改动。
+单次系统调度/回调成本仍可能使墙钟略超预算，不能宣称硬实时50 ms保证。
+在已有一致地图读阶段执行；仅缓存当前路线附近影响窗口中的墙柱列和查询结果，不导出或复制整张地图。
+小规模几何变量使用CPU/NumPy；没有额外CUDA地图副本。开启时地图写入需等待该短读阶段，正式运行前仍需评估端到端影响。
+默认关闭时没有这一段求解/地图读取工作。
+
+参数（exploration.yaml）
+
+  reference_geometry_optimization: false
+  reference_geometry_preferred_clearance: 0.15
+  reference_geometry_max_offset: 0.20
+  reference_geometry_budget_ms: 50.0
+  reference_geometry_iterations: 8
+
+正式EGO协议额外审计reference_geometry_optimization=false，防止实验开关与原条件混入同组结果。
+若后续要做完整EGO实验，应单独保存实验配置、改实验协议的对应期望并使用不同protocol_id；再加载该协议。
+本轮没有默认启用，也没有重启当前仿真。先完成下面的静态对照，不能据此保证机器人1m/s稳定性。
+
+对照命令
+
+  source tools/env.sh
+  python3 tools/benchmark_pct_routes.py dataset.json --output result/geometry_comparison.json --repeats 20 --warmup 1 --compare-geometry
+
+数据集格式沿用benchmarks/LITERATURE_METRICS.txt；可添加geometry_options和reference_preparation：
+  "geometry_options": {"budget_ms": 50.0, "max_offset": 0.2, "preferred_clearance": 0.15, "iterations": 8}
+  "reference_preparation": {"spacing": 0.5, "corner_degrees": 20.0, "obstacle_margin": 0.2, "budget_ms": 50.0}
+
+每次查询先得到同一原生PCT路径，沿用原有预处理，随后在同一已提交地图上对比输入和优化结果。
+geometry_comparison保存原生规划是否成功、优化是否被采纳、完整复查结果、长度、平均/峰值曲率、额外间隙下界及各自耗时。
+预热不混入正式样本；原生规划失败保留在分母，优化失败或超时保留回退原因。
+原生PCT耗时、预处理、几何求解、独立复测分别计时；几何耗时不冒充原论文完整轨迹优化的To。
+每个固定查询只保存一份代表几何，重复测量不反复保存稠密轨迹。
+
+本轮静态结果与复现输入
+
+log/pct_reference_geometry_20261205/generate_fixtures.py生成固定合成点云/起终点；各NPZ/JSON及哈希保留。
+结果与数值汇总：log/pct_reference_geometry_20261205/comparison_summary.json。
+图：log/pct_reference_geometry_20261205/reference_comparison.png。
+开阔、墙角、可通行窄通道、单台阶各3次正式静态查询；另有不可通行窄通道作为拒绝对照。
+本轮为静态地图验证，不是机器人实跑、完整楼梯或论文正式基线实验。
+
+从结果看：开阔路径长度与平均/峰值曲率改善；墙角长度和峰值曲率改善较小、平均曲率略升，额外间隙保持原值。
+可通行窄通道与单台阶无需改动，保留原路线；不可通行窄通道在原PCT阶段被拒绝，未通过优化强行放行。
+平均曲率与峰值曲率可能朝不同方向变化，不能只挑一个有利指标宣布整体更优。
+这些证据支持继续保留独立开关，尚不足以默认替换EGO运行链或宣称解决启动、停车和撞墙问题。

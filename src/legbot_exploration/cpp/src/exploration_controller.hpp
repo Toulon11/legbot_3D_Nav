@@ -4,9 +4,13 @@
 #include "exploration_controller_modules.hpp"
 
 #include <scan_planner/msg/goal_request.hpp>
+#include <scan_planner/msg/execution_state.hpp>
+#include <scan_planner/msg/observation_request.hpp>
+#include <scan_planner/msg/observation_result.hpp>
 #include "legbot_exploration/single_floor_exploration.hpp" // 包含项目核心头文件，提供地图和设置等功能
 #include "legbot_exploration/same_floor_route_planner.hpp"
 #include "legbot_exploration/route_orchestrator.hpp"
+#include "legbot_exploration/distance_band_selection.hpp"
 #include "legbot_exploration/recovery_planner.hpp"
 #include "legbot_exploration/cross_layer_task.hpp"
 
@@ -55,17 +59,39 @@ struct ExplorationSettings {
   double goal_reach_xy_ = 0.55, cooldown_ = 45.0;
   double pct_round_budget_=1.0;
   double pct_compare_wait_budget_=3.0;
-  double pct_detour_ratio_=2.,pct_detour_excess_=1.5;
+  double pct_detour_excess_=1.5;
+  double pct_near_distance_band_=1.,pct_near_review_radius_=3.,pct_near_review_budget_=.4,pct_near_review_wait_budget_=1.5;
+  bool pct_distance_band_selection_=false;
+  bool pct_distance_band_first_acceptable_=true;
+  double pct_route_length_tie_=.2;
+  int pct_distance_band_max_clusters_=64;
+  int pct_distance_band_max_expansions_=8;
+  double pct_distance_band_no_progress_timeout_=15.;
+  int pct_near_review_clusters_=3;
   int pct_compare_clusters_=3;
+  int pct_detour_compare_clusters_=12,local_execution_review_attempts_=2;
+  double local_execution_review_sweep_=0.35;
+  double scan_escape_timeout_=2.;
+  int startup_delegate_attempts_=3;
+  int scan_escape_attempts_=3;
   double pct_local_above_=3.5, pct_local_below_=1.5, pct_direction_weight_=.5;
   bool cross_layer_enabled_=true;
   bool floor_exploration_=false;
   bool skip_start_floor_exploration_=false;
   bool mission_return_home_=false;
+  int mission_execution_attempts_=3;
+  double mission_execution_retry_delay_=1.;
+  int navigation_segment_limit_=3;
   double mission_target_height_=4.43;
   Point mission_home_{-6.75,9.60,0.};
   double floor_height_tolerance_=.08, foot_force_min_=12.;
   double observation_min_distance_=0.50, observation_goal_xy_tolerance_=0.15;
+  double reference_duplicate_epsilon_=0.001;
+  bool local_reference_preprocessing_=false;
+  bool reference_adaptive_sparsification_=true;
+  PctReferencePreparationOptions reference_preparation_;
+  bool reference_geometry_optimization_=false;
+  PctReferenceGeometryOptions reference_geometry_;
   double low_yield_retry_cooldown_ = 8.0;
   std::size_t min_new_cells_ = 8;
   double no_frontier_hold_ = 8.0;
@@ -82,6 +108,7 @@ struct ExplorationSettings {
   bool observation_full_sweep_=false;
   double pct_query_budget_=.20;
   double pct_query_resume_delay_=.10;
+  int pct_ascent_priority_round_limit_=3;
   FloorViewLimits pct_floor_view_limits_{.15,2.,4.,.40};
   double pct_floor_review_wait_budget_=0.;
   double recovery_goal_xy_tolerance_=0.15;
@@ -111,10 +138,18 @@ struct ExplorationOutput {
   std::function<void(const nav_msgs::msg::Path &)> recovery_layer_plan;
   std::function<void(const std_msgs::msg::String &)> layer_diagnostic;
   std::function<void(const std_msgs::msg::String &)> observation_feedback;
+  std::function<void(const scan_planner::msg::ObservationRequest &)> scan_observation;
+  std::function<void(const std_msgs::msg::String &)> scan_observation_cancel;
   std::function<void(const std_msgs::msg::String &)> recovery_turn;
   std::function<void(const std_msgs::msg::String &)> recovery_reverse;
-  std::function<void(const std_msgs::msg::String &)> recovery_cancel;
+  std::function<void(const std_msgs::msg::String &)> recovery_cancel,recovery_escape;
+  std::function<void(const scan_planner::msg::GoalRequest &)> recovery_goal;
+  std::function<void(const std_msgs::msg::String &)> recovery_goal_cancel;
+  std::function<bool()> recovery_goal_ready;
+  std::function<void(const Point&,double,std::uint64_t,const std::vector<Point>&,
+      std::function<void(std::optional<Point>,std::string)>)> scan_escape;
   std::function<std::size_t()> waypoint_subscribers, recovery_reverse_subscribers;
+  std::function<bool()> scan_escape_ready;
 };
 
 // The ROS adapter delivers inputs on one executor. Only this object can
@@ -128,10 +163,12 @@ class ExplorationController {
   void set_paused(bool paused);
   void on_ready(bool ready);
   void on_scan_reference(const scan_planner::msg::Bspline &msg);
+  void on_scan_execution(const scan_planner::msg::ExecutionState &msg);
   void on_forwarded_request(const scan_planner::msg::GoalRequest &request);
   void on_raw_occupancy(const sensor_msgs::msg::PointCloud2 &msg);
   void on_foot_forces(const control_msgs::msg::DynamicJointState &msg);
   void tick_observation();
+  void on_scan_observation_result(const scan_planner::msg::ObservationResult &);
   void tick_pending_selection();
   void on_sensor(const nav_msgs::msg::Odometry &msg);
   void on_base(const nav_msgs::msg::Odometry &msg);
@@ -146,6 +183,8 @@ class ExplorationController {
   void tick();
 
  private:
+  struct DeferredObservation {std::uint64_t id;Point pose;double yaw,coverage;std::string operation;};
+  std::vector<DeferredObservation> deferred_observations_;
   struct Suppressed { XY xy; double expiry; };
 
   struct Active {
@@ -173,11 +212,15 @@ class ExplorationController {
   };
   struct ObservationTask {
     PctFrontier frontier;
+    std::uint64_t scan_request=0;
+    double scan_sent=0.;
+    std::optional<scan_planner::msg::ObservationResult> scan_result;
     double began=0.,waiting_since=0.,center=0.,coverage=0.;
     bool initialized=false,turning=false,arm_pending=false;
     std::optional<std::tuple<bool,std::string,bool>> pending_end;
     bool cross_layer=false,platform_frontier=false;
     bool support_scan=false;
+    bool local_execution_review=false;
     bool targeted_blocker_scan=false;
     bool fast_floor=false;
     int floor_attempt=0;
@@ -192,7 +235,7 @@ class ExplorationController {
     double pose_wait_seconds=0.,phase_since=0.;
     std::string phase;
     std::map<std::string,double> phase_seconds;
-    bool directional() const {return cross_layer || stair_heading.has_value() || targeted_blocker_scan;}
+    bool directional() const {return cross_layer || stair_heading.has_value() || targeted_blocker_scan || local_execution_review;}
   };
   enum class FrontierSelection { dispatched, pending, recovery, exhausted };
 
@@ -234,17 +277,43 @@ class ExplorationController {
     std::string detail,scope;
     double started,gain;
     std::optional<XY> platform;
+    bool direct=false;
+    std::optional<std::array<double,2>> band_score;
   };
   struct FloorComparison {
     std::vector<FloorRoute> routes;
+    struct Target {PctFrontier frontier;std::string policy;std::optional<XY> platform;};
+    std::vector<Target> targets; // Qualified destinations only, never prefix trajectories or lengths.
     std::set<std::uint64_t> compared,unavailable;
     Point start;
     std::size_t floor_number=0;
     double began=0.,compute=0.;
-    bool global=false;
+    bool global=false,near_review=false,near_review_done=false;
+    double near_review_began=0.,near_review_compute=0.;
+    std::set<std::uint64_t> near_reviewed;
+    struct Proposal {PctFrontier frontier;std::string scope;};
+    std::optional<DistanceBandSelection> distance_bands;
+    std::vector<Proposal> proposals;
+    std::map<std::size_t,std::size_t> proposal_routes;
+    DistanceBandDiscovery discovery;
+    int discovery_phase=0; // local first pass, global first pass, nearby review, complete.
+    double unseen_bound=0.;
+    double remaining_observer_bound=std::numeric_limits<double>::infinity();
+    double progress_at=0.;
+    std::array<std::size_t,5> progress_state{};
+    std::map<std::uint64_t,std::size_t> observer_work;
+    std::size_t observer_work_revision=0;
+    std::set<std::uint64_t> deferred_observers;
+    bool observer_scope_deferred=false;
+    std::set<std::uint64_t> revisit;
+    std::optional<std::uint64_t> station_cluster;
   };
   std::optional<FloorComparison> floor_comparison_;
+  FrontierSelection select_distance_band_target(std::optional<XY> platform);
   bool dispatch_floor_route(const FloorRoute &route);
+  bool select_floor_target(const std::vector<FloorComparison::Target> &targets);
+  bool review_nearby_floor_routes(FloorComparison &comparison,std::string &reason);
+  bool direct_floor_route(const PlannerResult &route);
   bool prepare_route(const XY &target,
       const std::unordered_map<Cell, int, CellHash> &grid,
       const std::vector<XY> &obstacles,
@@ -257,7 +326,8 @@ class ExplorationController {
       std::string *selection_failure=nullptr,
       std::vector<PctUnknownBlocker> *unknown_blockers=nullptr,
       PctFrontier *blocked_goal=nullptr,
-      std::vector<FloorRoute> *floor_routes=nullptr);
+      std::vector<FloorRoute> *floor_routes=nullptr,
+      std::vector<FloorComparison::Target> *goal_targets=nullptr);
   void advance_route();
 
   void cancel_recovery_action();
@@ -275,6 +345,8 @@ class ExplorationController {
   bool resume_pending_blocker_recovery();
   void finish_blocker_recovery(const char *reason);
   void run_blocker_recovery(double current);
+  void run_scan_escape(double current);
+  bool delegate_local_recovery(double current);
   void recover_blocked_ascent(const PctFrontier &forward={});
 
   bool refresh_exploration_height();
@@ -331,9 +403,7 @@ class ExplorationController {
   void finish_active_goal();
   void publish_marker(const std::optional<XY> &goal);
   void publish_pct_frontiers();
-  void arm_observation_view();
   void end_observation(bool success,const std::string &reason,bool floor_attempt_settled=false);
-  bool dispatch_observation_turn(double angle);
   PctObservation stair_observation_progress();
   bool handle_observation(double current);
   void tick_pct(double current);
@@ -381,7 +451,9 @@ class ExplorationController {
     std::uint64_t revision=0;
     std::vector<Point> observations;
     std::size_t next=0;
-    bool global=false;
+    bool global=false,near_review=false,near_review_done=false;
+    double near_review_began=0.,near_review_compute=0.;
+    std::set<std::uint64_t> near_reviewed;
   };
   std::map<std::uint64_t,PctObservationProgress> pct_observation_progress_;
   std::map<std::string,PctObservationProgress> stair_route_progress_;
@@ -417,10 +489,13 @@ class ExplorationController {
     std::optional<std::uint64_t> recovery_evidence;
     std::optional<double> best_remaining,best_height_error;
     unsigned no_progress_segments=0;
+    unsigned target_segments=0;
     unsigned no_progress_recoveries=0;
     unsigned compute_retries=0;
   };
   std::optional<NavigationGoal> navigation_goal_;
+  struct LocalExecutionReview {Point anchor;unsigned attempts=0;double time=0.;};
+  std::map<Point,LocalExecutionReview> local_execution_reviews_;
   std::vector<NavigationGoal> deferred_navigation_goals_;
   bool selected_partial_=false;
   double yaw_wall_=0.;
@@ -428,17 +503,24 @@ class ExplorationController {
   Point base_attitude_{};
   PathProcessor path_processor_;
   std::optional<XY> route_selection_target_; // 本轮选中的探索目标，而非分段路点。
+  std::string selected_pct_role_="none";
   std::size_t route_skipped_nearby_ = 0;
   ExplorationMode control_mode_ = ExplorationMode::waiting_initial_data;
-  std::uint64_t goal_id_ = 0, planning_attempt_id_ = 0;
+  std::uint64_t goal_id_ = 0, planning_attempt_id_ = 0,scan_escape_generation_=0;
   std::size_t layer_version_ = 0;
   std::shared_ptr<SharedLayerMap> shared_layer_;
   bool mission_returning_=false, mission_finished_=false, mission_exploration_finished_=false;
   double mission_route_retry_at_=0.;
+  unsigned mission_execution_failures_=0;
+  std::optional<Point> mission_failure_anchor_;
+  std::string mission_execution_failure_;
   std::optional<Point> base_; // 基座位置（x,y,z）
   std::optional<Active> active_; // 当前活动目标信息
   std::optional<scan_planner::msg::Bspline> active_scan_bspline_;
+  std::optional<scan_planner::msg::ExecutionState> scan_execution_;
+  double scan_execution_wall_=0.;
   std::optional<std::pair<std::int64_t, std::string>> pending_scan_failure_;
+  bool pending_scan_stance_recovery_=false;
   std::optional<geometry_msgs::msg::PoseStamped> pending_scan_ack_;
   std::size_t scan_failure_count_ = 0;
   std::string scan_last_failure_;

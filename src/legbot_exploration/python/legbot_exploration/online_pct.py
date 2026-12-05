@@ -81,7 +81,10 @@ class OnlinePct:
         layers=[k for k in range(primary,primary+s.ascent_lookahead_slices) if k in m.layers]
         if not layers:layers=[primary]
         previous=self._ascent_selection
-        if previous is not None:
+        # A changed failed cut is retryable, but cannot jump ahead of the
+        # cuts still waiting in this pass. Continuous evidence updates would
+        # otherwise reopen the first cut on every tick and starve the rest.
+        if previous is not None and all(k in previous['failed'] for k in previous['layers']):
             for k,stamp in tuple(previous.get('failed_stamps',{}).items()):
                 if self._ascent_stamp(k)!=stamp:
                     previous['failed'].discard(k);previous['failed_stamps'].pop(k)
@@ -307,7 +310,7 @@ class OnlinePct:
     def frontiers(self, buffer, version, start=None, minimum_distance=0., window_size=None,
                   query_budget=0., continuation=None, floor=None, geometry_only=False, platform_floor=None,
                   floor_selection=None, stair_heading=None, seek_ascent=False, review_remaining=None,
-                  excluded_clusters=()):
+                  excluded_clusters=(),nearby_review=False):
         self.prepare(buffer, version)
         if isinstance(self.map,FixedLayerMap):
             ground=None if start is None else self._measured_ground(start)
@@ -349,7 +352,8 @@ class OnlinePct:
                     # Preserve the nearest failed cut's concrete footprint
                     # evidence instead of dropping it when the pass ends.
                     recorded=self._ascent_selection.get('blockers',{})
-                    nearest=next((recorded[k] for k in sorted(recorded) if recorded[k]),[])
+                    nearest=next((recorded[k] for k in sorted(k for k in recorded if k is not None)
+                                  if recorded[k]),[])
                     result['unknown_blockers']=self.map.merge_unknown_blockers(
                         result['unknown_blockers']+nearest,ground)
                 # Observer search yields independently of already measured
@@ -357,13 +361,17 @@ class OnlinePct:
                 if ground is not None:
                     views,blockers,pending=self._support_views(ground,minimum_distance,
                         minimum_height=floor[0]+floor[1]+1e-7,budget=query_budget or .10,global_search=True,
-                        selection_layer=selected,allow_partial=True)
+                        selection_layer=selected,allow_partial=True,tolerance=floor_selection[0])
                     result['upward_support_targets']=views
                     result['support_progress_only']=bool(self.metadata.get('support_search',{}).get('progress_only_candidates'))
                     result['support_query_pending']=pending
                     result['query_pending'] |= pending and not views
                     result['unknown_blockers']=self.map.merge_unknown_blockers(result['unknown_blockers']+blockers,ground)
-                    self._ascent_selection.setdefault('blockers',{})[selected]=result['unknown_blockers']
+                    # Exhaustion is a search state, not a physical cut. Keep
+                    # its live support evidence in this result without adding
+                    # a None key to the integer-indexed cut history.
+                    if selected is not None:
+                        self._ascent_selection.setdefault('blockers',{})[selected]=result['unknown_blockers']
                 return dict(result,version=version,map=self.metadata)
             if platform_floor is not None:
                 result=self.map.frontier_index.query(ground,minimum_distance,window_size,query_budget,
@@ -378,7 +386,7 @@ class OnlinePct:
                 prune_disconnected=start_check.get('ready',False) and (floor is None or
                     abs(ground[2]-floor[0])<=floor[1]),
                 floor_selection=selection,review_remaining=review_remaining,
-                excluded_clusters=excluded_clusters,**policy,**main)
+                excluded_clusters=excluded_clusters,nearby_review=nearby_review,**policy,**main)
             result.update(upward_support_targets=[],unknown_blockers=start_check.get('unknown_blockers',[]))
             if ground is not None and continuation is not None:
                 raised = floor is not None and ground[2] > floor[0] + floor[1] + 1e-7
@@ -387,7 +395,8 @@ class OnlinePct:
                 if raised or exhausted_frontiers:
                     views,blockers,pending=self._support_views(ground,minimum_distance,
                         minimum_height=continuation[1],budget=query_budget or .10,
-                        global_search=window_size is None,allow_partial=True)
+                        global_search=window_size is None,allow_partial=True,
+                        tolerance=floor_selection[0] if floor_selection is not None else .15)
                     result['upward_support_targets']=views
                     result['support_progress_only']=bool(self.metadata.get('support_search',{}).get('progress_only_candidates'))
                     result['query_pending'] |= pending and not views
@@ -466,7 +475,7 @@ class OnlinePct:
         return result
 
     def _support_views(self, ground, minimum_distance, minimum_height, budget=.10, global_search=False,
-                       selection_layer=None,allow_partial=False):
+                       selection_layer=None,allow_partial=False,tolerance=.15):
         """Prefer admitted stops; optionally nominate measured partial-route goals."""
         m,s=self.map,self.map.settings
         recovery=self._support_recovery()
@@ -481,12 +490,13 @@ class OnlinePct:
         # Retain one finite candidate pass across map updates and timer ticks.
         # New geometry is checked when a candidate is visited; it must not
         # restart the cursor before the remaining candidates have had a turn.
-        key=(selection_layer,round(minimum_height,3),global_search)
+        key=(selection_layer,round(minimum_height,3),global_search,tolerance)
         progress=self._support_passes.get(key)
         if (progress is None or progress['cursor']>=len(progress['candidates']) or
                 math.dist(progress['anchor'][:2],ground[:2])>.25 or
                 abs(progress['anchor'][2]-ground[2])>s.surface_noise_tolerance):
-            progress=dict(anchor=tuple(ground),candidates=upward,cursor=0,rejections={},progress_candidates={})
+            progress=dict(anchor=tuple(ground),candidates=list(upward),cursor=0,rejections={},progress_candidates={},
+                          continuous=set(),generated={tuple(row[3]) for row in upward})
             self._support_passes[key]=progress
             while len(self._support_passes)>16:self._support_passes.pop(next(iter(self._support_passes)))
         candidates=progress['candidates']
@@ -495,20 +505,36 @@ class OnlinePct:
             if checked and time.monotonic()>=deadline:break
             _,_,_,point,k=candidates[progress['cursor']]
             progress['cursor']+=1;checked+=1
+            if m.known_support_drop((k,*map(int,m.indices(point)))):
+                progress['progress_candidates'].pop(point,None)
+                continue
             if selection_layer is not None:
                 row=m.observed_cell((selection_layer,*m.indices(point)))
-                if row is None or row['solid'] or abs(float(row['G'])-point[2])>1e-5:continue
+                height_limit=s.surface_noise_tolerance if point in progress['continuous'] else 1e-5
+                if row is None or row['solid'] or abs(float(row['G'])-point[2])>height_limit+1e-7:continue
             body=(*point[:2],point[2]+self.reference_height)
-            _,_,stamp=self._arrival_geometry(body,.15)
-            cached=self._support_admissions.get(point)
+            _,_,stamp=self._arrival_geometry(body,tolerance)
+            cache_key=point,tolerance
+            cached=self._support_admissions.get(cache_key)
             if cached is None or cached[0]!=stamp:
-                check=self._arrival_area(body,.15,None)
-                self._support_admissions[point]=(stamp,check)
+                check=self._arrival_area(body,tolerance,None)
+                self._support_admissions[cache_key]=(stamp,check)
                 while len(self._support_admissions)>2048:
                     self._support_admissions.pop(next(iter(self._support_admissions)))
             else:check=cached[1]
             if not check['ready']:
-                requirement=recovery.requirement(body) if allow_partial else None
+                if s.continuous_stances and point not in progress['continuous']:
+                    from .continuous_stances import PARKING_CONFLICTS,refine_stances
+                    if check.get('reason') in PARKING_CONFLICTS:
+                        extra=[]
+                        for refined in refine_stances(m,point,self.reference_height):
+                            if refined in progress['generated']:continue
+                            if math.dist(refined[:2],ground[:2])<minimum_distance:continue
+                            progress['generated'].add(refined);progress['continuous'].add(refined)
+                            original=candidates[progress['cursor']-1]
+                            extra.append((*original[:3],refined,k))
+                        candidates[progress['cursor']:progress['cursor']]=extra
+                requirement=recovery.requirement(body,tolerance) if allow_partial else None
                 repairable=(requirement is not None and not requirement['unsafe'] and
                             bool(requirement['missing']) and recovery.available(requirement['missing']))
                 if requirement is not None:
@@ -565,6 +591,7 @@ class OnlinePct:
                 recovery_reason=check.get('recovery_reason','not_a_progress_hint'),columns=columns))
         self.metadata['support_search']=dict(reference=list(map(float,ground)),candidates=len(candidates),
             admitted=len(views),pending=pending,checked=checked_total,batch_checked=checked,rejected=rejected,
+            continuous_candidates=len(progress['continuous']),xy_tolerance=tolerance,
             gap_regions=len(recovery.entries),exhausted_gap_regions=sum(
                 e['failures']>=2 for e in recovery.entries.values()))
         # Recover one concrete rejected support at a time. Combining all
@@ -573,12 +600,13 @@ class OnlinePct:
                     not rejection_score(r)[0] and r[3].get('recovery_eligible',True)]
         best=next((r for r in sorted(repairable,key=rejection_score)
                    if not allow_partial or recovery.available(recovery.requirement(
-                       (*r[2][:2],r[2][2]+self.reference_height))['missing'])),None)
+                       (*r[2][:2],r[2][2]+self.reference_height),tolerance)['missing'])),None)
         focused=list(best[3].get('unknown_blockers',())) if best else []
         if allow_partial and not views and not pending:
             for point,stamp in progress['progress_candidates'].items():
-                if self._arrival_geometry((*point[:2],point[2]+self.reference_height),.15)[2]!=stamp:continue
-                requirement=recovery.requirement((*point[:2],point[2]+self.reference_height))
+                if self._arrival_geometry((*point[:2],point[2]+self.reference_height),tolerance)[2]!=stamp:continue
+                if recovery.known_drop((*point[:2],point[2]+self.reference_height)):continue
+                requirement=recovery.requirement((*point[:2],point[2]+self.reference_height),tolerance)
                 if requirement['unsafe'] or not recovery.available(requirement['missing']):continue
                 if any(math.dist(point[:2],p[:2])<.30 for p in views):continue
                 views.append([*point,math.atan2(point[1]-ground[1],point[0]-ground[0])])
@@ -613,8 +641,45 @@ class OnlinePct:
                 for key in columns.get(tuple(map(int,self.map.indices(point))),()))])
         return result
 
+    def _floor_candidate_view(self, version, cid, xyz, ground, yaw, require_visibility=False):
+        """Validate the proposal's physical scope, independently of query cursors."""
+        index=self.map.frontier_index;model=index.observation_model
+        saved=model.preview_attempts.get((version,cid,tuple(xyz),yaw))
+        if saved is None:
+            saved=next((attempt for key,attempt in reversed(model.preview_attempts.items())
+                        if key[1:]==(cid,tuple(xyz),yaw)),None)
+        if saved is not None:
+            members=index.remaining_floor_members({k:saved.members[k] for k in saved.local
+                                                   if k in saved.members})
+            fast=saved.fast
+        elif index.floor_query is not None and cid in index.floor_query_members:
+            members={k for k in index.floor_query_members[cid] if k in index.nodes}
+            fast=index.floor_query[2]
+        else:
+            # A missing proposal context says nothing about physical visibility.
+            # Let the scheduler rediscover it instead of rejecting the station.
+            return dict(ready=False,reason='floor_candidate_context_missing',gain=0)
+        if not members:return dict(ready=False,reason='frontier_resolved',gain=0)
+        if index.failed_floor_stance(members,ground):
+            return dict(ready=False,reason='failed_observation_station',gain=0)
+        gain=0
+        if fast or require_visibility:
+            _,gain=model.floor_view(members,ground,yaw)
+            if gain<1:return dict(ready=False,reason='no_visible_frontier',gain=gain)
+        return dict(ready=True,reason='ready' if require_visibility else 'available',gain=gain)
+
     def observation_task(self, buffer, version, operation, cid, xyz, yaw, half_angle, blockers=None):
         self.prepare(buffer,version)
+        if operation=='floor_approach_arrived':
+            moved=bool(blockers and math.dist(xyz[:2],blockers[0][:2])>=max(half_angle,1e-6))
+            safe=moved and self._admission(xyz)['ready']
+            cluster=self.map.frontier_index.task_cluster(cid)
+            if safe and cluster is not None and self.map.frontier_index.failed_floor_stance(
+                    cluster['members'],self._measured_ground(xyz)):
+                return dict(ready=False,reason='approach_repeats_failed_station',retry_records=0)
+            removed=self.map.frontier_index.retry_after_approach(cid) if safe else 0
+            return dict(ready=safe,reason='approach_observation_retry' if safe else 'approach_no_safe_progress',
+                        retry_records=removed)
         if operation.startswith('support_recovery_'):
             state=self._support_recovery()
             if operation=='support_recovery_permit':
@@ -622,10 +687,12 @@ class OnlinePct:
                 return state.permit(xyz,blockers[0],blockers[1],blockers[2:])
             points=state.points(xyz,blockers)
             if operation=='support_recovery_begin':
+                if state.known_drop(xyz):return dict(ready=False,reason='support_known_drop')
                 if not state.available(points):return dict(ready=False,reason='support_gap_exhausted')
                 if points:state.begin(points)
                 return dict(ready=True,reason='support_gap_tracked')
             if operation=='support_recovery_available':
+                if state.known_drop(xyz):return dict(ready=False,reason='support_known_drop')
                 if self._arrival_area(xyz,.15,None)['ready']:
                     return dict(ready=True,reason='support_parking_ready')
                 return dict(ready=state.available(points),reason='support_gap_availability')
@@ -650,7 +717,7 @@ class OnlinePct:
         model=self.map.frontier_index.observation_model
         ground=np.asarray(xyz,dtype=float)-[0,0,self.reference_height]
         if operation in ('begin','begin_flat','begin_floor','begin_forward','floor_attempt',
-                         'floor_recovery_attempt','validate_fast_view','floor_execution_failed',
+                         'floor_recovery_attempt','floor_view_available','validate_fast_view','floor_execution_failed',
                          'arm','finish'):
             # A crouched or pitched body is not a new support surface. Use
             # the same measured G as scheduling; arrival still validates the
@@ -693,14 +760,39 @@ class OnlinePct:
             return model.pose_search._arrival_stop(xyz,s.robot_radius+s.safety_margin+half_angle)[2]
         if operation=='navigation_dependency':
             return self._navigation_dependency(xyz,blockers)
+        if operation.startswith('floor_retire:pct_partial_'):
+            reason=operation.split(':',1)[1]
+            count=self.map.frontier_index.retire_floor_route(cid,reason)
+            return dict(ready=reason in {'pct_partial_goal_known_obstacle','pct_partial_known_barrier',
+                                       'pct_partial_without_unknown_evidence','pct_partial_unknown_gap_insufficient'},
+                        reason='floor_route_retired' if count else 'floor_route_already_changed',
+                        retired_members=count)
+        if operation=='floor_comparison_reset':
+            for search in self.map.frontier_index.floor_view_searches.values():
+                search.compared_poses.clear()
+            return dict(ready=True,reason=operation)
+        if operation=='floor_compare_exclude':
+            search=self.map.frontier_index.floor_view_searches.get(cid)
+            if search is not None:search.compared_poses.add(tuple(ground))
+            return dict(ready=search is not None,reason=operation)
         if operation=='floor_preview_attempt':
             # A global comparison query can replace the local query cursor.
             # Preserve each proposal's task snapshot without arming it.
-            attempt=self.map.frontier_index.begin_floor_attempt(cid)
+            index=self.map.frontier_index
+            scope=model.preview_scopes.get(cid)
+            members=index.floor_query_members.get(cid)
+            if scope is not None and scope[0] is index.floor_query and scope[1] is members:
+                attempt=scope[2]
+            else:
+                attempt=index.begin_floor_attempt(cid)
+                if attempt is not None:
+                    model.preview_scopes[cid]=(index.floor_query,members,attempt)
+                    while len(model.preview_scopes)>256:model.preview_scopes.pop(next(iter(model.preview_scopes)))
             if attempt is not None:
                 key=(version,cid,tuple(xyz),yaw)
                 model.preview_attempts[key]=attempt
-                while len(model.preview_attempts)>12:model.preview_attempts.popitem(last=False)
+                while len(model.preview_attempts)>self.map.settings.floor_preview_cache_size:
+                    model.preview_attempts.popitem(last=False)
             return dict(ready=attempt is not None,reason='floor_attempt_previewed')
         if operation=='floor_compare_view':
             # Preview another already generated direction without rejecting a
@@ -724,12 +816,13 @@ class OnlinePct:
                 if pose in excluded or pose in search.rejected:continue
                 body=np.asarray((*pose[:2],pose[2]+self.reference_height))
                 found=self.observation_poses(xyz,(0.,0.,yaw),targets,
-                    stances=[(body,0,True)],tolerance=.15,max_results=1)
+                    stances=[(body,0,True)],tolerance=search.tolerance,max_results=1)
                 view=found['views'].get(tuple(body))
                 if view is None or not np.any(np.all(np.abs(view['visible_targets']-target)<=1e-7,axis=1)):
                     continue
+                score=dict(band_score=list(search.band_scores[pose])) if search.band_search else {}
                 return dict(ready=True,reason='floor_comparison_view',region=list(pose),
-                            yaw=float(view['yaw']),gain=int(view['gain']))
+                            yaw=float(view['yaw']),gain=int(view['gain']),**score)
             return dict(ready=False,reason='no_comparison_direction')
         if operation=='blocker_available':
             ready=model.blocker_review.available(ground)
@@ -762,6 +855,11 @@ class OnlinePct:
         if operation in ('floor_reject_view','floor_reject_view_timeout'):
             ready=self.map.frontier_index.reject_floor_view(cid,xyz,operation.endswith('_timeout'),blockers or (),half_angle)
             return dict(ready=ready,reason=operation)
+        if operation=='floor_reject_route':
+            origin=blockers[0][:3] if blockers else xyz
+            ready=self.map.frontier_index.reject_floor_route(cid,
+                np.asarray(xyz)-[0.,0.,self.reference_height],origin)
+            return dict(ready=ready,reason='floor_station_route_deferred')
         if operation=='stair_step_progress':
             views,_,pending=self._support_views(ground,.25,ground[2]+.005)
             return dict(ready=bool(views),reason='upward_support_ready' if views else
@@ -795,12 +893,26 @@ class OnlinePct:
                       for record in m.surface_observation.observed(xy,after=serial,kind='ground'))
             return dict(ready=fresh,fresh=fresh,
                         reason='stair_view_observed' if fresh else 'stair_view_no_local_returns')
+        if operation=='floor_view_available':
+            return self._floor_candidate_view(version,cid,xyz,ground,yaw)
         if operation in ('floor_attempt','floor_recovery_attempt'):
             attempt=model.floor_attempt
             if operation=='floor_attempt' or attempt is None or attempt.cluster!=cid:
                 attempt=model.preview_attempts.pop((version,cid,tuple(xyz),yaw),None)
+                if attempt is None:
+                    old=next((key for key in reversed(model.preview_attempts)
+                              if key[1:]==(cid,tuple(xyz),yaw)),None)
+                    if old is not None:
+                        saved=model.preview_attempts.pop(old)
+                        index=self.map.frontier_index
+                        remaining=index.remaining_floor_members(saved.members)
+                        local=index.remaining_floor_members({k:saved.members[k] for k in saved.local
+                                                             if k in saved.members})
+                        if local:
+                            attempt=replace(saved,members={k:index.nodes[k] for k in remaining},local=local)
                 if attempt is None:attempt=self.map.frontier_index.begin_floor_attempt(cid)
             model.preview_attempts.clear()
+            model.preview_scopes.clear()
             self.map.frontier_index.clear_floor_view_search(cid)
             if operation=='floor_attempt' and attempt is not None and attempt.fast:
                 visible,_=model.floor_view(attempt.local,ground,yaw)
@@ -809,16 +921,17 @@ class OnlinePct:
                 # Pin only the physical members this dispatched view promised,
                 # preserving boundary/source identities across split/relabel.
                 members={k:attempt.members[k] for k in attempt.local if k in attempt.members}
-                attempt=replace(attempt,members=members,local=set(members))
+                attempt=replace(attempt,members=members,local=set(members),planned_pose=tuple(ground))
+                index=self.map.frontier_index
+                if index.failed_floor_stance(members,ground):
+                    return dict(ready=False,reason='failed_observation_station',floor_attempt='unchanged')
+                attempt=replace(attempt,failures=max(attempt.failures,
+                    index.probe_failure_count(members,attempt.floor,attempt.max_attempts)))
             model.floor_attempt=model.dispatched_attempt=attempt
             model.resolved_dispatch=None
             return dict(ready=attempt is not None and bool(attempt.local),reason='floor_attempt_recorded')
         if operation=='validate_fast_view':
-            index=self.map.frontier_index;s=self.map.settings
-            members=index.floor_query_members.get(cid,())
-            _,gain=model.floor_view(members,ground,yaw)
-            ready=gain>=1
-            return dict(ready=ready,reason='ready' if ready else 'no_visible_frontier',gain=gain)
+            return self._floor_candidate_view(version,cid,xyz,ground,yaw,require_visibility=True)
         if operation=='floor_execution_failed':
             attempt=model.task.get('floor_attempt') if model.task is not None else model.floor_attempt
             outcome=(self.map.frontier_index.settle_floor_attempt(attempt,True,tuple(ground))
@@ -826,7 +939,8 @@ class OnlinePct:
             return dict(ready=outcome in ('first_no_progress','deferred','blacklisted','cluster_changed'),
                         reason=operation,floor_attempt=outcome)
         if operation in ('floor_no_observation','floor_observer_timeout','floor_disconnected','floor_route_timeout',
-                         'floor_no_route','floor_missing_connection','floor_known_barrier','floor_missing_observation'):
+                         'floor_no_route','floor_missing_connection','floor_known_barrier','floor_missing_observation',
+                         'floor_view_occluded'):
             index=self.map.frontier_index
             attempt=model.floor_attempt
             if attempt is not None and attempt.cluster==cid:
@@ -914,22 +1028,47 @@ class OnlinePct:
         not after a single provisional endpoint has already been chosen.
         """
         options=dict(options or {})
+        # Ordinary observation navigation must name a genuinely admitted
+        # stance. Missing viewpoints never become frontier-center goals.
+        if options.get('require_observation'):
+            self.prepare(buffer,version)
+            heading=options.get('heading')
+            if heading is None:heading=math.atan2(target[1]-start[1],target[0]-start[0])
+            arrival=self._arrival_area(target,float(options.get('xy_tolerance',.15)),heading)
+            if not arrival['ready']:
+                return 'observation_target_unqualified',[],dict(arrival_area=arrival,
+                    navigation_outcome='blocked',final_target=list(target))
         reason,route,metadata=self.plan(buffer,version,start,target,options.get('floor'),
             goal_height_tolerance=.02,collect_blockers=True,dense=True,
-            budget=options.get('budget'),allow_partial=True,
+            budget=options.get('budget'),allow_partial=bool(options.get('allow_partial',True)),
             minimum_stop_ground=options.get('minimum_stop_ground'),navigation_options=options)
+        if reason=='pct_partial_route' and metadata.get('anchor_search',{}).get('timed_out'):
+            # A compute deadline is not proof that complete navigation failed
+            # because of unknown space. Retry rather than dispatch a prefix.
+            reason='pct_planning_timeout';route=[]
+            metadata.update(partial=False,partial_candidate_rejected=True)
+        if reason=='pct_partial_route':
+            from .partial_progress import admit_partial
+            permission=admit_partial(self,start,target,route,metadata,options)
+            metadata['partial_admission']=permission
+            if not permission['ready']:
+                metadata.update(partial=False,partial_candidate_rejected=True,unknown_blockers=[])
+                reason='pct_'+permission['reason'];route=[]
+                if (permission['reason']=='partial_without_unknown_evidence' and
+                        metadata.get('anchor_search',{}).get('timed_out')):reason='pct_planning_timeout'
+            else:metadata['unknown_blockers']=permission['unknown_blockers']
         if (reason=='pct_unsafe_start' and options.get('startup_contacts') and
                 self._startup_escape(start,target,options,metadata)):
             reason,route='pct_startup_escape',[list(target)]
         parking=metadata.get('target_parking',{})
-        if reason!='ok' and not parking.get('ready',True):
+        if reason!='ok' and not metadata.get('partial_candidate_rejected') and not parking.get('ready',True):
             metadata['unknown_blockers']=self.map.merge_unknown_blockers(
                 list(metadata.get('unknown_blockers',[]))+list(parking.get('unknown_blockers',[])),start)
         arrival=metadata.get('arrival_area',{})
-        if reason!='ok' and not arrival.get('ready',True):
+        if reason!='ok' and not metadata.get('partial_candidate_rejected') and not arrival.get('ready',True):
             metadata['unknown_blockers']=self.map.merge_unknown_blockers(
                 list(metadata.get('unknown_blockers',[]))+list(arrival.get('unknown_blockers',[])),start)
-        if not route and reason!='pct_planning_timeout' and metadata.get('complete_rejection'):
+        if not route and reason!='pct_planning_timeout' and not metadata.get('partial_candidate_rejected') and metadata.get('complete_rejection'):
             reason=metadata['complete_rejection']
         outcome='start_recovery' if reason=='pct_startup_escape' else 'complete' if reason=='ok' else 'partial' if reason=='pct_partial_route' else (
             'invalid_start' if reason=='pct_unsafe_start' else
@@ -994,6 +1133,8 @@ class OnlinePct:
         ground_goal[2] -= self.reference_height
         options=navigation_options or {}
         tolerance=float(options.get('xy_tolerance',.15))
+        continuous=bool(self.map.settings.continuous_stances and
+            np.linalg.norm(np.asarray(self.map.position((0,*self.map.indices(ground_goal))))-ground_goal[:2])>1e-7)
         def stopping(point,complete=False):
             body=(*point[:2],point[2]+self.reference_height)
             search=self.map.frontier_index.observation_model.pose_search
@@ -1010,6 +1151,13 @@ class OnlinePct:
             return result['ready'],revision
         def complete_check(points):
             body=np.asarray(points[-1],float).copy();body[2]+=self.reference_height-.5
+            if continuous:
+                from .continuous_stances import terminal_connection
+                endpoint=body-[0.,0.,self.reference_height]
+                if not terminal_connection(self.map,endpoint,ground_goal,floor):
+                    metadata['complete_rejection']='continuous_terminal_connection'
+                    return False
+                body=np.asarray(target,float).copy()
             ready,_=stopping(body-[0.,0.,self.reference_height],complete=True)
             result=dict(ready=ready,reason='navigation_parking_ready' if ready else 'navigation_stop_constraint')
             if ready and options.get('require_observation',False):
@@ -1034,7 +1182,7 @@ class OnlinePct:
                                   collect_blockers=collect_blockers, dense=dense, deadline=deadline,
                                   allow_partial=allow_partial,stop_check=stopping,accept_goal=accept_goal,
                                   minimum_stop_ground=minimum_stop_ground,
-                                  complete_check=complete_check if navigation_options is not None else None)
+                                  complete_check=complete_check if navigation_options is not None or continuous else None)
         metadata['anchor_search'] = self.planner.search_diagnostics
         if collect_blockers:
             metadata['unknown_blockers']=self.planner.search_diagnostics.get('unknown_blockers',[])
@@ -1050,6 +1198,13 @@ class OnlinePct:
         if not np.isfinite(route).all():
             return 'pct_invalid_route', [], metadata
         partial=self.planner.search_diagnostics.get('partial',False)
+        if continuous and not partial:
+            from .continuous_stances import terminal_connection
+            end=route[-1]-[0.,0.,self.reference_height]
+            if not terminal_connection(self.map,end,ground_goal,floor):
+                return 'pct_continuous_terminal_connection',[],metadata
+            if np.linalg.norm(route[-1]-target)>1e-7:route=np.vstack((route,np.asarray(target,float)))
+            metadata['continuous_terminal']=dict(endpoint=list(target),connection_start=(end+[0.,0.,self.reference_height]).tolist())
         metadata['partial']=partial
         metadata['final_target']=list(target)
         metadata['segment_target']=route[-1].tolist()
@@ -1058,6 +1213,125 @@ class OnlinePct:
     def recovery_targets(self, buffer, version, start):
         self.prepare(buffer,version)
         return self.map.target_candidates(start,self.reference_height)
+
+    def prepare_reference(self,buffer,version,start,path,options):
+        """One committed-map read, no A*, no whole-map export or copying."""
+        from .reference_path import adaptive_reference
+        self.prepare(buffer,version)
+        m,s=self.map,self.map.settings
+        deadline=time.monotonic()+float(options['budget_ms'])*.001
+        floor=options.get('floor');cache={}
+        def admission(point):
+            if time.monotonic()>=deadline:raise TimeoutError()
+            key=tuple(round(float(v),7) for v in point)
+            if key not in cache:cache[key]=self._admission(point,floor=floor)
+            return cache[key]
+        # PCT already supplies the robot envelope. Extend that disk only by
+        # the requested extra margin; never inflate its inflated costs again.
+        radius=s.robot_radius+s.safety_margin+float(options['obstacle_margin'])
+        def near(point):
+            check=admission(point)
+            if not check['ready']:return True  # missing evidence preserves geometry
+            for x,y,_ in m.footprint_cells(point,radius):
+                if time.monotonic()>=deadline:raise TimeoutError()
+                row=m.footprint_support(check['layer'],x,y,check['ground_z'])
+                if row is None or row['unknown'] or row['solid']:return True
+            return False
+        def connection(a,b):
+            count=max(1,math.ceil(math.dist(a,b)/(s.resolution*.25)))
+            previous=None
+            for i in range(count+1):
+                point=tuple(a[k]+(b[k]-a[k])*i/count for k in range(3))
+                check=admission(point)
+                if not check['ready']:return False
+                ground=check['ground_z']
+                clearance=check.get('clearance')
+                if clearance is None:clearance=check.get('clearance_lower_bound')
+                ceiling=ground+clearance if clearance is not None else math.inf
+                if previous is not None and (abs(ground-previous[0])>s.step_max+1e-5 or
+                        min(ceiling,previous[1])-max(ground,previous[0])+1e-7<s.minimum_clearance):return False
+                previous=ground,ceiling
+            return True
+        points,stats=adaptive_reference(path,start,float(options['spacing']),float(options['corner_degrees']),
+            near,connection,deadline,height_epsilon=s.surface_noise_tolerance)
+        stats.update(map_version=version,checked_positions=len(cache),near_radius=radius)
+        return points,stats
+
+    def reference_geometry_queries(self,buffer,version,preferred_clearance,floor=None,deadline=None):
+        """Read-only local evidence queries; caller owns a committed-map lock.
+
+        Clearance is to real wall/column voxel boundaries at the physical body
+        height band. Subtract the existing envelope ONCE, not inflated costs.
+        Unknown/support gaps are handled by admission, never cleared or copied.
+        """
+        self.prepare(buffer,version)
+        m,s=self.map,self.map.settings
+        radius=s.robot_radius+s.safety_margin
+        admissions={};gaps={};walls={};obstacle_centers={}
+        def admission(point):
+            if deadline is not None and time.monotonic()>=deadline:raise TimeoutError()
+            key=tuple(round(float(v),7) for v in point)
+            if key not in admissions:admissions[key]=self._admission(point,floor=floor)
+            return admissions[key]
+        def clearance(point):
+            key=tuple(round(float(v),7) for v in point)
+            if key in gaps:return gaps[key]
+            check=admission(point)
+            if not check['ready']:return None
+            ground=check['ground_z'];cx,cy=map(int,m.indices(point))
+            region=(cx,cy,round(float(ground),7))
+            if region not in obstacle_centers:
+                # Only collect the small influencing column window once per
+                # cell/physical G. Avoid recomputing every empty voxel's world
+                # position for every curve sample; no full-map export/index.
+                span=math.ceil((radius+preferred_clearance)/s.resolution)+1;centers=[]
+                for x in range(cx-span,cx+span+1):
+                    for y in range(cy-span,cy+span+1):
+                        if deadline is not None and time.monotonic()>=deadline:raise TimeoutError()
+                        wall_key=(x,y,region[2])
+                        if wall_key not in walls:walls[wall_key]=m.body_obstacle((x,y),ground) is not None
+                        if walls[wall_key]:centers.append(m.position((0,x,y)))
+                obstacle_centers[region]=np.asarray(centers,dtype=float).reshape(-1,2)
+            centers=obstacle_centers[region];distance=preferred_clearance
+            if len(centers):
+                delta=np.maximum(np.abs(centers-np.asarray(point[:2]))-s.resolution*.5,0.)
+                distance=min(distance,float(np.linalg.norm(delta,axis=1).min())-radius)
+            gaps[key]=distance
+            return distance
+        def connection(a,b):
+            # Refined vertices retain their original physical G. Do not step
+            # onto a different tread just because the ordinary step bound fits.
+            for p in (a,b):
+                c=admission(p)
+                if not c['ready'] or abs(c['ground_z']-(p[2]-self.reference_height))>s.surface_noise_tolerance+1e-7:
+                    return False
+            count=max(1,math.ceil(math.dist(a,b)/(s.resolution*.25)))
+            previous=None
+            for i in range(count+1):
+                p=tuple(a[k]+(b[k]-a[k])*i/count for k in range(3));c=admission(p)
+                if not c['ready']:return False
+                ground=c['ground_z'];height=c.get('clearance')
+                if height is None:height=c.get('clearance_lower_bound')
+                if height is None:return False  # Need the same committed evidence throughout.
+                ceiling=ground+height
+                if previous is not None and (abs(ground-previous[0])>s.step_max+1e-5 or
+                        min(ceiling,previous[1])-max(ground,previous[0])+1e-7<s.minimum_clearance):return False
+                previous=ground,ceiling
+            return True
+        return clearance,connection
+
+    def optimize_reference(self,buffer,version,start,path,options):
+        """Optional geometry only; the old subsequence-only API stays intact."""
+        from .reference_geometry import GeometryOptions,refine_geometry
+        cfg=GeometryOptions(**{k:options[k] for k in
+            ('preferred_clearance','max_offset','budget_ms','iterations') if k in options})
+        cfg.validate()
+        deadline=time.monotonic()+cfg.budget_ms*.001
+        clearance,connection=self.reference_geometry_queries(buffer,version,cfg.preferred_clearance,options.get('floor'),deadline)
+        points,stats=refine_geometry(path,clearance,connection,self.map.settings.resolution,
+            self.map.settings.surface_noise_tolerance,cfg)
+        stats.update(map_version=version,velocity_planning=False)
+        return points,stats
 
     def route_ready(self,buffer,version,start,path,floor=None,tolerance=.15):
         """Recheck a retained native route without another A* search or new evidence."""
@@ -1074,6 +1348,8 @@ class OnlinePct:
         for raw in path:
             point=np.asarray(raw,float)
             if point.shape!=(3,) or not np.isfinite(point).all():return reject('invalid_point')
+            if floor is not None and abs(point[2]-self.reference_height-floor[0])>floor[1]+1e-7:
+                return reject('route_height_outside_floor')
             check=self._admission(point,floor=floor)
             if not check['ready']:return reject('vertex:'+check['reason']+':'+str(tuple(point)))
             xy=m.indices(point)
@@ -1089,7 +1365,9 @@ class OnlinePct:
             # the same accessor, step and shared-clearance contract as A*;
             # SCAN separately validates continuous motion and swept footprint.
             n=max(1,int(math.ceil(np.linalg.norm(point[:2]-prior[:2])/(s.resolution*.25))))
-            for i in (range(1,n) if old is None else ()):
+            offgrid=(np.linalg.norm(np.asarray(m.position((0,*m.indices(point))))-point[:2])>1e-7 or
+                     np.linalg.norm(np.asarray(m.position((0,*m.indices(prior))))-prior[:2])>1e-7)
+            for i in (range(1,n) if old is None or offgrid else ()):
                 sample=prior+(point-prior)*(i/n)
                 if not self._admission(sample,floor=floor,height_tolerance=s.step_max)['ready']:return reject('edge_interior:'+str(tuple(sample)))
             old=xy,row[1],row[4];prior=point
@@ -1243,6 +1521,11 @@ class OnlinePct:
         return ('pct_'+reason,[],metadata) if reason else ('ok',[list(start),list(target)],metadata)
 
     def plan_shift(self, buffer, version, start, target):
+        # Compatibility entry: all short-motion terrain certificates share
+        # this read-only implementation; no A* or normal start_ready admission.
+        return self.check_escape_corridor(buffer,version,start,target)
+
+    def check_escape_corridor(self, buffer, version, start, target):
         self.prepare(buffer,version)
         a,b=np.asarray(start),np.asarray(target)
         length=np.linalg.norm((b-a)[:2])
@@ -1256,9 +1539,14 @@ class OnlinePct:
         # The short-action executor starts braking 7 cm before the target.
         early=self._admission(b-(b-a)*(.07/length))
         metadata['early_stop_check']=early
-        if not goal['ready'] or not early['ready']:
+        # Certify a small stopping overshoot too; SCAN may need this space
+        # while draining a lateral/backward short action.
+        overshoot=b+(b-a)*(.05/length)
+        extra=self._admission(overshoot)
+        metadata['overshoot_check']=extra
+        if not goal['ready'] or not early['ready'] or not extra['ready']:
             return 'pct_unsafe_shift_stop',[],metadata
-        reason=self._reverse_check([a,b],level=first['ground_z'],
+        reason=self._reverse_check([a,overshoot],level=first['ground_z'],
                                    level_failure='shift_exceeds_step',
                                    height_tolerance=min(.16,self.map.settings.step_max))
         return ('pct_'+reason,[],metadata) if reason else ('ok',[list(start),list(target)],metadata)

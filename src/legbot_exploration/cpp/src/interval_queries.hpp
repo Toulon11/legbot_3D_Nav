@@ -19,11 +19,11 @@ struct IntervalQueries {
   Keys disk;
   int reach=0;
   int size;
-  double origin, spacing, tolerance, step, share;
+  double origin, spacing, tolerance, step, share, minimum;
   bool layout=false;
   IntervalQueries(int b, double z0, double dh, double tol, double max_step, double open_share,
-                  std::vector<std::tuple<int,int,double,bool>> disk)
-    : footprint(std::move(disk)),size(b),origin(z0),spacing(dh),tolerance(tol),step(max_step),share(open_share) {
+                  std::vector<std::tuple<int,int,double,bool>> disk,double min_clearance)
+    : footprint(std::move(disk)),size(b),origin(z0),spacing(dh),tolerance(tol),step(max_step),share(open_share),minimum(min_clearance) {
     for(auto [dx,dy,w,in_disk]:footprint)if(in_disk){
       this->disk.emplace(dx,dy);reach=std::max({reach,std::abs(dx),std::abs(dy)});
     }
@@ -82,6 +82,13 @@ struct IntervalQueries {
     if(at==c->obstacles.begin())return nullptr;--at;
     return at->first-1e-7<=z && z<=at->second+1e-7?&*at:nullptr;
   }
+  const std::pair<double,double> *body_obstacle(int x,int y,double ground) const {
+    const auto *c=column(x,y);if(!c||!std::isfinite(ground))return nullptr;
+    const double low=ground+std::max(step,tolerance),high=ground+minimum;
+    auto at=std::lower_bound(c->obstacles.begin(),c->obstacles.end(),std::make_pair(high-1e-7,-std::numeric_limits<double>::infinity()));
+    if(at==c->obstacles.begin())return nullptr;--at;
+    return at->second>low+1e-7?&*at:nullptr;
+  }
   struct Row {char *p=nullptr;bool blocked=false;explicit operator bool() const{return p||blocked;}};
   double value(Row r,Field f) const {
     if(!r.p){
@@ -97,26 +104,20 @@ struct IntervalQueries {
     if(r.blocked && (f==F_solid||f==F_solid_hard||f==F_hard))return true;
     return bit(r.p,f);
   }
-  Row observed(int x,int y,double z) const {
-    const auto c=column(x,y);const bool blocked=obstacle(x,y,z)!=nullptr;
-    if(!c)return {};
-    auto at=std::lower_bound(c->passages.begin(),c->passages.end(),z-1e-7,
-        [](const Passage &p,double cut){return p.ground<cut;});
-    if(at!=c->passages.begin()){
-      --at;
-      if(z<at->upper-1e-7){
-        Row row{cell(at->layer,x,y),false};
-        if(row.p && !(bit(row.p,F_interval_node)&&std::isnan(number(row.p,F_C))&&
-                       !std::isfinite(number(row.p,F_C_clear)))){
-          const double g=value(row,F_G),u=value(row,F_C);
-          if(!flag(row,F_unknown)&&std::isfinite(g)&&!std::isnan(u)&&u>g&&z>g+1e-7&&
-              (std::isfinite(u)?z<u-1e-7:z<=g+share+1e-7))return {row.p,blocked};
-        }
-      }
+  Row observed(int k,int x,int y) const {
+    const double z=origin+k*spacing;
+    const bool blocked=obstacle(x,y,z)!=nullptr;
+    Row row{cell(k,x,y),false};
+    if(row.p){
+      const double g=value(row,F_G),u=value(row,F_C);
+      if(!flag(row,F_unknown)&&std::isfinite(g)&&!std::isnan(u)&&u>g&&z>g+1e-7&&
+          (std::isfinite(u)?z<u-1e-7:z<=g+share+1e-7))return {row.p,body_obstacle(x,y,g)!=nullptr};
     }
     return {nullptr,blocked};
   }
-  Row observed(int k,int x,int y) const {return observed(x,y,origin+k*spacing);}
+  Row observed(int x,int y,double z) const {
+    return observed(static_cast<int>(std::floor((z-origin)/spacing+1e-7)),x,y);
+  }
   using Record=std::tuple<int,double,double,std::int64_t>;
   std::vector<std::pair<XY,std::vector<Record>>> directory(const Keys &keys) {
     std::vector<std::pair<XY,std::vector<Record>>> result;result.reserve(keys.size());
@@ -141,75 +142,63 @@ struct IntervalQueries {
     return result;
   }
   int owner(double ground) const {return static_cast<int>(std::floor((ground-origin+1e-7)/spacing))+1;}
-  Row tread(int k,int x,int y,double reference) const {
-    const auto blocked=obstacle(x,y,origin+k*spacing);const auto c=column(x,y);
-    if(!blocked||!c)return {};
-    const double limit=step+1e-7;
-    auto at=std::lower_bound(c->supports.begin(),c->supports.end(),reference-limit);
-    for(;at!=c->supports.end()&&*at<=reference+limit;++at){
-      if(*at<blocked->second-1e-7)continue;
-      auto row=observed(owner(*at),x,y);const double cost=value(row,F_terrain_cost);
-      if(row&&!flag(row,F_solid)&&!flag(row,F_unknown)&&0<=cost&&cost<=20)return row;
+  Row step_support(int k,int x,int y,double reference) const {
+    const auto c=column(x,y);Row best;double distance=step+1e-7;
+    if(!c||!std::isfinite(reference))return {};
+    for(const auto &p:c->passages){
+      if(p.layer==k)continue;
+      const auto row=observed(p.layer,x,y);const double cost=value(row,F_terrain_cost);
+      const double gap=std::abs(value(row,F_G)-reference);
+      if(row.p&&!flag(row,F_solid)&&!flag(row,F_unknown)&&gap<=distance){
+        best=row;distance=gap;
+      }
     }
-    return {};
+    return best;
+  }
+  double comparison_height(int x,int y,double reference) const {
+    const auto *c=column(x,y);if(!c)return NAN;
+    double result=NAN,distance=2*step+tolerance+1e-7;
+    for(const auto &p:c->passages){
+      const double gap=std::abs(p.ground-reference);
+      if(p.upper-std::max(p.ground,reference)+1e-7>=minimum&&gap<=distance){result=p.ground;distance=gap;}
+    }
+    return result;
+  }
+  Row tread(int k,int x,int y,double reference) const {
+    const auto blocked=body_obstacle(x,y,reference);
+    if(!blocked)return {};
+    const auto upper=step_support(k,x,y,reference);
+    return upper&&value(upper,F_G)>=blocked->second-1e-7?upper:Row{};
   }
   Row support(int k,int x,int y,double reference) const {
-    auto c=column(x,y);Row best;double distance=std::numeric_limits<double>::infinity();
-    if(c && std::isfinite(reference)){
-      const double limit=2*step+1e-7;
-      auto at=std::lower_bound(c->supports.begin(),c->supports.end(),reference-limit);
-      for(;at!=c->supports.end()&&*at<=reference+limit;++at){
-        auto row=observed(owner(*at),x,y);double d=std::abs(value(row,F_G)-reference);
-        if(row&&!flag(row,F_unknown)&&d<distance){best=row;distance=d;}
-      }
-      if(best)return best;
-    }
-    auto row=observed(k,x,y);
-    if(obstacle(x,y,origin+k*spacing)){
-      auto upper=std::isfinite(reference)?tread(k,x,y,reference):Row{};return upper?upper:row;
-    }
-    if(row&&(!std::isfinite(reference)||std::abs(value(row,F_G)-reference)<=step+1e-7)){
-      if(value(row,F_passage_cost)<50||!std::isfinite(value(row,F_C)))return row;
-      auto upper=tread(k,x,y,reference);return upper?upper:row;
-    }
-    if(row&&!flag(row,F_solid)&&std::abs(value(row,F_G)-reference)>2*step+1e-7)row={};
-    best={};distance=std::numeric_limits<double>::infinity();
-    for(int cut:{k-1,k+1}){
-      auto r=observed(cut,x,y);const double d=std::abs(value(r,F_G)-reference);
-      if(r&&d<=2*step+1e-7&&d<distance){best=r;distance=d;}
-    }
-    return best?best:row;
+    const auto row=observed(k,x,y);
+    if(row&&!flag(row,F_solid)&&(!std::isfinite(reference)||std::abs(value(row,F_G)-reference)<=step+1e-7))return row;
+    const auto upper=step_support(k,x,y,reference);return upper?upper:row;
   }
   std::pair<double,std::string> state(int k,int x,int y) const {
-    auto row=observed(k,x,y);
+    const auto row=observed(k,x,y);
     if(!row||flag(row,F_unknown))return {50.,"missing_support"};
-    if(flag(row,F_solid))return {50.,obstacle(x,y,origin+k*spacing)?"known_obstacle":
-        value(row,F_passage_cost)>=50?"insufficient_clearance":"terrain_limit"};
-    if(value(row,F_inflated_terrain_cost)<0)return {50.,"unassessed"};
-    const double ground=value(row,F_G);
-    if(!obstacle_tiles.empty())for(int bx=Grid::div(x-reach,size);bx<=Grid::div(x+reach,size);++bx)
-      for(int by=Grid::div(y-reach,size);by<=Grid::div(y+reach,size);++by){
-        auto found=obstacle_tiles.find({bx,by});if(found==obstacle_tiles.end())continue;
-        for(auto [ox,oy]:found->second)if(disk.count({ox-x,oy-y})&&
-            obstacle(ox,oy,origin+k*spacing)&&!tread(k,ox,oy,ground))
-          return {50.,"known_obstacle_footprint"};
-      }
-    const double cost=value(row,F_inflated_terrain_cost);
-    if(!flag(row,F_hard)&&cost<=20)return {cost,"ready"};
-    const double cut=origin+k*spacing;
-    const bool seam=std::min(std::abs(cut-ground),std::abs(cut-spacing-ground))<=2*step+1e-7&&
-        (layers.count(k-1)||layers.count(k+1));
-    const double terrain=value(row,F_terrain_cost);
-    if(!(flag(row,F_unknown_hard)||flag(row,F_solid_hard))||!seam||!(0<=terrain&&terrain<=20))
-      return {flag(row,F_hard)?50.:cost,flag(row,F_unknown_hard)?"missing_footprint":"terrain_limit"};
-    double result=terrain;std::string reason="terrain_limit";
+    const double ground=value(row,F_G),terrain=value(row,F_terrain_cost);
+    if(flag(row,F_solid))return {50.,(row.blocked||body_obstacle(x,y,ground))?"known_obstacle":"insufficient_clearance"};
+    if(terrain<0)return {50.,"unassessed"};
+    if(terrain>20)return {terrain,"terrain_limit"};
+    double cost=terrain;
     for(const auto &[dx,dy,weight,in_disk]:footprint){
+      const auto hit=body_obstacle(x+dx,y+dy,ground);
+      if(hit){if(in_disk)return {50.,"known_obstacle_footprint"};cost=std::max(cost,50.*weight);}
+      if(!in_disk)continue;
       const auto near=support(k,x+dx,y+dy,ground);
-      if(in_disk&&(!near||flag(near,F_unknown)||flag(near,F_solid)))
-        return {50.,near&&flag(near,F_solid)?"known_obstacle_footprint":"missing_footprint"};
-      if(near)result=std::max(result,weight*value(near,F_terrain_cost));
+      if(!near||flag(near,F_unknown)||!std::isfinite(value(near,F_G))){
+        const double measured=comparison_height(x+dx,y+dy,ground);
+        return {50.,std::isfinite(measured)&&std::abs(measured-ground)>step+1e-7?"terrain_limit":"missing_footprint"};
+      }
+      if(std::abs(value(near,F_G)-ground)>step+1e-7)return {50.,"terrain_limit"};
+      if(flag(near,F_solid)||value(near,F_C)+1e-7<ground+minimum)return {50.,"insufficient_clearance"};
+      const double other=value(near,F_terrain_cost);
+      if(other<0)return {50.,"unassessed"};
+      if(other>20)return {other,"terrain_limit"};
     }
-    return {result,result<=20?"ready":reason};
+    return {cost,cost<=20?"ready":"known_obstacle_footprint"};
   }
   std::vector<std::tuple<QueryKey,double,std::string>> states(const std::vector<QueryKey> &keys) const {
     std::vector<std::tuple<QueryKey,double,std::string>> result;result.reserve(keys.size());
@@ -234,23 +223,7 @@ struct IntervalQueries {
             std::isfinite(ground)&&!std::isnan(upper)&&ground+1e-7<cut&&cut<upper-1e-7&&
             value(row,F_inflated_terrain_cost)>=0.&&
             (!filtered||std::abs(ground-height)<=band+1e-7);
-        bool ready=false;
-        if(eligible){
-          const double terrain=value(row,F_terrain_cost);
-          const bool seam=(layers.count(k-1)||layers.count(k+1))&&
-              (bit(p,F_unknown_hard)||bit(p,F_solid_hard))&&0<=terrain&&terrain<=20.&&
-              std::min(std::abs(ground-cut),std::abs(ground-cut+spacing))<=2*step+1e-7;
-          if(seam)ready=state(k,cx,cy).first<=20.;
-          else if(!bit(p,F_hard)&&value(row,F_inflated_terrain_cost)<=20.){
-            ready=true;
-            if(!obstacle_tiles.empty())for(int ox=Grid::div(cx-reach,size);ox<=Grid::div(cx+reach,size)&&ready;++ox)
-              for(int oy=Grid::div(cy-reach,size);oy<=Grid::div(cy+reach,size)&&ready;++oy){
-                auto walls=obstacle_tiles.find({ox,oy});if(walls==obstacle_tiles.end())continue;
-                for(auto [wx,wy]:walls->second)if(disk.count({wx-cx,wy-cy})&&
-                    obstacle(wx,wy,cut)&&!tread(k,wx,wy,ground)){ready=false;break;}
-              }
-          }
-        }
+        bool ready=eligible&&state(k,cx,cy).first<=20.;
         out(x,y)=ready;
       }
     }
@@ -269,7 +242,7 @@ struct IntervalQueries {
       int k=0;std::pair<double,std::string> s{-1.,""};
       if(source){k=owner(ground);s=state(k,x,y);}
       result.emplace_back(XY{x,y},bool(row),source,ground,row.p?identity(row.p):0,s.first,
-          bool(row)&&(flag(row,F_solid)||terrain>=50.),k,s.second);
+          bool(row)&&flag(row,F_solid),k,s.second);
     }
     return result;
   }

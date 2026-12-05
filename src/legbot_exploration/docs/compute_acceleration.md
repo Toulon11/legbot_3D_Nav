@@ -1,5 +1,117 @@
 # CPU/CUDA 批量计算
 
+## 2026-12-03：观测站位合批
+
+普通平层观测带搜索现在把正常搜索已经生成、尚未验收的站位放入有界候选池，
+最多汇合 `pct_floor_observer_batch_clusters`（默认4）个簇，每簇最多
+`pct_floor_observer_batch_poses`（默认16）个站位。不会为凑GPU批量提前搜索远簇，
+已经在CPU验收的站位会退出这个数值队列，不反向重复计算。
+
+每个站位只打包自身实际关联的前沿及候选朝向，使用不等长的“视角—目标”配对数组，
+不构造不同簇之间无关的笛卡尔积。GPU计算安装雷达坐标变换、距离、视场及量程，
+通过初筛的射线共享一次局部占据区间打包/上传，再调用既有遮挡内核。
+实际支撑、净空、停车范围、最终接受视角的公共验收及任务/路线调度仍在CPU；
+GPU提供筛选上界，不能凭GPU未发现障碍就授权停车。
+大批量停车足迹可复用原有 `_prime_stops` / `reduce_stops` 接口，
+但保留 `pct_gpu_min_stop_items` 阈值，未强迫小整数归约使用GPU。
+
+同地图代次内复用视角数值结果及原有逐点验收缓存。点云证据、地图/前沿版本、
+共享查询高度切片或相关参数变化时，数值队列/筛选缓存失效；
+最终验收缓存继续按真实支撑和射线依赖检查。队列与数值缓存受簇数/站位数限制，
+没有复制整张PCT地图，没有改簇优先级、动态距离带、A*或运动控制。
+
+新增可配置参数（`config/multi_layer_map.yaml`）：
+
+| 参数 | 默认值 | 作用 |
+|---|---:|---|
+| `pct_floor_observer_batch_enabled` | true | 启用已有候选合批 |
+| `pct_floor_observer_batch_clusters` | 4 | 跨簇队列上限 |
+| `pct_floor_observer_batch_poses` | 16 | 每簇准备站位数上限 |
+| `pct_floor_observer_batch_budget_fraction` | 0.25 | 准备工作使用剩余查询预算的比例 |
+| `pct_gpu_min_observer_pairs` | 32768 | 新视角/目标对达到此量才自动用GPU |
+| `pct_gpu_min_observer_ray_pairs` | 4096 | FOV之后的有效射线启用GPU阈值 |
+
+阈值同时受已有GPU内存预算限制。小批量直接CPU；已缓存视角不为扩大距离带重新计算。
+数值边界交回原标量判定。`observer_fields`、`observer_occlusion` 的计算统计包含
+CPU打包、上传/下载字节数；`pct_observer_batch_prepared/poses/pairs/ms` 暴露当轮合批状态。
+`prepared`表示数值筛选已准备，不等于最终站位已被安全接纳。
+
+验证工具：
+
+```bash
+PYTHONPATH=build/legbot_exploration:src/pct_planner/planner/scripts \
+  ./tools/pct_python tools/benchmark_observer_batches.py --repeats 3 --json /tmp/observer_batches.json
+PYTHONPATH=build/legbot_exploration:src/pct_planner/planner/scripts \
+  ./tools/pct_python tools/benchmark_frontier_observer_queries.py --repeats 3 --json /tmp/frontier_queries.json
+```
+
+第一项包含合批打包、传输和公共停车/视角验收；第二项还包含实际前沿查询、
+观测带生成与连续多个簇的查询。均在计时区间之外构图，比较前后簇、站位、朝向及失败判定。
+需要分别看遮挡与开阔、小批量与大批量，不能用射线内核或一批全部受遮挡视角的提速比例
+推算完整楼栋探索耗时。实测大批量遮挡验收有明显收益，开阔或小批量完整查询未证明统一提速。
+曾尝试提前展开多个簇，端到端测试发现额外几何工作使查询变慢，已移除该做法。
+诊断、原始回放与验证见 `log/observer_gpu_batch_20261203/`。
+
+## 2026-12-03：前沿簇的小变化维护
+
+前沿簇仍按水平八邻接精确维护。本轮减少“大簇、少量变化”的重复工作：
+
+- 同一簇的局部增删通过局部连通证书后，只替换变化的空间片段、修改新增/删除成员的映射；远处片段及其观测缓存继续复用。无法确认局部连通、真实分裂或多簇合并时，仍使用原来的精确处理。
+- 拓扑不变的高度或支撑来源变化，不再删除并重插整个簇。缓存簇内按XY排序的成员引用及坐标数组，少量高度变化只更新对应行；仅来源变化时复用几何，仍更新版本并使依赖的观测缓存失效。
+- 代表点仍为原规则：按物理坐标逐轴中位数，取最近的真实成员，平局按原字典序处理；不是改成质心。成员显示采样、计数和任务优先级不变。重复XY输入保留一般去重路径；大批量变化一次性整理，避免连续插入退化。
+- 全局提交只写入真正改变归属的成员，不再为每个刷新簇重复写入全部成员。
+
+新增工作量诊断：`cluster_metadata_members`为重算几何摘要的成员数，`cluster_membership_writes`为切片簇索引写入数，`cluster_delta_updates`为通过局部证书的更新数，`fragment_members_processed`和`fragments_reused`为片段整理量及复用数。它们补充原来的BFS访问数，不能仅凭BFS访问少就断言整个更新便宜。
+
+这部分的主要开销是Python集合、映射与重复整理，本轮在CPU减少重复工作，没有新增GPU连通聚类。每个普通簇额外保留坐标数组和成员引用，约32字节/成员的数组及引用载荷（不含对象头）；不是复制PCT地形地图。旧几何不被新提交原地修改。
+
+同输入CPU隔离测试，3次中位数、含簇目录提交、无cProfile：8000成员簇追加一格10.96→1.37ms，高度更新6.48→0.66ms，仅来源变化6.51→0.41ms；81帧簇编号、成员、代表点、显示及物理任务关系一致。真实分裂和大合并未获得稳定明显收益；最终整图45帧也一致，小图初始更新135.63→135.54ms，没有显著整轮收益，不能外推为楼栋任务提速。完整结果与既有测试失败的基准核对见`log/frontier_optimization_20261203/实施与验证.txt`。
+
+```bash
+source tools/env.sh
+PYTHONPATH=build/legbot_exploration:src/pct_planner/planner/scripts:$PYTHONPATH \
+  ./tools/pct_python tools/benchmark_frontier_updates.py \
+  --reference-root log/frontier_optimization_20261203 --repeats 3 \
+  --json /tmp/frontier_updates.json
+```
+
+2026-12-03新增：实测射线净空遍历可在CUDA执行，`pct_gpu_min_ray_points`默认8192。GPU用有界的单帧临时体素标记合并实际射线穿过的体素，再下载排序后的索引，用原生C++压缩成原有列区间。它不是第二张累计地图，不推断无回波方向为空闲，也不恢复SCAN预测障碍。
+
+射线端点体素不清空，边/角点零长度接触不生成证据；负坐标、非默认分辨率和量程截断沿用原规则。CPU仍拥有物理表面身份、有序融合与累计证据。设备内存预算不足、批次小或数值比较接近边界时，明确回退规范CPU遍历；强制CUDA也保留不支持条件的CPU处理，真正的设备执行错误仍报错。auto设备错误记录后回退，不提交半份GPU证据。
+
+`compute.phases.trace_free_columns`及`compute.totals.trace_free_columns`记录采用的后端、上传/设备/下载/压缩耗时、次数和CPU回退原因。设备计时不等于整轮加速：传输和CPU压缩必须一起比较。旧CPU路径保留，`native_updates=False`仍可使用原Python射线参考。
+
+本轮还清理了区间图中计算后立即被覆写的旧水平面噪声筛选，以及恒为1的方向数组；固定切片兼容接口、成熟冻结/Welford顺序和墙柱实际合并规则保持。变更前完整Python包保存在`log/gpu_cleanup_20261203/reference_mapping/`。
+
+回放命令：
+
+```bash
+source tools/env.sh
+PYTHONPATH=build/legbot_exploration:src/pct_planner/planner/scripts:$PYTHONPATH \
+  ./tools/pct_python tools/benchmark_pct_rays.py --repeats 3 \
+  --json log/gpu_cleanup_20261203/ray_benchmark.json
+PYTHONPATH=build/legbot_exploration:src/pct_planner/planner/scripts:$PYTHONPATH \
+  ./tools/pct_python tools/benchmark_pct_optimization.py \
+  --reference-root log/gpu_cleanup_20261203 --repeats 3 --sensor-rays --resolution 0.2 \
+  --json log/gpu_cleanup_20261203/mapping_paired.json
+```
+
+GPU验证需设备对进程可见；CTests为独立CuPy测试配置了本地CUDA运行库路径，不能依赖其他测试碰巧提前加载NVRTC。详细数值及验证边界以本轮`实施与验证.txt`和最终JSON为准，不将合成初始构图收益外推为四层任务用时收益。
+
+本机RTX 5070最终配对回放，0.2m、预热后3轮中位数，包含传输和CPU区间压缩：
+
+| 同输入任务 | 本轮优化前 | 本轮优化后 |
+|---|---:|---:|
+| 32768条实测端点射线的净空遍历，CPU对CUDA | 66.94 ms | 1.54 ms |
+| 18432条输入射线的初始整图更新，auto | 148.54 ms | 130.76 ms |
+| 73728条输入射线的初始整图更新，auto | 206.26 ms | 155.10 ms |
+
+射线单算子的90组结果及整图27帧结果一致；小批次局部更新未获得一致显著收益，继续自动使用CPU。整图比较包含融合、构图和前沿，不含机器人运动或完整楼栋任务。
+
+量化记录器的参数快照也做了清理：每个待读取节点只创建List/Get两个RPC客户端，完成后销毁；请求超时、响应不完整时清理并重试，避免闲置客户端长期占用ROS等待集合。记录器启动参数`parameter_snapshot_timeout`默认3秒、`parameter_snapshot_retry_period`默认1秒；`diagnostics.parameter_snapshots`记录完成数、超时和存活客户端数。七个节点实际读取完成后客户端数归零，比较条件验证通过。短仿真采样中记录器CPU从约54%降到45%（100%为一核）；两次物理仿真并非相同消息回放，不能将此当作严格整机性能对照。
+
+剩余热点主要是CPU逐点证据融合、区间目录/前沿维护，以及高频ROS状态处理。进一步优化应先减少重复索引和数据分配，再考虑连续数组的原生批处理；有顺序和身份依赖的证据融合不直接改成无序GPU归约。小规模安全查询、任务调度和RPC管理继续在CPU，避免GPU传输反而增加延迟。
+
 2026-11-30：在线 `IntervalLayerMap` 接入可选 CUDA 派生计算。`BatchCompute` 提供统一计算契约；不是切换回旧版固定高度切片建图。CPU 继续拥有实测证据、区间身份和任务状态，PCT A* 仍是唯一全局搜索入口，完整路径优先和失败时最大推进规则不变。
 
 ## 已实现的计算链
@@ -23,6 +135,7 @@ GPU 不推断缺失地面，不改变当前雷达 Z 的已知/未知判定，也
 | `pct_gpu_min_query_items` | 32768 | 候选/目标对及射线批量阈值 |
 | `pct_gpu_min_stop_items` | 524288 | 停车足迹格归约阈值，避免小整数归约的传输开销 |
 | `pct_gpu_min_points` | 32768 | 点云分组阈值 |
+| `pct_gpu_min_ray_points` | 8192 | 实际观测射线净空遍历阈值 |
 | `pct_gpu_memory_mb` | 512 | 每张地图 CuPy 内存池上限 |
 
 `auto` 在后台预热 CUDA；设备未就绪、小批量、内存预算或邻域条件不满足时继续用 CPU。自动模式发生设备计算错误，会记录具体错误并回退 CPU；强制 `cuda` 模式对 CUDA 初始化/执行错误直接报错，便于诊断。不支持的邻域形状仍明确使用 CPU。

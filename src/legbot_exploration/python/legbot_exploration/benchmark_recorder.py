@@ -24,6 +24,8 @@ from .benchmark_metrics import ExperimentMetrics, SurfaceCoverage, ResultWriter,
 from .surface_update_stream import SurfaceUpdateStream
 from .benchmark_reference import build_reference, save_reference, REFERENCE_VERSION
 from .comparison_metrics import ComparisonTrial, SensorPairs, load_protocol, digest, protocol_digest, parameter_audit
+from .parameter_snapshots import ParameterSnapshots
+from .literature_metrics import pct_summary,MEASUREMENT_SCHEMA
 
 
 def asset_hash(path):
@@ -53,6 +55,7 @@ class BenchmarkRecorder(Node):
         root=Path(parameter('result_directory',str(default_result_root()))).expanduser()
         self.wall_start=time.monotonic();self.ready=False;self.pose=None;self.status={};self.closed=False
         self.map_versions=set()
+        self.visualization_sequences=set()
         self.partial=bool(parameter('partial_run',False))
         self.immediate=bool(parameter('start_immediately',False))
         self.reference_height=float(parameter('robot_reference_height',.32))
@@ -162,6 +165,7 @@ class BenchmarkRecorder(Node):
             for path in (bringup/'config').glob('*.yaml'):
                 common_assets['legbot_bringup/config/'+path.name]=asset_hash(path)
         self.writer=ResultWriter(root,dict(created_at_utc=datetime.now(timezone.utc).isoformat(),
+            measurement_schema=MEASUREMENT_SCHEMA,
             method=method,localization_source=source,world=self.world,
             world_sha256=asset_hash(self.world) if self.world else None,
             git_head=commit,source_hashes={str(p.relative_to(package)):asset_hash(p) for p in sorted(paths)},
@@ -195,13 +199,16 @@ class BenchmarkRecorder(Node):
             self.create_subscription(Bool,'/go2/demo_ready',self.on_ready,retained),
             self.create_subscription(String,'/exploration/status',self.on_status,retained),
             self.create_subscription(String,'/exploration/layers/status',self.on_map_status,retained),
-            self.create_subscription(PointCloud2,self.cloud_topic,self.on_surfaces,retained),
             self.create_subscription(OccupancyGrid,'/exploration/coverage_grid',self.on_grid,retained),
             self.create_subscription(String,'/exploration/planning_results',lambda m:self.event('planning',m),events),
             self.create_subscription(String,'/exploration/execution_feedback',lambda m:self.event('execution',m),events)]
         if self.surface_stream is not None:
             self.subscriptions_owned.append(self.create_subscription(String,self.updates_topic,
                 self.on_surface_update,QoSProfile(depth=100,durability=DurabilityPolicy.TRANSIENT_LOCAL)))
+        elif self.coverage_source=='pct_surfaces':
+            # Legacy recorder input only. Delta-based metrics must not even
+            # deserialize the large, independently delayed RViz point cloud.
+            self.subscriptions_owned.append(self.create_subscription(PointCloud2,self.cloud_topic,self.on_surfaces,retained))
         if self.comparison is not None:
             self.pairs=SensorPairs(self.protocol['sensors'],self.protocol['sensor_pair_queue'],self.comparison_cloud)
             for sensor in self.protocol['sensors']:
@@ -211,7 +218,11 @@ class BenchmarkRecorder(Node):
                         lambda message,n=name:self.on_comparison_cloud(n,message),qos_profile_sensor_data),
                     self.create_subscription(Odometry,sensor['pose_topic'],
                         lambda message,n=name:self.on_comparison_sensor_pose(n,message),qos_profile_sensor_data)])
-        self.parameter_clients={};self.parameter_pending=set();self.runtime_parameters={}
+        self.runtime_parameters={}
+        self.parameter_snapshotter=ParameterSnapshots(self,
+            [] if self.protocol is None else self.protocol['runtime_parameter_nodes'],self.runtime_parameters,
+            parameter_json,float(parameter('parameter_snapshot_timeout',3.)),
+            float(parameter('parameter_snapshot_retry_period',1.)))
         self.summary_pub=self.create_publisher(String,'/exploration/benchmark',retained)
         self.create_service(Trigger,'/exploration/benchmark/finish',self.finish_service)
         self.timer=self.create_timer(1.,self.sample,clock=Clock(clock_type=ClockType.STEADY_TIME))
@@ -233,6 +244,10 @@ class BenchmarkRecorder(Node):
         if value.get('state')!=self.status.get('state'):
             self.writer.event('state',self.now_sim(),dict(state=value.get('state'),paused=value.get('paused')))
         self.status=value;self.maybe_start()
+        if self.comparison is not None:
+            boundary=('controller_begin_return' if value.get('mission',{}).get('returning') else
+                'controller_complete' if value.get('state') in ('mission_complete','exploration_complete','pct_region_complete','current_region_complete') else None)
+            if boundary:self.comparison.mark_exploration_end(self.now_sim(),time.monotonic(),boundary)
         # Ordinary-window closure must see coverage through the controller's
         # committed version; RViz full-snapshot throttling cannot freeze stale area.
         end=value.get('pct_floor',{}).get('ordinary_ended_sim')
@@ -258,11 +273,22 @@ class BenchmarkRecorder(Node):
 
     def on_map_status(self,message):
         value=json.loads(message.data);self.metrics.map_status=value
+        # Visual jobs complete independently, including when the map version
+        # has stopped changing. Count each completed job once, never as compute.
+        sequence=value.get('visualization_sequence',0)
+        if sequence and sequence not in self.visualization_sequences:
+            self.visualization_sequences.add(sequence)
+            for field in ['visualization_render_ms','visualization_publish_ms','visualization_age_ms']:
+                if isinstance(value.get(field),(int,float)):
+                    self.metrics.timings['map_'+field].append(value[field])
         version=value.get('version')
         if version in self.map_versions:return
         self.map_versions.add(version)
         for key,field in [('map_publish_ms','update_ms'),('map_lock_held_ms','lock_held_ms')]:
             if isinstance(value.get(field),(int,float)):self.metrics.timings[key].append(value[field])
+        for field in ['algorithm_update_ms','algorithm_preprocess_ms','export_capture_ms','coverage_publish_ms']:
+            if isinstance(value.get(field),(int,float)):
+                self.metrics.timings['map_'+field].append(value[field])
         for field in ['build_ms','frontier_update_ms']:
             v=value.get('pct_map',{}).get(field)
             if isinstance(v,(int,float)):self.metrics.timings['map_'+field].append(v)
@@ -297,26 +323,7 @@ class BenchmarkRecorder(Node):
         self.pairs.put(name,1,stamp.sec*10**9+stamp.nanosec,(p.x,p.y,p.z))
 
     def capture_parameters(self):
-        """Read parameter services asynchronously; no shell calls in callbacks."""
-        if self.protocol is None:return
-        from rclpy.parameter_client import AsyncParameterClient
-        from rclpy.parameter import parameter_value_to_python
-        for node in self.protocol['runtime_parameter_nodes']:
-            if node in self.runtime_parameters or node in self.parameter_pending:continue
-            if node not in self.parameter_clients:self.parameter_clients[node]=AsyncParameterClient(self,node)
-            client=self.parameter_clients[node]
-            if not client.services_are_ready():continue
-            self.parameter_pending.add(node)
-            def listed(future,n=node,c=client):
-                try:
-                    names=future.result().result.names
-                    def received(result):
-                        try:self.runtime_parameters[n]={k:parameter_json(parameter_value_to_python(v)) for k,v in zip(names,result.result().values)}
-                        except Exception as error:self.get_logger().warning('Parameter snapshot: '+str(error))
-                        finally:self.parameter_pending.discard(n)
-                    c.get_parameters(names).add_done_callback(received)
-                except Exception:self.parameter_pending.discard(n)
-            client.list_parameters([],depth=0).add_done_callback(listed)
+        self.parameter_snapshotter.tick()
 
     def on_surfaces(self,message):
         if self.coverage_source!='pct_surfaces' or self.surface_stream is not None:return
@@ -408,11 +415,24 @@ class BenchmarkRecorder(Node):
         response.message=str(self.writer.prefix.with_suffix('.json'));return response
 
     def extras(self):
-        return dict(comparison_metrics=None if self.comparison is None else self.comparison.summary(),
+        return dict(pct_planning_metrics=pct_summary(self.metrics.plans.values()),
+            comparison_metrics=None if self.comparison is None else self.comparison.summary(),
             comparison_conditions=None if self.protocol is None else parameter_audit(self.protocol,self.runtime_parameters,self.method),
             comparison_sensor_pairing=None if self.comparison is None else self.pairs.summary(),
             runtime_parameters=self.runtime_parameters,
+            parameter_snapshots=self.parameter_snapshotter.summary(),
             compute_status=self.metrics.map_status.get('pct_map'),
+            map_timing=(None if self.metrics.map_status.get('timing_schema')!=2 else dict(
+                schema=2,
+                algorithm_updates=self.metrics.map_status.get('algorithm_updates'),
+                algorithm_total_ms=self.metrics.map_status.get('algorithm_update_total_ms'),
+                algorithm_mean_ms=(self.metrics.map_status.get('algorithm_update_total_ms',0)/
+                    self.metrics.map_status['algorithm_updates'] if self.metrics.map_status.get('algorithm_updates') else None),
+                algorithm_max_ms=self.metrics.map_status.get('algorithm_update_max_ms'),
+                scopes=dict(algorithm='accepted_frame_preprocessing_plus_fusion_through_commit_excludes_lock_wait',
+                    export='changed_buffer_capture_and_coverage_telemetry',
+                    visualization='snapshot_render_and_rviz_publish',
+                    system='wall_time_cpu_and_end_to_end_include_all_work'))),
             coverage_export=(None if self.surface_stream is None else dict(
             version=self.surface_stream.version,epoch=self.surface_stream.epoch,
             synchronized=self.surface_stream.synchronized,gaps=self.surface_stream.gaps,
@@ -424,6 +444,7 @@ class BenchmarkRecorder(Node):
 
     def finalize(self,reason):
         if self.closed:return
+        self.parameter_snapshotter.close()
         if self.comparison is not None:self.comparison.finish(self.now_sim(),time.monotonic())
         self.metrics.finish(reason,time.monotonic(),self.now_sim())
         self.writer.event('finished',self.now_sim(),dict(reason=reason))

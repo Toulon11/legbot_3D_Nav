@@ -25,6 +25,7 @@ void SCANReplanFSM::goalStoppingCallback(const std_msgs::msg::String::ConstShare
 }
 void SCANReplanFSM::goalRequestCallback(const scan_planner::msg::GoalRequest::ConstSharedPtr &msg) {
   if(!msg)return;
+  if(observation_owner_ && observation_owner_->blocksNavigation()) {pending_request_=*msg;return;}
   const auto &target=msg->target;
   const auto stamp=static_cast<std::uint64_t>(target.header.stamp.sec)*1000000000ULL+target.header.stamp.nanosec;
   if(!stamp || stamp<=active_goal_stamp_ns_ || stamp<=completed_goal_stamp_ns_ || stamp<=stopping_goal_stamp_ns_)return;
@@ -60,7 +61,7 @@ void SCANReplanFSM::goalRequestCallback(const scan_planner::msg::GoalRequest::Co
     for(const auto &p:msg->reference_points) {
       geometry_msgs::msg::PoseStamped pose;pose.header=target.header;pose.pose.position=p;pose.pose.orientation.w=1.;path->poses.push_back(pose);
     }
-    pathCallback(path);
+    processReferencePath(path,msg->preprocess_reference);
   }
 }
 void SCANReplanFSM::publishGoalFailure(const char *reason) {

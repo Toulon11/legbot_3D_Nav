@@ -227,6 +227,7 @@ class FrontierObservers:
         """
         index=self._index();s=index.map.settings
         pose=tuple(map(float,base))
+        if index.failed_floor_stance(members,pose):return []
         if pose in rejected or abs(pose[2]-floor[0])>floor[1]+1e-7:return []
         if any(len(p)==3 and math.dist(p[:2],pose[:2])<=s.observation_revisit_radius and
                abs(p[2]-pose[2])<=s.step_max for p in completed):return []
@@ -260,7 +261,20 @@ class FrontierObservers:
         self.last_views={};self.last_unreachable=0
         if (base is not None and minimum_distance>0 and floor is not None and
                 continuation is None and ascent_limits is None and admission is not None):
-            current=self._current_stance(members,base,completed,floor,physical,admission,rejected,deadline,minimum_gain)
+            # Checking the current stance is useful once, but retrying full
+            # footprint/blind-zone tests at every submillimetre odom pose can
+            # consume each work slice before the saved station cursor runs.
+            probe=True
+            if direction_search is not None and direction_search.band_search:
+                witness=index.floor_observer_evidence(direction_search)[:2]
+                moved=(direction_search.stationary_base is None or
+                       math.dist(base[:2],direction_search.stationary_base[:2])>=admission[2])
+                probe=moved or direction_search.stationary_probe!=witness
+                if probe:
+                    direction_search.stationary_probe=witness
+                    direction_search.stationary_base=tuple(base)
+            current=(self._current_stance(members,base,completed,floor,physical,admission,rejected,deadline,minimum_gain)
+                     if probe else [])
             if current:
                 self.geometry_ms=1000*(time.monotonic()-began)-self.visibility_ms
                 self.geometry_ms=max(0.,self.geometry_ms)
@@ -271,6 +285,7 @@ class FrontierObservers:
         connectivity = connectivity if connectivity is not None else index.map.connectivity
         choices = {}
         terrain = {}
+        band_data = {}
         self.last_views = {}
         unreachable = set()
         for (fid, k), group in sorted(groups.items()):
@@ -315,20 +330,39 @@ class FrontierObservers:
                     continue
                 if direction_search is not None:
                     selected=direction_search.direction_poses
-                    if selected is not None and point not in selected:
+                    if not direction_search.band_search and selected is not None and point not in selected:
                         continue
-                    margin=min(float(data[n,5]),max(s.robot_radius+s.safety_margin,s.ground_lidar_min_range)+.15)
-                    range_reserve=(admission[2] if admission is not None else .15)+s.resolution/math.sqrt(2.)
-                    radial=math.sqrt(max(0.,(s.ground_lidar_min_range+range_reserve)**2-
-                        (s.observer_reference_height+s.ground_lidar_z)**2))+s.ground_lidar_x
-                    score=(float(data[n,3])<radial,-margin,float(data[n,4]))
-                    terrain[point]=min(terrain.get(point,(True,math.inf,math.inf)),score)
+                    if direction_search.band_search:
+                        band_data[point]=data[n].copy()
+                    else:
+                        margin=min(float(data[n,5]),max(s.robot_radius+s.safety_margin,s.ground_lidar_min_range)+.15)
+                        range_reserve=(admission[2] if admission is not None else .15)+s.resolution/math.sqrt(2.)
+                        radial=math.sqrt(max(0.,(s.ground_lidar_min_range+range_reserve)**2-
+                            (s.observer_reference_height+s.ground_lidar_z)**2))+s.ground_lidar_x
+                        score=(float(data[n,3])<radial,-margin,float(data[n,4]))
+                        terrain[point]=min(terrain.get(point,(True,math.inf,math.inf)),score)
                 choices[point] = min(choices.get(point, math.inf), float(rank[n]))
         def order(p):
             level=ascent_limits is not None and p[2]-base[2]<ascent_limits[1]
             return level,choices[p],p
 
-        if direction_search is not None and direction_search.direction_poses is None:
+        if direction_search is not None and direction_search.band_search:
+            from .pct_observation_bands import observation_bands
+            tolerance=admission[2] if admission is not None else .15
+            signature=(frozenset((key,index.nodes[key]) for key in members),frozenset(band_data),s,
+                       None if base is None else tuple(np.round(np.asarray(base)/s.resolution).astype(int)))
+            if signature!=direction_search.band_signature:
+                points,scores,diagnostics=observation_bands(index,members,
+                    np.asarray(list(band_data.values())).reshape(-1,6),base,tolerance)
+                direction_search.direction_poses=tuple(points)
+                direction_search.band_scores=scores
+                direction_search.band_diagnostics=diagnostics
+                direction_search.band_signature=signature
+            ordered=[pose for pose in direction_search.direction_poses if pose in choices and pose not in rejected]
+            # The station cost is local center distance, not the old 1.5 m
+            # preferred radius or gain/travel mixture. Native routes rank later.
+            choices={pose:direction_search.band_scores[pose][1] for pose in ordered}
+        elif direction_search is not None and direction_search.direction_poses is None:
             cx,cy=direction_search.direction_center
             sectors={}
             # A direction is spent on an actual parking-qualified stance,
@@ -360,7 +394,11 @@ class FrontierObservers:
                 ranked=list(dict.fromkeys(preferred+ranked+remaining))[:direction_search.pose_limit]
             direction_search.direction_poses=tuple(ranked)
             choices={pose:choices[pose] for pose in direction_search.direction_poses}
-        ordered = sorted(choices,key=order)
+        if direction_search is None or not direction_search.band_search:
+            ordered = sorted(choices,key=order)
+        failed_stations=index.failed_floor_stations(members)
+        if failed_stations:
+            ordered=[p for p in ordered if not index.failed_floor_stance(members,p,failed_stations)]
         self.last_unreachable = len(unreachable)
         self.geometry_ms=1000*(time.monotonic()-began)
         if not ordered:
@@ -382,14 +420,31 @@ class FrontierObservers:
         if admission is None:
             engine=model.pose_search
             admission=(engine.observation_poses,engine._arrival_geometry,.15,True)
-        return self._safe_views(ordered,choices,seeds,done,search,admission,rejected,
+        if direction_search is not None and direction_search.band_search and s.floor_observer_batch_enabled:
+            engine=model.pose_search
+            tolerance=admission[2]
+            usable=max(0.,index.radius-tolerance-s.resolution/math.sqrt(2.))
+            jobs=[]
+            for pose in ordered[:s.floor_observer_batch_poses]:
+                near=(np.linalg.norm(seeds[:,:2]-pose[:2],axis=1)<=usable)&(abs(seeds[:,2]-pose[2])<=s.step_max)
+                if near.any():jobs.append((np.asarray(pose)+[0.,0.,s.observer_reference_height],seeds[near]))
+            engine.pool_observers(direction_search.cluster,jobs,tolerance,deadline)
+            direction_search.batch_prepared_count=max(direction_search.batch_prepared_count,
+                sum(engine._observer_field_key(np.asarray(point),targets,tolerance) in engine._observer_fields
+                    for point,targets in jobs))
+            self.phase_ms['observer_batch_prepare_ms']=engine.observer_batch_stats.get('total_ms',0.)
+        result=self._safe_views(ordered,choices,seeds,done,search,admission,rejected,
                                 minimum_gain,deadline,base,visibility_started,order,
                                 None,
-                                floor is not None and continuation is None,direction_search)
+                                floor is not None and continuation is None,direction_search,
+                                minimum_distance,window,failed_stations)
+        if direction_search is not None and direction_search.band_search and s.floor_observer_batch_enabled:
+            model.pose_search.retire_observer_jobs(direction_search.cluster,direction_search.tested_poses)
+        return result
 
     def _safe_views(self, ordered, costs, seeds, done, search, admission, rejected,
                     minimum_gain, deadline, base, began, order, ascent_yaw, prefer_gain,
-                    direction_search=None):
+                    direction_search=None,minimum_distance=0.,candidate_window=None,failed_stations=()):
         index=self._index()
         m,model=index.map,index.observation_model
         find_poses,geometry,tolerance,allow_new=admission
@@ -397,25 +452,28 @@ class FrontierObservers:
               else direction_search.direction_results)
         views={}
         computed=False
-        for pose in ordered:
-            if pose in rejected:
+        stopped_at=None
+        for at,pose in enumerate(ordered):
+            if pose in rejected or index.failed_floor_stance((),pose,failed_stations):
                 continue
             coarse=search['scores'].get(pose)
             if coarse is not None and coarse<minimum_gain:
                 continue
             prior=memo.get(pose)
             body=tuple(np.asarray(pose)+[0.,0.,m.settings.observer_reference_height])
-            stamp=geometry(body,tolerance)[2] if prior and (prior[1] or direction_search is None) else None
+            bands=direction_search is not None and direction_search.band_search
+            stamp=geometry(body,tolerance)[2] if prior and (prior[1] or direction_search is None or bands) else None
             reusable=prior and prior[0]==stamp and all(
                 model.ray_evidence(xy)==bands for xy,bands in prior[2].items())
-            if prior and direction_search is not None and prior[1] and not reusable:
+            if prior and direction_search is not None and not bands and prior[1] and not reusable:
                 continue
-            if reusable or (prior and direction_search is not None):
+            if reusable or (prior and direction_search is not None and not bands):
                 _,view,_,blockers=prior
             else:
                 if not allow_new or ((computed or direction_search is not None) and
                                      deadline is not None and time.monotonic()>=deadline):
                     self.pending=True
+                    stopped_at=at
                     break
                 computed=True
                 if direction_search is not None:
@@ -436,6 +494,8 @@ class FrontierObservers:
                 if (direction_search is not None and found.get('rejections') and
                         set(found['rejections'])=={'lidar_occluded'}):
                     direction_search.occluded_poses.add(pose)
+                elif bands:
+                    direction_search.occluded_poses.discard(pose)
                 for phase,elapsed in found.get('timing_ms',{}).items():
                     self.phase_ms[phase]=self.phase_ms.get(phase,0.)+elapsed
                 view=found['views'].get(body)
@@ -444,12 +504,52 @@ class FrontierObservers:
                 memo[pose]=(stamp,view,rays,blockers)
             if view:
                 views[pose]=view
-                if direction_search is not None or len(views)>=3:
+                if bands:
+                    if len(views)>=m.settings.floor_band_view_batch:
+                        stopped_at=at+1
+                        break
+                elif direction_search is not None or len(views)>=3:
                     break
-            elif blockers:
-                self.unknown_blockers=m.merge_unknown_blockers(self.unknown_blockers+blockers,pose if base is None else base)
+            else:
+                if bands and m.settings.continuous_stances:
+                    from .continuous_stances import PARKING_CONFLICTS,refine_stances
+                    stop=model.pose_search._arrival_stop(body,m.settings.robot_radius+m.settings.safety_margin+tolerance)[2]
+                    if stop.get('reason') in PARKING_CONFLICTS:
+                        extra=refine_stances(m,pose,m.settings.observer_reference_height)
+                        extra=[p for p in extra if p not in direction_search.band_scores and p not in rejected and
+                               (base is None or np.linalg.norm(np.subtract(p[:2],base[:2]))>=minimum_distance) and
+                               (candidate_window is None or ((np.asarray(p)>=candidate_window[0]-1e-8)&
+                                                            (np.asarray(p)<=candidate_window[1]+1e-8)).all())]
+                        if extra:
+                            from .pct_observation_bands import observation_bands
+                            data=np.asarray([(*p,1.,0.,1.) for p in extra])
+                            new,scores,_=observation_bands(index,direction_search.members,data,base,tolerance)
+                            direction_search.band_scores.update(scores)
+                            for p in new:costs[p]=scores[p][1]
+                            priority=lambda p:(direction_search.band_scores[p],p)
+                            ordered[at+1:]=sorted(ordered[at+1:]+new,key=priority)
+                            direction_search.direction_poses=tuple(sorted(set(direction_search.direction_poses)|set(new),key=priority))
+                if blockers:
+                    self.unknown_blockers=m.merge_unknown_blockers(self.unknown_blockers+blockers,pose if base is None else base)
         self.visibility_ms=1000*(time.monotonic()-began)
         self.last_views=views
+        if direction_search is not None and direction_search.band_search:
+            direction_search.prefiltered_count=max(direction_search.prefiltered_count,len(search['scores']))
+            rank=lambda p:(direction_search.band_scores[p],p)
+            result=sorted(views,key=rank)
+            if stopped_at is not None:
+                # Refinement may insert a better-ranked point after a view
+                # already examined. Only expose the certified prefix, so a
+                # full PCT route cannot hide a still-unchecked better stance.
+                unresolved=[p for p in ordered[stopped_at:] if p not in rejected and
+                    not index.failed_floor_stance((),p,failed_stations) and
+                    search['scores'].get(p,minimum_gain)>=minimum_gain]
+                if unresolved:
+                    bound=min(map(rank,unresolved))
+                    certified=[p for p in result if rank(p)<bound]
+                    if len(certified)<len(result):self.pending=True
+                    result=certified
+            return [list(pose) for pose in result[:m.settings.floor_band_view_batch]]
         return [list(pose) for pose in sorted(views,key=lambda p:(order(p)[0],
             observation_effort(costs[p],views[p]['gain']) if prefer_gain else
             costs[p]-.03*views[p]['gain'],p))]

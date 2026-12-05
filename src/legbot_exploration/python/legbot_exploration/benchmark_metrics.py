@@ -309,7 +309,15 @@ class ExperimentMetrics:
     def planning_result(self,event):
         key=tuple(event.get(k) for k in ('goal_id','attempt_id','planner','occupancy_version','layer_version'))
         if key in self.plans:return
-        self.plans[key]=dict(event)
+        record=dict(event)
+        # Compute each path once in this recorder process, not on every timer
+        # snapshot; retain compact metrics rather than all dense path points.
+        points=record.pop('route_xyz',None)
+        if points and event.get('usable') and not event.get('partial'):
+            from .literature_metrics import path_geometry
+            try:record['route_geometry']=path_geometry(points)
+            except (ValueError,TypeError):record['route_geometry_error']='invalid_geometry'
+        self.plans[key]=record
         elapsed=event.get('planning_ms')
         if isinstance(elapsed,(int,float)) and not isinstance(elapsed,bool) and math.isfinite(elapsed) and elapsed>=0:
             self.timings['planning_ms'].append(elapsed)
@@ -491,8 +499,10 @@ class ResultWriter:
         if extra and extra.get('coverage_export') is not None:
             result['accounting']['coverage_export']=extra['coverage_export']
         if extra:
+            if extra.get('pct_planning_metrics') is not None:
+                result['pct_planning_metrics']=extra['pct_planning_metrics']
             result['diagnostics']={k:extra[k] for k in ('resources','frontier_deferrals',
-                'frontier_deferral_peak_per_query','map_counters','compute_status') if k in extra}
+                'frontier_deferral_peak_per_query','map_counters','compute_status','map_timing','parameter_snapshots') if k in extra}
             result['diagnostics']['timing_ms']=summary.get('timing_ms',{})
             result['diagnostics']['data_quality']=summary.get('data_quality',{})
             if extra.get('comparison_metrics') is not None:

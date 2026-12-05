@@ -803,6 +803,7 @@ void GridMap::updateOccupancyCallback(const legbot::TimerEvent & /*event*/)
   //   ROS_WARN("Fusion: cur t = %lf, avg t = %lf, max t = %lf", (t2 - t1).toSec(),
   //            md_.fuse_time_ / md_.update_num_, md_.max_fuse_time_);
 
+  task_observation_at_=legbot::Time::now();
   md_.occ_need_update_ = false;
   md_.use_cloud_update_ = false;
 }
@@ -1297,4 +1298,86 @@ void GridMap::publishDepthCloud()
   pcl::toROSMsg(cloud, cloud_msg);
   cloud_msg.header.stamp = legbot::Time::now();
   depth_cloud_pub_.publish(cloud_msg);
+}
+
+// Task-only constrained exit admission. Never changes occupancy evidence.
+bool GridMap::escapeCorridor(const Eigen::Vector3d &start,const Eigen::Vector3d &target,double yaw,
+                            double *clearance,const EscapeCertificate *certificate,
+                            EscapeCertificate *admitted) {
+  const Eigen::Vector3d origin=certificate?certificate->origin:start;
+  const double original_yaw=certificate?certificate->yaw:yaw;
+  if(!start.allFinite() || !target.allFinite() || !origin.allFinite() ||
+     !std::isfinite(yaw) || !std::isfinite(original_yaw) ||
+     !mp_.collision_check_enabled_ || !isInMap(origin) || !isInMap(start) || !isInMap(target) ||
+     getInflateOccupancy(target,yaw)!=0)return false;
+  const double radius=mp_.double_cylinder_radius_,offset=mp_.double_cylinder_offset_;
+  const double reach=radius+offset+mp_.resolution_;
+  Eigen::Vector3d lo=origin.cwiseMin(start).cwiseMin(target),hi=origin.cwiseMax(start).cwiseMax(target);
+  lo-=Eigen::Vector3d(reach,reach,mp_.obstacles_inflation_z_up+mp_.resolution_);
+  hi+=Eigen::Vector3d(reach,reach,mp_.obstacles_inflation_z_down+mp_.resolution_);
+  Eigen::Vector3i a,b;posToIndex(lo,a);posToIndex(hi,b);boundIndex(a);boundIndex(b);
+  struct Obstacle {Eigen::Vector3i id;Eigen::Vector3d position;};
+  std::vector<Obstacle> obstacles;
+  for(int x=a.x();x<=b.x();++x)for(int y=a.y();y<=b.y();++y)for(int z=a.z();z<=b.z();++z) {
+    const Eigen::Vector3i id(x,y,z);
+    if(getOccupancy(id)!=1)continue;
+    Eigen::Vector3d p;indexToPos(id,p);obstacles.push_back({id,p});
+  }
+  const auto heading=[](double angle) {return Eigen::Vector2d(std::cos(angle),std::sin(angle));};
+  const Eigen::Vector2d initial_heading=heading(original_yaw),current_heading=heading(yaw);
+  const double half=.5*mp_.resolution_;
+  const auto gap=[&](const Eigen::Vector3d &p,const Eigen::Vector3d &obstacle,
+                     const Eigen::Vector2d &direction) {
+    if(obstacle.z()+half<p.z()-mp_.obstacles_inflation_z_up ||
+       obstacle.z()-half>p.z()+mp_.obstacles_inflation_z_down)return reach;
+    double out=reach;
+    for(double sign:{-1.,1.}) {
+      Eigen::Vector2d d=(p.head<2>()+sign*offset*direction-obstacle.head<2>()).cwiseAbs();
+      d=(d-Eigen::Vector2d::Constant(half)).cwiseMax(0.);
+      out=std::min(out,d.norm()-radius);
+    }
+    return out;
+  };
+  EscapeCertificate accepted;accepted.origin=origin;accepted.yaw=original_yaw;
+  std::vector<double> previous;
+  previous.reserve(obstacles.size());
+  for(const auto &obstacle:obstacles) {
+    const double initial=gap(origin,obstacle.position,initial_heading);
+    // Freeze admission-time overlaps in global indices. A new source under
+    // the original footprint cannot become a new baseline during monitoring.
+    if(initial<0.) {
+      if(certificate) {
+        const auto &allowed=certificate->occupied_overlaps;
+        if(std::find(allowed.begin(),allowed.end(),obstacle.id)==allowed.end())return false;
+      }
+      auto &allowed=accepted.occupied_overlaps;
+      allowed.push_back(obstacle.id);
+    }
+    previous.push_back(initial);
+  }
+  const double distance=(target-start).norm();
+  const int count=std::max(1,(int)std::ceil(distance/(.25*mp_.resolution_)));
+  double exit=reach;
+  for(int n=0;n<=count;++n) {
+    const Eigen::Vector3d p=start+(target-start)*(double(n)/count);
+    if(!isInMap(p) || getOccupancy(p)!=0)return false;
+    // Only inflation overlap can be exited. Neither circle center may enter
+    // an actual occupied voxel.
+    for(double sign:{-1.,1.}) {
+      const Eigen::Vector3d center=p+sign*offset*Eigen::Vector3d(current_heading.x(),current_heading.y(),0.);
+      if(!isInMap(center))return false;
+      Eigen::Vector3i id;posToIndex(center,id);
+      if(getOccupancy(id)==1)return false;
+    }
+    for(std::size_t i=0;i<obstacles.size();++i) {
+      const double d=gap(p,obstacles[i].position,current_heading);
+      if(d<std::min(0.,previous[i])-1e-6)return false;
+      previous[i]=d;
+      if(n==count)exit=std::min(exit,d);
+    }
+  }
+  if(exit<-1e-6)return false;
+  if(clearance)*clearance=exit;
+  if(admitted)*admitted=std::move(accepted);
+  return true;
 }

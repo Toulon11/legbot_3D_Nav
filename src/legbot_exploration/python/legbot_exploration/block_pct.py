@@ -239,6 +239,10 @@ class BlockPlanner:
             return None
         cache_key=(tuple(a),tuple(b),tuple(starts),tuple(goals),tuple(m.lower),tuple(m.upper),
                    m.first_layer,m.last_layer,floor,collect_blockers)
+        if m.settings.continuous_stances:
+            # Different continuous endpoints can share one native grid node;
+            # a failed connector must not poison its neighboring candidate.
+            cache_key+=(tuple(map(float,start)),tuple(map(float,target)))
         versions=m.planning_block_versions
         cached=None if allow_partial else self._failures.get(cache_key)
         if cached is not None:
@@ -314,9 +318,11 @@ class BlockPlanner:
             # Native A* accepts [layer,column,row], and exports [layer,row,column].
             start_index=np.asarray([first-m.first_layer,a[1],a[0]],dtype=np.int32)
             goal_index=np.asarray([last-m.first_layer,b[1],b[0]],dtype=np.int32)
+            search_started=time.perf_counter()
             found = same or (self.planner.search_towards(start_index,goal_index,float(target[2]),can_stop,
                                                        accept_goal and goal_check['ready'])
                 if allow_partial else self.planner.search(start_index,goal_index))
+            search_ms=1000*(time.perf_counter()-search_started)
             nodes = 0 if same else self.planner.get_search_node_count()
             self.search_nodes += nodes
             if self._record_cache is not None:
@@ -324,7 +330,7 @@ class BlockPlanner:
                     self._track_dependencies((k,bx*m.settings.block_size,by*m.settings.block_size))
                 self.search_diagnostics['native_records']=self._record_cache.stats()
             self.search_diagnostics['attempts'].append(dict(start_layer=first, goal_layer=last,
-                found=bool(found), search_nodes=nodes, timed_out=bool(self.planner.timed_out()),
+                found=bool(found), search_nodes=nodes, search_ms=search_ms, timed_out=bool(self.planner.timed_out()),
                 planning_ms=1000*(time.monotonic()-began)))
             if self.planner.timed_out():self.search_diagnostics['timed_out']=True
             if found:

@@ -1,0 +1,165 @@
+自主探索与PCT路径规划量化说明（2026-12-05）
+
+本轮只准备评测代码和验证，不运行整栋楼正式实验。
+现行论文入口：ros2 launch legbot_ego_native ego_exploration.launch.py
+配置：src/legbot_ego_bringup/config/paper_benchmark.json
+速度上限1.0 m/s，exploration/PCT 0.2 m，原生EGO局部地图0.1 m，公共评测0.2 m。
+measurement_schema = exploration_pct_literature_v1。
+不存在一套可以不核对定义直接互换的“自主探索统一国际标准”；以下沿用论文常见指标，并固定本项目的可复现定义。
+
+一、文献核查
+
+1. RAEM: Robust Autonomous Exploration for Multi-Floor Environments with a Quadruped Robot
+   https://arxiv.org/html/2608.25366v1
+   使用用户提供的RAEM PDF核查V节及表IV、V，亦核对作者论文网页。
+   表IV比较探索时间、行走距离、占据体积及每层成功次数；时间/距离/体积报告均值、标准差、最大和最小值。
+   每种方法每个环境同起点运行20次，统一栅格0.2 m、速度上限1.0 m/s。
+   覆盖曲线分别以时间和距离为横轴，其coverage rate分母是RAEM最终探索到的占据体积。
+   实验机器人A1，主雷达有效量程4 m；本项目GO2、有效量程5 m且有辅助地面雷达。
+   相同速度/分辨率不意味着相同传感器、执行器或场景，不能搬用其表格作为本项目基线数据。
+   RAEM没有公布可据以逐项复刻的占据评测内部实现；不能把下面的体素计数叫作逐代码复现。
+
+2. TARE作者评测网页（Results）
+   https://www.cmu-exploration.com/tare-planner
+   https://www.ri.cmu.edu/app/uploads/2021/06/RSS_2021.pdf
+   报告探索体积、行走距离、算法运行耗时及随时间变化的曲线。
+   作者网页采用10次重复，正式指标为重复均值，并明确不将返航过程计入探索评测。
+   本项目保留不含返航的声明探索窗口，同时保留完整任务和返航结果；不采用“只画最好一次”作为统计结论。
+
+3. FAEL作者仓库与论文
+   https://github.com/SYSU-RoboticsLab/FAEL
+   https://doi.org/10.1109/LRA.2023.3236573
+   探索完成时间、行走距离、运行开销是共同关心的量。
+   不混用不同论文各自环境、传感器和终止条件下的数值。
+
+4. 用户补发的正式PCT论文
+   Yang等, Efficient Global Navigational Planning in 3-D Structures Based on Point Cloud Tomography,
+   IEEE/ASME Transactions on Mechatronics, 30(1), 2025, DOI 10.1109/TMECH.2024.3396001。
+   核查正式PDF第328页（PDF第8页）及表III/IV：
+   Tp 点云预处理及场景表示构建耗时；地图规模反映内存；Te 通行性与导航代价评估耗时；
+   Ts 初始路径搜索耗时；Ns 搜索访问节点数；To 轨迹优化耗时；Tall 完成整个规划问题的耗时；
+   Lt 轨迹长度；Ct 平均曲率；St 找到可行轨迹的成功率。GPU计时需要同步。
+   作者公开稿与源码：https://byangw.github.io/assets/pdf/yang2024efficient.pdf
+   https://github.com/byangw/PCT_planner
+   正式版与公开稿页码、表格不能仅凭同名文件混为同一版本。
+
+二、我们实际采集的指标
+
+A. 探索公共指标（输出JSON的comparison_metrics）
+
+- elapsed_sim_seconds / elapsed_wall_seconds：从就绪且取得位姿后，到记录结束的完整任务时间；分别使用仿真和墙钟。
+- path_length_xy_m：实测XY轨迹长度；body_path_length_xyz_m：机身参考点3D长度。
+  不用规划路径长度替代机器人实际行走距离；不累计原地微抖、超速跳变和长断流间的虚假连接，异常次数另存。
+- coverage_ratio：公共雷达实测回波命中独立支撑面参考的比例；不是算法自身“已知格”占比。
+  参考按物理地面高度区分楼层，避免重复切片信用；对应阈值首次时间、每层覆盖和到层时间继续保存。
+- occupied_hit_volume_m3：公共雷达回波占据体素的静态并集体积 V=N_unique*r^3。
+  原点固定为全局坐标原点，格索引用floor(x/r)，r=metric_resolution=0.2 m。
+  两个传感器按各自精确时间戳与雷达位姿配对，过滤NaN/Inf、最小与最大量程，只计测量开始后的帧。
+  同一体素重复扫到或主/辅雷达重复命中只计一次；没有回波不贡献占据体积。
+  不计未采样空间，不是物体内部实体体积，也不是空闲体积；不做概率清除，因此只用于静态场景。
+  没有额外ROI裁剪，量程内所有有效回波均计数。各方法必须使用相同场景、传感器与裁剪规则。
+- occupied_hit_efficiency_m3_per_sim_s：上述体积除以对应任务仿真时间。
+- curve：同时保存仿真时间、墙钟、实际路程、支撑面覆盖、每层覆盖与占据回波体积。
+  可直接画V(t)、V(L)、C(t)、C(L)，不需要使用本方法内部地图作为比较依据。
+- exploration_phase：收到控制器开始返航或完成探索的声明时冻结的附加窗口，含该时刻的时间、路程、覆盖和体积。
+  此窗口排除后续返航；完整任务数据继续记录。声明结束不等于达到独立参考覆盖阈值。
+  没有收到声明时保持null；不能用中断时长伪造探索完成时长。
+- success：完整楼层覆盖阈值、物理到层、必要返航和数据有效性全部满足后，才判断任务成功。
+- raem_reference_coverage_ratio：当前为null。我们没有RAEM在同一场景的最终占据体素参考，不能自动将自身最终值设成100%再声称与RAEM一致。
+
+B. PCT在线规划指标（pct_planning_metrics）
+
+- requests：已结束PCT请求数，含失败和超时；观测点选路、导航和恢复层规划均保留。
+- complete_success_rate：完整可执行目标路线数/全部结束PCT请求数。
+  分段推进另计partial_usable，不当作完整规划成功；更不能当作机器人执行成功。
+- query_total_ms：本项目在线PCT请求整体墙钟耗时，包含安全/停车/连接验收。
+  不是论文中全场景建图加搜索加轨迹优化的Tall；不包含结果JSON序列化和离线曲率计算。
+- search_only_ms：原生A*调用墙钟时间，含其同步安全查询回调；一个请求多个起终切片锚点的搜索耗时求和。
+  native_discovered_nodes：对应原生sparse_nodes的分配/发现节点总数，不冒充精确的出队扩展节点数。
+  没有搜索记录或旧版本没保存search_ms时为缺失，missing_search_timing_requests报告数量，不填0伪造速度。
+- complete_path_length_xyz_m：完整PCT全局折线的3D长度Lt；不包含最终EGO样条或实际机身轨迹。
+- complete_path_mean_curvature_m_inv：按弧长以不大于0.2 m的均匀间隔重采样折线，用连续三点外接圆曲率计算平均值。
+  对u=p_i-p_(i-1)、v=p_(i+1)-p_i，kappa=2*|u×v|/(|u||v||u+v|)。
+  连续重合点先去重，短于两倍采样步长的路径曲率为null，不假装为0。
+  这是一套公开的离散估计，不声称与PCT论文未说明的离散实现逐值一致。
+- trajectory_optimization_ms：null。当前在线PCT明确optimize=False，保持A*几何；EGO局部优化是另一模块，不能借用来填To。
+- 每个分布报告count、mean、std_sample、min、max、median、p95；std_sample用n-1，n=1时为null。
+- requests_detail保留请求编号、地图版本、失败原因、是否完整/分段、搜索尝试和已计算几何。
+  几何在独立记录器每个请求只算一次，后续快照复用，不保留整批稠密点用于重复计算。
+- 在线请求由探索调度决定，各方法的请求难度不同。这组数字是本项目在线诊断，不是天然公平的固定查询对比。
+
+C. 建图与系统耗时
+
+沿用diagnostics.map_timing和diagnostics.timing_ms中的真实阶段：
+成功提交帧的输入预处理+融合；地图build/前沿更新；导出；覆盖流；RViz渲染与发布分别保存。
+不把RViz发布算到纯算法耗时中。共享CPU/GPU的真实争用、进程CPU/RSS和任务端到端延迟不人为扣除。
+现有在线阶段不能逐项拆出论文离线Tp/Te，故不把不相同的阶段强行改名。
+PCT在线A*在CPU执行；CUDA建图批次的真实同步/传输阶段沿用已有batch_compute记录。
+离线脚本在阶段边界deviceSynchronize，包含已完成GPU工作及设备传输，不只量内核提交时间。
+
+三、运行与输出
+
+完整探索测试（需要用户另行启动；本轮不运行）：
+  cd /home/likai/legbot_3D_Nav
+  source tools/env.sh
+  ros2 launch legbot_ego_native ego_exploration.launch.py
+
+本入口已自动启动记录器，无需再启动第二个同名记录器。
+默认结果在src/legbot_exploration/result，每次独立重启产生一个带身份与配置快照的JSON。
+当前协议默认3次，trial_id逐次设1、2、3；若正式采用RAEM的20次口径，将repetitions设20并逐次独立重启。
+trial_id不是Gazebo随机种子，不能将同次仿真的续跑当成独立试验。
+
+汇总：
+  ros2 run legbot_exploration summarize_exploration_metrics
+  # 可在末尾传入某次专用结果目录
+
+输出：
+  comparison.json        本方法原有指标分组汇总
+  paper_comparison.json 公共指标汇总，含新增占据体积和PCT每次试验均值分布
+  paper_trials.csv      每次试验耗时/距离/覆盖/占据体积/返航，包含不合格和未完成试验的标志
+  paper_curves.csv      时间/距离横轴与覆盖/体积曲线，并有每层覆盖列
+  pct_requests.csv      逐请求规划耗时、节点、几何及失败原因
+
+不同协议、源代码、评测版本、场景、参考、配置分别分组。
+不合格/重复编号不混进合格均值，但保留在逐次表中；失败、超时不能从可比较试验成功率分母中删除。
+每次试验均值的分布不等于把所有请求池化后的P95。汇总字段命名已区分这两者。
+
+四、固定起终点的PCT独立评测（不控制机器人）
+
+脚本：tools/benchmark_pct_routes.py
+  source tools/env.sh
+  python3 tools/benchmark_pct_routes.py dataset.json --output result/pct_fixed_queries.json --repeats 20 --warmup 1 --seed 0
+
+dataset.json格式：
+  {
+    "schema_version": 1,
+    "points_file": "map_frames.npz",
+    "settings": {"resolution": 0.2, "compute_backend": "auto"},
+    "xy_tolerance": 0.15,
+    "queries": [{"id":"stairs_up", "start":[0.0,0.0,0.32], "target":[4.0,0.0,1.78]}]
+  }
+
+这是数据格式示例，不是已验证可通行的起终点；正式使用前填写同一场景的真实固定查询。
+settings接受MapSettings字段，未指定项使用代码默认，最终完整有效配置asdict输出。
+必须明确0.2 m；半径、净空、台阶阈值等需按当前机器人实验配置填写，不能靠缩小机器人得到成功。
+NPZ必须含float points[N,3]（全局坐标的实测点）；可含frame_offsets[F+1]和sensor_origins[F,3]。
+frame_offsets从0开始到N严格递增；没有offsets表示单帧，未给传感器原点则不制造射线空闲证据。
+可以用numpy.savez保存上述数组；不要把规划结果或层析G/C伪装成原始雷达点云。
+每轮对同一固定查询集按确定seed打乱顺序；预热和首个冷查询另存，共享已提交地图及缓存行为明确记录。
+所有正式请求都计入成功率；失败/超时保留reason；不中途改参数或只筛选成功查询。
+输入、脚本、Python源文件、原生库哈希与硬件平台信息随结果保存。
+工具测试不等于原论文场景复现，也不等于整栋楼导航/返航成功。
+
+五、本次验证边界
+
+单位测试覆盖：负坐标体素、重复命中、量程和启动窗口过滤、直线与圆弧曲率、重复回执、失败/分段分母、
+声明探索窗口冻结、CSV保留失败、固定查询预热排除、输入分帧校验。
+合成ROS记录器测试检查JSON里的实际占据体积和PCT几何/搜索字段。
+不运行正式探索仿真，不产生冒充论文实验的数据。
+
+六、可选参考几何对照（2026-12-05新增）
+
+固定查询脚本添加--compare-geometry可在同图同起终点下，对比原参考与有界几何优化。
+实现与参数：src/legbot_exploration/docs/pct_reference_geometry.txt。
+该模块默认关闭，几何/测量耗时单列，不改变前文trajectory_optimization_ms=null的原生PCT优化阶段定义。
+新增实验不能与默认关闭的论文协议混合统计。

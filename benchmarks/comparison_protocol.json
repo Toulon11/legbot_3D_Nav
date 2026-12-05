@@ -43,6 +43,7 @@
     "sensor_range_m": 5.0,
     "max_speed_mps": 1.0,
     "note": "Dedicated paper_benchmark.launch.py applies frozen parameters; trial IDs are not simulator seeds. Baseline bridges remain pending.",
-    "independent_protocol_file": "../src/legbot_exploration/config/paper_benchmark.json"
-  }
+    "independent_protocol_file": "../src/legbot_ego_bringup/config/paper_benchmark.json"
+  },
+  "current_paper_execution": "EGO native, 1 m/s, PCT 0.2 m; previous SCAN baseline integration plan below is historical and not an implemented EGO comparison."
 }

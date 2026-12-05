@@ -16,6 +16,10 @@
 #include <cstdint>
 #include <std_msgs/msg/string.hpp>
 #include <scan_planner/msg/goal_request.hpp>
+#include <scan_planner/msg/execution_state.hpp>
+#include <plan_manage/local_escape.h>
+#include <plan_manage/observation_owner.h>
+#include <plan_manage/execution_gateway.h>
 #include <visualization_msgs/msg/marker.hpp>
 
 #include <bspline_opt/bspline_optimizer.h>
@@ -56,6 +60,14 @@ namespace scan_planner
     PlanningVisualization::Ptr visualization_;
     scan_planner::msg::DataDisp data_disp_;
 
+    std::unique_ptr<LocalEscapeOwner> local_escape_;
+    std::unique_ptr<ObservationOwner> observation_owner_;
+    std::unique_ptr<ExecutionGateway> execution_gateway_;
+    std::optional<scan_planner::msg::ExecutionState> task_execution_;
+    legbot::Subscriber task_execution_sub_,task_observation_control_sub_;
+    legbot::Time task_pose_at_;
+    bool taskStateFresh() const;
+    void initTaskExtensions(legbot::NodeHandle&);
     /* parameters */
     int navi_mode_; // 1 manual select, 2 hard code
     double no_replan_thresh_, replan_thresh_;
@@ -160,6 +172,7 @@ namespace scan_planner
     void waypointCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg);
     nav_msgs::msg::Path::ConstSharedPtr pending_path_;
   void pathCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg);
+  void processReferencePath(const nav_msgs::msg::Path::ConstSharedPtr &msg,bool preprocess);
     void odometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &msg);
     void go2ExecutionFrozenCallback(const std_msgs::msg::Bool::ConstSharedPtr &msg);
 

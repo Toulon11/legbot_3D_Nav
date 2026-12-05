@@ -71,6 +71,7 @@ namespace scan_planner
     visualization_.reset(new PlanningVisualization(nh));
     planner_manager_.reset(new SCANPlannerManager);
     planner_manager_->initPlanModules(nh, visualization_);
+    initTaskExtensions(nh);
 
     /* callback */
     exec_timer_ = nh.createTimer(legbot::Duration(0.01), &SCANReplanFSM::execFSMCallback, this);
@@ -425,7 +426,14 @@ namespace scan_planner
     return true;
   }
 
+  // Raw standalone Path inputs keep their historical preprocessing. Identified
+  // exploration tasks explicitly choose the policy carried with each request.
   void SCANReplanFSM::pathCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg)
+  {
+    processReferencePath(msg,true);
+  }
+
+  void SCANReplanFSM::processReferencePath(const nav_msgs::msg::Path::ConstSharedPtr &msg,bool preprocess)
   {
     if (!msg || msg->poses.empty())
     {
@@ -452,7 +460,7 @@ namespace scan_planner
     // so leaving that constant bias in place makes progress lag and eventually
     // sends the local target behind the robot on stairs.  Calibrate the bias
     // once at the route start while preserving every relative height change.
-    if (align_reference_height_to_odom_ && !raw_waypoints.empty())
+    if (preprocess && align_reference_height_to_odom_ && !raw_waypoints.empty())
     {
       const double z_bias = odom_pos_.z() - raw_waypoints.front().z();
       if (std::abs(z_bias) <= std::max(0.0, max_reference_height_alignment_))
@@ -474,38 +482,45 @@ namespace scan_planner
 
     // Height convention alignment above is data-driven.  Do not add another
     // hard-coded body-height offset here.
-    constexpr double min_dist = 0.50;
-    constexpr double duplicate_eps = 1e-3;
-    constexpr double corner_angle = 20.0 * M_PI / 180.0;
     std::vector<Eigen::Vector3d> waypoints;
-    waypoints.reserve(raw_waypoints.size() + 1);
-    waypoints.push_back(odom_pos_);
-    Eigen::Vector3d last_selected = odom_pos_;
+    if(!preprocess) {
+      waypoints=raw_waypoints;
+    } else {
+      constexpr double min_dist = 0.50;
+      constexpr double duplicate_eps = 1e-3;
+      constexpr double corner_angle = 20.0 * M_PI / 180.0;
+      waypoints.reserve(raw_waypoints.size() + 1);
+      waypoints.push_back(odom_pos_);
+      Eigen::Vector3d last_selected = odom_pos_;
 
-    for (size_t i = 0; i < raw_waypoints.size(); ++i)
-    {
-      const bool terminal = i + 1 == raw_waypoints.size();
-      bool is_corner = false;
-      if (i > 0 && i + 1 < raw_waypoints.size())
+      for (size_t i = 0; i < raw_waypoints.size(); ++i)
       {
-        const Eigen::Vector3d incoming = raw_waypoints[i] - raw_waypoints[i - 1];
-        const Eigen::Vector3d outgoing = raw_waypoints[i + 1] - raw_waypoints[i];
-        if (incoming.norm() > duplicate_eps && outgoing.norm() > duplicate_eps)
+        const bool terminal = i + 1 == raw_waypoints.size();
+        bool is_corner = false;
+        if (i > 0 && i + 1 < raw_waypoints.size())
         {
-          const double cosine = std::max(-1.0, std::min(1.0, incoming.normalized().dot(outgoing.normalized())));
-          is_corner = std::acos(cosine) > corner_angle;
+          const Eigen::Vector3d incoming = raw_waypoints[i] - raw_waypoints[i - 1];
+          const Eigen::Vector3d outgoing = raw_waypoints[i + 1] - raw_waypoints[i];
+          if (incoming.norm() > duplicate_eps && outgoing.norm() > duplicate_eps)
+          {
+            const double cosine = std::max(-1.0, std::min(1.0, incoming.normalized().dot(outgoing.normalized())));
+            is_corner = std::acos(cosine) > corner_angle;
+          }
+        }
+
+        const double distance = (raw_waypoints[i] - last_selected).norm();
+        if (distance > duplicate_eps && (distance >= min_dist || is_corner || terminal))
+        {
+          waypoints.push_back(raw_waypoints[i]);
+          last_selected = raw_waypoints[i];
         }
       }
 
-      const double distance = (raw_waypoints[i] - last_selected).norm();
-      if (distance > duplicate_eps && (distance >= min_dist || is_corner || terminal))
-      {
-        waypoints.push_back(raw_waypoints[i]);
-        last_selected = raw_waypoints[i];
-      }
     }
+    ROS_INFO("[SCAN reference] preprocess=%s input=%zu retained=%zu",
+             preprocess?"true":"false",raw_waypoints.size(),waypoints.size());
 
-    if (waypoints.size() < 2)
+    if (waypoints.empty())
     {
       ROS_INFO("[SCAN] Reference-path goal is already reached.");
       have_target_ = false;
@@ -539,6 +554,7 @@ namespace scan_planner
 
   void SCANReplanFSM::odometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &msg)
   {
+    task_pose_at_=legbot::Time::now();
     const auto &p = msg->pose.pose.position;
     const auto &q = msg->pose.pose.orientation;
     const auto &v = msg->twist.twist.linear;
@@ -1467,4 +1483,5 @@ namespace scan_planner
     visualization_->displayHeadingVector(odom_pos_, local_target_pt_);
   }
 
+#include "baseline_task_extensions.inc"
 } // namespace scan_planner

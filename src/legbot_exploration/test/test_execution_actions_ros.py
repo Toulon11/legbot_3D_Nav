@@ -17,7 +17,7 @@ def main():
     from geometry_msgs.msg import PoseStamped, Twist
     from nav_msgs.msg import Odometry
     from sensor_msgs.msg import JointState, PointCloud2
-    from std_msgs.msg import Bool, Int32, String
+    from std_msgs.msg import Bool, Int32, String, Float64
     from controller_manager_msgs.srv import ListControllers
     from controller_manager_msgs.msg import ControllerState
     from rclpy.qos import QoSProfile, DurabilityPolicy
@@ -31,6 +31,8 @@ def main():
         return response
     node.create_service(ListControllers,'/controller_manager/list_controllers',controllers)
     latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+    policy=node.create_publisher(Float64,'/scan/task_xy_tolerance',latched)
+    policy.publish(Float64(data=.15))
     outputs = {k: [] for k in ('cmd', 'mode', 'state', 'enable', 'turn', 'reverse', 'failure', 'ready')}
     subscriptions = []
     for key, kind, topic in (
@@ -128,7 +130,7 @@ def main():
         # starts until the failed action has safely relinquished ownership.
         pump(until=lambda: has('state', '100|finished'))
         pump(.15)
-        # Ordinary navigation retains the existing gait activation/stand cycle.
+        # Task-end idle keeps RL; only initial bringup uses fixed stand.
         pubs['complete'].publish(Bool(data=False))
         pump(.15)  # deliver task-start before the separate plan-ready topic
         pubs['plan'].publish(Bool(data=True))
@@ -136,8 +138,8 @@ def main():
         pump(.20)
         finished = time.monotonic()
         pubs['complete'].publish(Bool(data=True))
-        pump(until=lambda: any(t>finished and m.data==2 for t,m in outputs['mode']))
-        assert next(t for t,m in outputs['mode'] if t>finished and m.data==2)-finished >= .18
+        pump(.35)
+        assert not any(t>finished and m.data==2 for t,m in outputs['mode'])
         pump(.20)
         # Turn wraps over +/-pi, activates gait once, preserves stamped result.
         yaw = 3.05
@@ -160,7 +162,7 @@ def main():
         tx, ty = sx-.22*math.cos(syaw), sy-.22*math.sin(syaw)
         pubs['reverse'].publish(String(data=f'300|{sx}|{sy}|{tx}|{ty}|{syaw}'))
         pump(until=lambda: has('reverse', '300|succeeded'))
-        assert (sx-x)*math.cos(syaw)+(sy-y)*math.sin(syaw) >= .17
+        assert math.hypot(tx-x,ty-y)<=.15
         assert abs(math.remainder(yaw-syaw,2*math.pi))<.03
         # A shift follows the validated world segment while holding body yaw.
         sx, sy, syaw = x, y, yaw
@@ -168,7 +170,7 @@ def main():
         began=time.monotonic()
         pubs['reverse'].publish(String(data=f'350|{sx}|{sy}|{tx}|{ty}|{syaw}|shift'))
         pump(until=lambda: has('reverse', '350|succeeded'))
-        assert math.hypot(tx-x,ty-y)<.08
+        assert math.hypot(tx-x,ty-y)<=.15
         assert abs(math.remainder(yaw-syaw,2*math.pi))<.03
         assert any(t>began and abs(m.linear.y)>.025 for t,m in outputs['cmd'])
         # Correct-stamp cancellation stops; an old cancellation is ignored.
@@ -227,10 +229,11 @@ def main():
         assert not any(t>normal_started and m.data==2 for t,m in outputs['mode'])
         normal_finished = time.monotonic()
         pubs['ack'].publish(new_goal)
-        pump(until=lambda: any(t>normal_finished and m.data==2 for t,m in outputs['mode']))
+        pump(.35)
+        assert not any(t>normal_finished and m.data==2 for t,m in outputs['mode'])
         mode_publishers = node.get_publishers_info_by_topic('/go2/control_mode')
         assert len(mode_publishers)==1 and mode_publishers[0].node_name=='go2_demo_sequencer', mode_publishers
-        print('PASS: gait owner, activation gate, turn/wrap, reverse, diagonal shift, cancellation, timeout, lease, explicit cancellation, queued navigation, normal stand policy')
+        print('PASS: gait owner, activation gate, turn/wrap, reverse, diagonal shift, cancellation, timeout, lease, explicit cancellation, queued navigation, task-tolerance recovery and retained RL policy')
     except Exception:
         for log in logs:
             log.seek(0)

@@ -27,7 +27,28 @@ workspace_nodes = {
         "go2_demo_sequencer", "scan_waypoint_mission",
     },
     "legbot_exploration": {"combined_exploration_cpp", "explorer_cpp", "online_layer_map_cpp"},
-    "scan_planner": {"scan_planner_node", "scan_go2_cmd_adapter"},
+    "scan_planner": {"scan_planner_node", "scan_go2_cmd_adapter", "local_recovery_owner"},
+    "ego_planner": {"ego_planner_node", "traj_server"},
+    "legbot_ego_bringup": {"ego_native_inputs", "ego_task_gateway"},
+    "legbot_ego_native": {"ego_native_inputs", "ego_task_gateway"},
+}
+
+# Canonical complete entries and their compatibility aliases. Raw planner-only
+# launches are deliberately not complete-simulation roots.
+launch_roots = {
+    "legbot_scan_bringup": {
+        "scan_exploration.launch.py", "scan_cross_layer.launch.py",
+        "scan_flat_exploration.launch.py", "paper_benchmark.launch.py",
+        "pct_cross_floor_demo.launch.py",
+    },
+    "legbot_ego_bringup": {"ego_exploration.launch.py", "ego_native_demo.launch.py"},
+    "legbot_ego_native": {"ego_exploration.launch.py", "ego_native_demo.launch.py"},
+    "legbot_exploration": {
+        "exploration_demo.launch.py", "exploration_flat_demo.launch.py",
+        "cross_layer_test.launch.py", "paper_benchmark.launch.py",
+        "multi_layer_exploration_demo.launch.py",
+    },
+    "legbot_bringup": {"pct_cross_floor_demo.launch.py"},
 }
 
 
@@ -47,8 +68,9 @@ def read_process(pid):
 
 def is_launch(process):
     argv = process.argv
-    return any(Path(arg).name == "ros2" and argv[i + 1:i + 4] ==
-               ["launch", "legbot_exploration", "cross_layer_test.launch.py"]
+    return any(Path(arg).name == "ros2" and len(argv) > i + 3 and
+               argv[i + 1] == "launch" and
+               argv[i + 3] in launch_roots.get(argv[i + 2], ())
                for i, arg in enumerate(argv[:2]))
 
 
@@ -86,7 +108,9 @@ def collect():
     launches = {pid for pid, process in processes.items() if is_launch(process)}
     targets = launches | {pid for pid, process in processes.items() if is_residual(process)}
     # Gazebo may change its process title or detach after launch exits.
-    descendants = launches.copy()
+    # gz may detach from ros2 launch. An identified workspace-world root is
+    # still ours; include its server/gui children without touching other worlds.
+    descendants = targets.copy()
     while new := {pid for pid, process in processes.items()
                   if process.parent in descendants} - descendants:
         descendants.update(new)

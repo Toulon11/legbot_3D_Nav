@@ -21,6 +21,17 @@ struct FloorViewLimits {
   std::optional<double> review_remaining;
 };
 struct PctInspectionSnapshot;
+// Publication-only native buffers. Apply every delta in order; a full view is
+// assembled outside the planning-map lock, without Python or a second map.
+class PctInspectionCache {
+ public:
+  PctInspectionCache();
+  ~PctInspectionCache();
+  std::shared_ptr<const PctInspectionSnapshot> apply(const PctInspectionSnapshot &,bool full);
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
 struct PctInspection {
   // Wire payloads only; immutable export snapshots are not planning maps.
   std::vector<std::uint8_t> surfaces,display,returns,ceilings;
@@ -37,6 +48,9 @@ struct PctFrontier {
   std::size_t cells=0;
   int attempt=0;
   bool direction_limited=false;
+  bool band_search=false;
+  bool route_band_single_pose=false; // Controller-only proposal; do not append other stances while planning it.
+  std::vector<std::array<double,2>> observation_band_scores; // Section rank, XY distance to its boundary center.
   std::vector<Point> observations, display;
   std::vector<double> observation_yaws;
   std::string floor_failure;
@@ -69,10 +83,19 @@ struct PctFrontiers {
   Point window_center{};
   double query_ms=0.;
   bool query_pending=false;
+  bool observer_bounds_valid=false;
+  std::optional<double> pending_observer_lower_bound;
+  std::size_t unresolved_observer_clusters=0;
+  std::vector<std::uint64_t> deferred_observer_clusters;
+  std::map<std::uint64_t,std::size_t> observer_work;
+  std::string observer_progress="[]";
   bool support_query_pending=false;
   bool support_progress_only=false;
   std::size_t query_checked_clusters=0;
   double observer_prepare_ms=0.,observer_geometry_ms=0.,observer_visibility_ms=0.;
+  bool observer_batch_prepared=false;
+  std::size_t observer_batch_poses=0,observer_batch_pairs=0;
+  double observer_batch_ms=0.;
   std::map<std::string,double> observer_phase_ms;
   double extraction_ms=0.0;
   std::vector<PctFrontier> clusters;
@@ -96,9 +119,17 @@ struct PctNavigationOptions {
   std::optional<double> budget,minimum_stop_ground,heading;
   double xy_tolerance=.15;
   bool require_observation=false;
+  bool allow_partial=true; // Only the selected target navigator may execute prefixes.
   std::vector<Point> startup_contacts; // Stable current contacts; startup-only local SCAN recovery.
   // Pure synchronous predicates. Never retained by Python or cached routes.
   std::function<bool(const Point &)> stop_validator,partial_stop_validator;
+};
+struct PctReferencePreparationOptions {
+  double spacing=.5,corner_degrees=20.,obstacle_margin=.2,budget_ms=50.;
+};
+struct PctReferenceGeometryOptions {
+  double preferred_clearance=.15,max_offset=.20,budget_ms=50.;
+  int iterations=8;
 };
 struct PctObservation {
   bool ready=false, fresh=false;
@@ -106,6 +137,7 @@ struct PctObservation {
   double yaw=0.;
   std::optional<double> side_yaw;
   std::optional<Point> region;
+  std::optional<std::array<double,2>> band_score;
   std::size_t gain=0;
   std::size_t resolved_frontier_cells=0;
   std::string reason, floor_attempt, metadata="{}";
@@ -139,9 +171,13 @@ class PctBackend {
                         double min_gain,std::size_t max_candidates,std::size_t max_nodes);
   // Capture only immutable changed chunks under SharedLayerMap::mutex.
   // Rendering never touches Python, the backend, or the live map.
-  std::shared_ptr<const PctInspectionSnapshot> capture_inspection(std::uint64_t version,bool full=true);
+  // defer_full also defers reset/full buffer lists: consume that delta through
+  // PctInspectionCache outside the map lock before rendering it.
+  std::shared_ptr<const PctInspectionSnapshot> capture_inspection(std::uint64_t version,bool full=true,
+                                                               bool defer_full=false);
   static PctInspection render_inspection(const PctInspectionSnapshot &,std::size_t max_display,
-                                        bool full,std::string *coverage_update=nullptr);
+                                        bool full,std::string *coverage_update=nullptr,
+                                        bool coverage_full=false);
   // Legacy source compatibility only; forwards to navigate, all modes alike.
   PctResult plan(std::uint64_t version, const Point &start, const Point &target,
       bool explicit_surface=false, std::optional<XY> floor=std::nullopt,
@@ -155,6 +191,8 @@ class PctBackend {
   bool route_ready(std::uint64_t version,const Point &start,const std::vector<Point> &path,
                    std::optional<XY> floor=std::nullopt,double tolerance=.15);
   PctResult plan_shift(std::uint64_t version,const Point &start,const Point &target);
+  // Read-only terrain certificate, no start_ready gate and no A* search.
+  PctResult escape_terrain_corridor(std::uint64_t version,const Point &start,const Point &target);
   PctResult plan_stair_reverse(std::uint64_t version,const Point &start,const Point &target);
   // Body XYZ and roll/pitch/yaw in; surface XYZ targets in. A fixed stance
   // and zero minimum gain admit navigation only, never bypass arrival safety.
@@ -173,7 +211,7 @@ class PctBackend {
                         std::optional<XY> platform_floor=std::nullopt,
                         std::optional<FloorViewLimits> floor_selection=std::nullopt,
                         std::optional<double> stair_heading=std::nullopt,bool seek_ascent=false,
-                        const std::vector<std::uint64_t> &excluded_clusters={});
+                        const std::vector<std::uint64_t> &excluded_clusters={},bool nearby_review=false);
   bool complete_observation(std::uint64_t version,const PctFrontier &frontier,const Point &point);
   bool refresh_frontier_displays(std::uint64_t version,std::vector<PctFrontier> &clusters);
   std::vector<Point> recovery_targets(std::uint64_t version, const Point &start);
@@ -190,6 +228,12 @@ class PctBackend {
   bool start_ready(std::uint64_t version, const Point &start,std::optional<XY> floor=std::nullopt);
   std::optional<std::uint64_t> recovery_evidence(
       std::uint64_t version,const Point &base,std::optional<Point> forward=std::nullopt);
+  std::vector<Point> prepare_reference(std::uint64_t version,const Point &start,
+      const std::vector<Point> &path,std::optional<XY> floor,
+      const PctReferencePreparationOptions &,std::string *metadata=nullptr);
+  std::vector<Point> optimize_reference(std::uint64_t version,const Point &start,
+      const std::vector<Point> &path,std::optional<XY> floor,
+      const PctReferenceGeometryOptions &,std::string *metadata=nullptr);
   std::size_t point_count() const;
   const std::string &last_error() const;
   const std::string &map_metadata() const;

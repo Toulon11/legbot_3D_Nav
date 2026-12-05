@@ -27,6 +27,8 @@ def column_cuts(m, xy, geometry):
     for k,ground,ceiling in m.columns[xy].at_cuts(
             sorted(cuts),geometry,s.origin_z,s.slice_dh,s.surface_noise_tolerance):
         ground,ceiling=m._ground_at_cut(k,ground,ceiling)
+        if ground is not None and k!=math.floor((ground.height-s.origin_z+1e-7)/s.slice_dh)+1:
+            continue
         if ground is not None:
             surfaces[k]=(ground,ceiling)
     cuts=surfaces.keys()
@@ -141,17 +143,12 @@ def update_costs(m, base, changed_g, neighbor_changes=()):
     updated = set(changed_g) | set(neighbor_changes)
     feature_keys = updated | {(k, x+dx, y+dy) for k, x, y in updated for dx, dy in CARDINAL}
     relief_keys = set(base)
-    changed_flat = set()
     changed = set()
     stand_sq = (1.2*s.resolution*s.slope_max)**2
-    nearby = getattr(m,'nearby_height',lambda key,reference:math.nan)
 
     def height_at(key, reference, row):
-        current = float(row['G']) if row is not None else math.nan
-        if abs(current-reference)<=s.step_max+1e-5:
-            return current
-        alternative = nearby(key,reference)
-        return alternative if np.isfinite(alternative) else current
+        if hasattr(m,'comparison_ground'):return m.comparison_ground(key,reference)
+        return float(row['G']) if row is not None else math.nan
 
     def differences(key, height):
         values = []
@@ -183,12 +180,7 @@ def update_costs(m, base, changed_g, neighbor_changes=()):
         if old[:2] != new[:2] or any(different(a, b) for a, b in zip(old[2:], new[2:])):
             relief_keys.add(key)
             changed.add(key)
-        if old[1] != new[1] or old[0] != new[0]:
-            changed_flat.add(key)
-    # Standable-neighbor counts only change when a flat/valid flag changes.
-    relief_keys.update(neighborhood(changed_flat, s.traversability_kernel_size//2))
-    relief_keys.update(neighborhood(neighbor_changes,s.traversability_kernel_size//2+1))
-    terrain_changed, state_changed = set(), set()
+    terrain_changed, state_changed = set(), set(base) | set(neighbor_changes)
     relief_work = 0
     for key in relief_keys:
         row = m.cell(key)
@@ -211,20 +203,7 @@ def update_costs(m, base, changed_g, neighbor_changes=()):
             if row['flat']:
                 relief = 15.*row['q']/stand_sq
             elif row['m'] <= s.step_max**2 and s.step_max > 0:
-                count = 0
-                half = s.traversability_kernel_size//2
-                for dx in range(-half, half+1):
-                    for dy in range(-half, half+1):
-                        neighbor = key[0],key[1]+dx,key[2]+dy
-                        other = m.cell(neighbor)
-                        height = height_at(neighbor,row['G'],other)
-                        if other is not None and height==other['G']:
-                            count += other['flat'] and other['q'] < stand_sq
-                        else:
-                            values = differences(neighbor,height)
-                            count += sum(v*v for v in values)<stand_sq
-                required = int(s.standable_ratio*s.traversability_kernel_size**2)-1
-                relief = 20.*row['m']/s.step_max**2 if count >= required else 50.
+                relief = 18.*row['m']/s.step_max**2
             else:
                 relief = 50.
         elif passage >= 50:
@@ -245,7 +224,7 @@ def update_costs(m, base, changed_g, neighbor_changes=()):
                 inflation_boundary_changed(m,key,float(row['terrain_inflation_reference']),terrain):
             row['terrain_inflation_reference'] = terrain
             terrain_changed.add(key)
-        row['solid'] = row['terrain_cost'] >= 50
+        row['solid'] = passage >= 50
         row['unknown'] = not has_ground
         if old_state != (bool(row['solid']), bool(row['unknown']), passage<0):
             state_changed.add(key)
@@ -256,10 +235,11 @@ def update_costs(m, base, changed_g, neighbor_changes=()):
     for block_key, block, mask in target_masks(m, terrain_changed, half):
         inflation_work += int(mask.sum())
         source = gather(m, block_key, half, 'terrain_cost', -1.)
-        value = np.full((b, b), -1.)
+        value = block['terrain_cost'].copy()
+        occupied=gather(m,block_key,half,'solid',False)
         for dx, dy, weight in weights:
             part = source[half+dx:half+dx+b, half+dy:half+dy+b]
-            np.maximum(value, np.where(part >= 0, part*weight, -1.), out=value)
+            np.maximum(value, np.where(occupied[half+dx:half+dx+b,half+dy:half+dy+b],50.*weight,-1.), out=value)
         value[block['terrain_cost'] < 0] = -1.
         update = mask & changes_mask(block['inflated_terrain_cost'], value, s.inflation_update_threshold)
         block['inflated_terrain_cost'][update] = value[update]
@@ -276,12 +256,15 @@ def update_costs(m, base, changed_g, neighbor_changes=()):
     hard_work = 0
     for block_key, block, mask in target_masks(m, state_changed, disk_half):
         hard_work += int(mask.sum())
-        unseen=gather(m,block_key,disk_half,'unknown',True) | (
-            gather(m,block_key,disk_half,'passage_cost',-1.)<0)
-        unknown=ndimage.binary_dilation(unseen,structure=structure)
-        solid = ndimage.binary_dilation(gather(m, block_key, disk_half, 'solid', False), structure=structure)
-        unknown = unknown[disk_half:disk_half+b, disk_half:disk_half+b]
-        solid = solid[disk_half:disk_half+b, disk_half:disk_half+b]
+        unknown=block['unknown_hard'].copy();solid=block['solid_hard'].copy()
+        k,bx,by=block_key
+        for i,j in np.argwhere(mask):
+            x,y=bx*b+int(i),by*b+int(j);reference=float(block['G'][i,j]);unseen=False;blocked=False
+            for dx,dy in disk:
+                key=(k,x+dx,y+dy);other=m.cell(key)
+                unseen |= not math.isfinite(height_at(key,reference,other))
+                blocked |= other is not None and bool(other['solid'])
+            unknown[i,j]=unseen;solid[i,j]=blocked
         update = mask & ((unknown != block['unknown_hard']) | (solid != block['solid_hard']))
         block['unknown_hard'][update], block['solid_hard'][update] = unknown[update], solid[update]
         block['hard'][update] = (unknown | solid)[update]

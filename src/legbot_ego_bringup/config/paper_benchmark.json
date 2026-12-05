@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "protocol_id": "building_four_floors_pct020_scan010_unified_jerk_motion_050mps_v14",
+  "protocol_id": "building_four_floors_pct020_ego010_body040_clear015_firstok_100mps_v3",
   "world": "BuildingCrossLayerTest.sdf",
   "frame_id": "map",
   "localization_source": "gazebo",
@@ -66,9 +66,6 @@
     }
   ],
   "enable_ground_lidar": true,
-  "scan_max_vel": 0.5,
-  "scan_max_acc": 0.3,
-  "scan_robot_radius": 0.35,
   "robot_reference_height": 0.32,
   "path_sample_period": 0.1,
   "path_deadband": 0.01,
@@ -81,13 +78,6 @@
   "return_angular_speed_tolerance": 0.1,
   "return_dwell_seconds": 2.0,
   "curve_period_sim_seconds": 1.0,
-  "runtime_parameter_nodes": [
-    "/legbot_explorer",
-    "/online_layer_map",
-    "/scan_planner_node",
-    "/scan_go2_cmd_adapter",
-    "/robot_state_publisher"
-  ],
   "baselines": [
     "TARE",
     "FAEL",
@@ -96,7 +86,46 @@
   "map_resolution": 0.2,
   "map_traversability_kernel_size": 5,
   "map_inflation_kernel_size": 7,
-  "kernel_policy": "Odd stencils preserve approximately the old metric radii: terrain 0.4 m (formerly 0.3 m), inflation 0.6 m. Robot footprint/step/clearance limits remain in metres.",
-  "scan_execution_profile": "legacy",
-  "scan_map_resolution": 0.1
+  "kernel_policy": "Terrain uses direct physical-neighbor G comparisons; the legacy terrain window no longer imposes a flat-cell-count gate. Obstacle inflation window is 0.6 m at 0.2 m resolution. Robot footprint/step/clearance limits remain in metres.",
+  "arrival_completion_policy": "task_tolerance_and_published_zero_command_keep_rl",
+  "local_backend": "ego",
+  "robot_radius": 0.35,
+  "ego_map_resolution": 0.1,
+  "ego_max_vel": 1.0,
+  "ego_max_acc": 0.5,
+  "ego_max_vy": 1.0,
+  "ego_max_yaw_rate": 1.0,
+  "runtime_parameter_nodes": [
+    "/legbot_explorer",
+    "/online_layer_map",
+    "/ego_planner_node",
+    "/traj_server",
+    "/ego_task_gateway",
+    "/local_recovery_owner",
+    "/go2_demo_sequencer",
+    "/robot_state_publisher",
+    "/go2_command_adapter"
+  ],
+  "execution_parameters": {
+    "/ego_task_gateway": {
+      "require_activation": true,
+      "execution_progress_timeout": 8.0,
+      "navigation_planning_timeout": 15.0,
+      "handoff_timeout": 8.0
+    },
+    "/legbot_explorer": {
+      "reference_geometry_optimization": false,
+      "pct_distance_band_first_acceptable": true
+    },
+    "/ego_planner_node": {
+      "grid_map.body_aware_collision": true,
+      "robot_radius": 0.35,
+      "waypoint_safety_margin": 0.05,
+      "grid_map.preferred_clearance": 0.15,
+      "optimization.dist0": 0.15
+    },
+    "/online_layer_map": {
+      "pct_floor_band_view_batch": 1
+    }
+  }
 }

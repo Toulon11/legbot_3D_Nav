@@ -35,5 +35,5 @@ def generate_launch_description():
                     LaunchConfiguration('cloud_topic'), value_type=str),
                 'localization_label': ParameterValue(
                     LaunchConfiguration('localization_label'), value_type=str),
-            }]),
+            }],remappings=[('/exploration/task_active','/scan/task_active')]),
     ])

@@ -2,6 +2,8 @@
 #include "legbot_exploration/exploration_node_factories.hpp"
 
 #include <std_srvs/srv/set_bool.hpp>
+#include <std_msgs/msg/float64.hpp>
+#include <scan_planner/srv/choose_local_escape.hpp>
 #include <tf2_ros/transform_listener.hpp>
 
 using namespace std::chrono_literals;
@@ -79,6 +81,33 @@ le::ExplorationSettings declare_exploration_settings(
   options.goal_reach_xy_ = node.declare_parameter<double>("goal_reach_xy", 0.55);
   options.observation_min_distance_=node.declare_parameter<double>("observation_min_distance",0.50);
   options.observation_goal_xy_tolerance_=node.declare_parameter<double>("observation_goal_xy_tolerance",0.15);
+  options.local_reference_preprocessing_=node.declare_parameter<bool>("local_reference_preprocessing",false);
+  options.reference_duplicate_epsilon_=node.declare_parameter<double>("reference_duplicate_epsilon",.001);
+  options.reference_adaptive_sparsification_=node.declare_parameter<bool>("reference_adaptive_sparsification",true);
+  auto &reference=options.reference_preparation_;
+  reference.spacing=node.declare_parameter<double>("reference_sparse_spacing",.5);
+  reference.corner_degrees=node.declare_parameter<double>("reference_corner_angle_deg",20.);
+  reference.obstacle_margin=node.declare_parameter<double>("reference_obstacle_margin",.2);
+  reference.budget_ms=node.declare_parameter<double>("reference_preparation_budget_ms",50.);
+  options.reference_geometry_optimization_=node.declare_parameter<bool>("reference_geometry_optimization",false);
+  auto &geometry=options.reference_geometry_;
+  geometry.preferred_clearance=node.declare_parameter<double>("reference_geometry_preferred_clearance",.15);
+  geometry.max_offset=node.declare_parameter<double>("reference_geometry_max_offset",.20);
+  geometry.budget_ms=node.declare_parameter<double>("reference_geometry_budget_ms",50.);
+  geometry.iterations=node.declare_parameter<int>("reference_geometry_iterations",8);
+  if(!std::isfinite(geometry.preferred_clearance)||geometry.preferred_clearance<=0.||geometry.preferred_clearance>1. ||
+     !std::isfinite(geometry.max_offset)||geometry.max_offset<=0.||geometry.max_offset>.5 ||
+     !std::isfinite(geometry.budget_ms)||geometry.budget_ms<=0.||geometry.budget_ms>1000. ||
+     geometry.iterations<1||geometry.iterations>100)
+    throw std::invalid_argument("invalid reference geometry settings");
+  if(!std::isfinite(reference.spacing)||reference.spacing<=0.||reference.spacing>5. ||
+     !std::isfinite(reference.corner_degrees)||reference.corner_degrees<=0.||reference.corner_degrees>=180. ||
+     !std::isfinite(reference.obstacle_margin)||reference.obstacle_margin<0.||reference.obstacle_margin>2. ||
+     !std::isfinite(reference.budget_ms)||reference.budget_ms<=0.||reference.budget_ms>1000.)
+    throw std::invalid_argument("invalid adaptive reference preparation configuration");
+
+  if(!std::isfinite(options.reference_duplicate_epsilon_) || options.reference_duplicate_epsilon_<0. || options.reference_duplicate_epsilon_>.01)
+    throw std::invalid_argument("reference_duplicate_epsilon must be in [0, 0.01] metres");
   if(!std::isfinite(options.observation_min_distance_) || !std::isfinite(options.observation_goal_xy_tolerance_) ||
      options.observation_goal_xy_tolerance_<scan_planner::msg::GoalRequest::MIN_XY_TOLERANCE ||
      options.observation_goal_xy_tolerance_>scan_planner::msg::GoalRequest::MAX_XY_TOLERANCE ||
@@ -89,13 +118,45 @@ le::ExplorationSettings declare_exploration_settings(
   options.pct_compare_wait_budget_=node.declare_parameter<double>("pct_compare_wait_budget",3.0);
   if(!std::isfinite(options.pct_compare_wait_budget_) || options.pct_compare_wait_budget_<=0.)
     throw std::invalid_argument("pct_compare_wait_budget must be positive");
-  options.pct_detour_ratio_=node.declare_parameter<double>("pct_detour_ratio",2.0);
+  // Accepted for old launch files; route decisions use excess metres only.
+  node.declare_parameter<double>("pct_detour_ratio",2.0);
   options.pct_detour_excess_=node.declare_parameter<double>("pct_detour_excess",1.5);
+  options.pct_near_distance_band_=node.declare_parameter<double>("pct_near_distance_band",1.);
+  options.pct_distance_band_selection_=node.declare_parameter<bool>("pct_distance_band_selection",false);
+  options.pct_distance_band_first_acceptable_=node.declare_parameter<bool>("pct_distance_band_first_acceptable",true);
+  options.pct_route_length_tie_=node.declare_parameter<double>("pct_route_length_tie",.2);
+  options.pct_distance_band_max_clusters_=node.declare_parameter<int>("pct_distance_band_max_clusters",64);
+  options.pct_distance_band_max_expansions_=node.declare_parameter<int>("pct_distance_band_max_expansions",8);
+  options.pct_distance_band_no_progress_timeout_=node.declare_parameter<double>("pct_distance_band_no_progress_timeout",15.);
+  if(!std::isfinite(options.pct_route_length_tie_) || options.pct_route_length_tie_<0. ||
+     options.pct_distance_band_max_clusters_<1 || options.pct_distance_band_max_clusters_>256 ||
+     options.pct_distance_band_max_expansions_<1 || options.pct_distance_band_max_expansions_>256 ||
+     !std::isfinite(options.pct_distance_band_no_progress_timeout_) || options.pct_distance_band_no_progress_timeout_<=0.)
+    throw std::invalid_argument("invalid distance band comparison limits");
+  options.pct_near_review_radius_=node.declare_parameter<double>("pct_near_review_radius",3.);
+  options.pct_near_review_budget_=node.declare_parameter<double>("pct_near_review_budget",.4);
+  options.pct_near_review_wait_budget_=node.declare_parameter<double>("pct_near_review_wait_budget",1.5);
+  options.pct_near_review_clusters_=node.declare_parameter<int>("pct_near_review_clusters",3);
+  for(double value:{options.pct_near_distance_band_,options.pct_near_review_radius_,options.pct_near_review_budget_,options.pct_near_review_wait_budget_})
+    if(!std::isfinite(value)||value<=0.)throw std::invalid_argument("near frontier limits must be positive");
+  if(options.pct_near_review_clusters_<1 || options.pct_near_review_clusters_>32)
+    throw std::invalid_argument("invalid near frontier review count");
   options.pct_compare_clusters_=node.declare_parameter<int>("pct_compare_clusters",3);
-  if(!std::isfinite(options.pct_detour_ratio_) || options.pct_detour_ratio_<=1. ||
-     !std::isfinite(options.pct_detour_excess_) || options.pct_detour_excess_<0. ||
-     options.pct_compare_clusters_<1 || options.pct_compare_clusters_>3)
-    throw std::invalid_argument("invalid PCT detour thresholds or comparison count (1..3)");
+  options.pct_detour_compare_clusters_=node.declare_parameter<int>("pct_detour_compare_clusters",12);
+  options.local_execution_review_attempts_=node.declare_parameter<int>("local_execution_review_attempts",2);
+  options.local_execution_review_sweep_=node.declare_parameter<double>("local_execution_review_sweep",.35);
+  if(!std::isfinite(options.pct_detour_excess_) || options.pct_detour_excess_<0. ||
+     options.pct_compare_clusters_<1 || options.pct_compare_clusters_>32 ||
+     options.pct_detour_compare_clusters_<options.pct_compare_clusters_ || options.pct_detour_compare_clusters_>64 ||
+     options.local_execution_review_attempts_<1 || options.local_execution_review_attempts_>8 ||
+     !std::isfinite(options.local_execution_review_sweep_) || options.local_execution_review_sweep_<=0. ||
+     options.local_execution_review_sweep_>.7)
+    throw std::invalid_argument("invalid route comparison or local observation budgets");
+  options.scan_escape_timeout_=node.declare_parameter<double>("scan_escape_timeout",2.);
+  options.scan_escape_attempts_=node.declare_parameter<int>("scan_escape_attempts",3);
+  options.startup_delegate_attempts_=node.declare_parameter<int>("startup_delegate_attempts",3);
+  if(!std::isfinite(options.scan_escape_timeout_) || options.scan_escape_timeout_<=0. || options.scan_escape_attempts_<1 || options.startup_delegate_attempts_<1)
+    throw std::invalid_argument("invalid SCAN escape timeout or attempt budget");
   options.pct_local_above_=node.declare_parameter<double>("pct_local_height_above",3.5);
   options.pct_local_below_=node.declare_parameter<double>("pct_local_height_below",1.5);
   options.pct_direction_weight_=node.declare_parameter<double>("pct_direction_weight",.5);
@@ -103,6 +164,13 @@ le::ExplorationSettings declare_exploration_settings(
   options.floor_exploration_=node.declare_parameter<bool>("pct_floor_exploration",false);
   options.skip_start_floor_exploration_=node.declare_parameter<bool>("skip_start_floor_exploration",false);
   options.mission_return_home_=node.declare_parameter<bool>("mission_return_home",false);
+  options.mission_execution_attempts_=node.declare_parameter<int>("mission_execution_attempts",3);
+  options.mission_execution_retry_delay_=node.declare_parameter<double>("mission_execution_retry_delay",1.);
+  if(!std::isfinite(options.mission_execution_retry_delay_) || options.mission_execution_retry_delay_<=0.)
+    throw std::invalid_argument("invalid home execution retry delay");
+  options.navigation_segment_limit_=node.declare_parameter<int>("navigation_segment_limit",3);
+  if(options.navigation_segment_limit_<1)throw std::invalid_argument("invalid target segment budget");
+  if(options.mission_execution_attempts_<1)throw std::invalid_argument("invalid home execution attempt budget");
   options.mission_target_height_=node.declare_parameter<double>("mission_target_height",4.43);
   const auto home=node.declare_parameter<std::vector<double>>("mission_home",{-6.75,9.60,0.});
   if(home.size()!=3 || !std::all_of(home.begin(),home.end(),[](double v){return std::isfinite(v);}) ||
@@ -151,6 +219,9 @@ le::ExplorationSettings declare_exploration_settings(
   options.pct_query_budget_=node.declare_parameter<double>("pct_query_budget_seconds",.20);
   if(!std::isfinite(options.pct_query_budget_) || options.pct_query_budget_<=0.)
     throw std::invalid_argument("pct_query_budget_seconds must be positive");
+  options.pct_ascent_priority_round_limit_=node.declare_parameter<int>("pct_ascent_priority_round_limit",3);
+  if(options.pct_ascent_priority_round_limit_<1)
+    throw std::invalid_argument("pct_ascent_priority_round_limit must be positive");
   options.pct_query_resume_delay_=node.declare_parameter<double>("pct_query_resume_delay_seconds",.10);
   if(!std::isfinite(options.pct_query_resume_delay_) || options.pct_query_resume_delay_<.05 ||
      options.pct_query_resume_delay_>1.)
@@ -181,9 +252,9 @@ le::ExplorationSettings declare_exploration_settings(
   if (options.frontier_source_=="pct" &&
       (options.planner_mode_=="occupancy" || !shared || !shared->pct))
     throw std::invalid_argument("frontier_source=pct requires in-process project PCT and planner_mode=layer or both");
-  options.recovery_goal_xy_tolerance_=node.declare_parameter<double>("recovery_goal_xy_tolerance",0.15);
-  if(!std::isfinite(options.recovery_goal_xy_tolerance_) || options.recovery_goal_xy_tolerance_<scan_planner::msg::GoalRequest::MIN_XY_TOLERANCE || options.recovery_goal_xy_tolerance_>scan_planner::msg::GoalRequest::MAX_XY_TOLERANCE)
-    throw std::invalid_argument("recovery_goal_xy_tolerance must be in [0.05, 1.0]");
+  // Accept old launch files, but task position tolerance has one authority.
+  node.declare_parameter<double>("recovery_goal_xy_tolerance",options.observation_goal_xy_tolerance_);
+  options.recovery_goal_xy_tolerance_=options.observation_goal_xy_tolerance_;
   if(options.layer_body_height_<=0. || options.layer_timeout_<=0.)throw std::invalid_argument("invalid layer geometry or timeout");
 
   // 参数合法性检查（分辨率、搜索半径、抽稀步长、点数、体素上限必须 > 0）
@@ -258,10 +329,38 @@ class Explorer final : public rclcpp::Node {
     output.layer_diagnostic = publish_with<std_msgs::msg::String>(*this,
         "/exploration/diagnostics/layer_planning", state_qos);
     output.observation_feedback = publish_with<std_msgs::msg::String>(*this, "/exploration/observation_feedback",rclcpp::QoS(10).transient_local());
+    output.scan_observation=publish_with<scan_planner::msg::ObservationRequest>(*this,"/scan/observation/request",rclcpp::QoS(10));
+    task_tolerance_pub_=create_publisher<std_msgs::msg::Float64>("/scan/task_xy_tolerance",rclcpp::QoS(1).transient_local());
+    std_msgs::msg::Float64 task_tolerance;task_tolerance.data=options.observation_goal_xy_tolerance_;
+    task_tolerance_pub_->publish(task_tolerance);
+    output.scan_observation_cancel=publish_with<std_msgs::msg::String>(*this,"/scan/observation/cancel",rclcpp::QoS(10));
     output.recovery_turn = publish_with<std_msgs::msg::String>(*this,
         "/scan/recovery_turn_request", rclcpp::QoS(10));
     recovery_reverse_pub_ = create_publisher<std_msgs::msg::String>(
         "/scan/recovery_reverse_request", 10);
+    output.recovery_escape=publish_with<std_msgs::msg::String>(*this,"/scan/recovery_escape_request",rclcpp::QoS(10));
+    local_recovery_pub_=create_publisher<scan_planner::msg::GoalRequest>("/scan/recovery_goal/request",10);
+    output.recovery_goal=[this](const auto &m){local_recovery_pub_->publish(m);};
+    output.recovery_goal_ready=[this]{return local_recovery_pub_->get_subscription_count()>0;};
+    output.recovery_goal_cancel=publish_with<std_msgs::msg::String>(*this,"/scan/recovery_goal/cancel",rclcpp::QoS(10));
+    escape_client_=create_client<scan_planner::srv::ChooseLocalEscape>("/scan/choose_local_escape");
+    output.scan_escape_ready=[this] {return escape_client_->service_is_ready();};
+    output.scan_escape=[this,frame=options.frame_id_,timeout=options.scan_escape_timeout_,tolerance=options.observation_goal_xy_tolerance_](
+        const le::Point &origin,double yaw,std::uint64_t version,const std::vector<le::Point> &candidates,auto done) {
+      if(!escape_client_->service_is_ready()) {done(std::nullopt,"scan_escape_service_unavailable");return;}
+      escape_client_->prune_requests_older_than(std::chrono::system_clock::now()-std::chrono::duration_cast<std::chrono::system_clock::duration>(std::chrono::duration<double>(timeout)));
+      auto req=std::make_shared<scan_planner::srv::ChooseLocalEscape::Request>();
+      req->origin.header.frame_id=frame;req->origin.header.stamp=now();
+      req->origin.pose.position.x=origin[0];req->origin.pose.position.y=origin[1];req->origin.pose.position.z=origin[2];
+      req->origin.pose.orientation.w=std::cos(yaw*.5);req->origin.pose.orientation.z=std::sin(yaw*.5);
+      req->terrain_version=version;
+      req->xy_tolerance=tolerance;
+      for(const auto &p:candidates) {geometry_msgs::msg::Point q;q.x=p[0];q.y=p[1];q.z=p[2];req->candidates.push_back(q);}
+      escape_client_->async_send_request(req,[done=std::move(done)](rclcpp::Client<scan_planner::srv::ChooseLocalEscape>::SharedFuture future) {
+        try {const auto res=future.get();done(res->success?std::optional<le::Point>{{res->target.x,res->target.y,res->target.z}}:std::nullopt,res->reason);}
+        catch(const std::exception &) {done(std::nullopt,"scan_escape_service_error");}
+      });
+    };
     output.recovery_cancel = publish_with<std_msgs::msg::String>(*this,
         "/scan/recovery_action_cancel", rclcpp::QoS(10));
     output.waypoint = [this](const auto &message) { waypoint_pub_->publish(message); };
@@ -303,6 +402,8 @@ class Explorer final : public rclcpp::Node {
     scan_bspline_sub_ = create_subscription<scan_planner::msg::Bspline>(
         "/scan/planning/bspline", 10,
         [this](scan_planner::msg::Bspline::ConstSharedPtr msg) { controller_->on_scan_reference(*msg); });
+    scan_execution_sub_=create_subscription<scan_planner::msg::ExecutionState>(
+        "/scan/execution_state",10,[this](scan_planner::msg::ExecutionState::ConstSharedPtr m){controller_->on_scan_execution(*m);});
     ready_sub_ = create_subscription<std_msgs::msg::Bool>(
         ready_topic, state_qos,
         [this](std_msgs::msg::Bool::ConstSharedPtr msg) { controller_->on_ready(msg->data); });
@@ -323,6 +424,10 @@ class Explorer final : public rclcpp::Node {
     ack_sub_ = create_subscription<geometry_msgs::msg::PoseStamped>(
         "/scan/goal_completed", 10,
         [this](geometry_msgs::msg::PoseStamped::ConstSharedPtr msg) { controller_->on_ack(*msg); });
+    local_recovery_ack_sub_=create_subscription<geometry_msgs::msg::PoseStamped>(
+        "/scan/recovery_goal/completed",10,[this](geometry_msgs::msg::PoseStamped::ConstSharedPtr m){controller_->on_ack(*m);});
+    local_recovery_failure_sub_=create_subscription<std_msgs::msg::String>(
+        "/scan/recovery_goal/failed",10,[this](std_msgs::msg::String::ConstSharedPtr m){controller_->on_scan_failure(*m);});
     complete_sub_ = create_subscription<std_msgs::msg::Bool>(
         "/scan/mission_complete", state_qos,
         [this](std_msgs::msg::Bool::ConstSharedPtr msg) { controller_->on_complete(*msg); });
@@ -335,6 +440,8 @@ class Explorer final : public rclcpp::Node {
           controller_->on_recovery_action_result(*msg, false);
         });
 
+    observation_result_sub_=create_subscription<scan_planner::msg::ObservationResult>(
+        "/scan/observation/result",rclcpp::QoS(16).transient_local(),[this](scan_planner::msg::ObservationResult::ConstSharedPtr r){controller_->on_scan_observation_result(*r);});
     recovery_turn_result_sub_ = create_subscription<std_msgs::msg::String>(
         "/scan/recovery_turn_result", 10,
         [this](std_msgs::msg::String::ConstSharedPtr msg) {
@@ -359,7 +466,12 @@ class Explorer final : public rclcpp::Node {
   }
 
  private:
+  rclcpp::Client<scan_planner::srv::ChooseLocalEscape>::SharedPtr escape_client_;
+  rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr task_tolerance_pub_;
   rclcpp::Publisher<scan_planner::msg::GoalRequest>::SharedPtr waypoint_pub_;
+  rclcpp::Publisher<scan_planner::msg::GoalRequest>::SharedPtr local_recovery_pub_;
+  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr local_recovery_ack_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr local_recovery_failure_sub_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr recovery_reverse_pub_;
   std::unique_ptr<tf2_ros::Buffer> foot_tf_;
   std::unique_ptr<tf2_ros::TransformListener> foot_tf_listener_;
@@ -369,12 +481,14 @@ class Explorer final : public rclcpp::Node {
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr occupancy_sub_; // SCAN 障碍图订阅者
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr raw_occupancy_sub_;
   rclcpp::Subscription<scan_planner::msg::Bspline>::SharedPtr scan_bspline_sub_;
+  rclcpp::Subscription<scan_planner::msg::ExecutionState>::SharedPtr scan_execution_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr sensor_sub_, base_sub_; // 雷达与机体位姿订阅者
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr ready_sub_, complete_sub_; // 就绪与完成信号订阅者
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr scan_failure_sub_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr recovery_reverse_result_sub_;
   rclcpp::Subscription<scan_planner::msg::GoalRequest>::SharedPtr request_input_sub_,request_goal_sub_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr input_sub_, goal_sub_, ack_sub_; // 输入、转发、停车回执订阅者
+  rclcpp::Subscription<scan_planner::msg::ObservationResult>::SharedPtr observation_result_sub_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr recovery_turn_result_sub_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr pause_service_; // 手动暂停/恢复服务
   rclcpp::TimerBase::SharedPtr timer_; // 每秒执行 tick 的 ROS 计时器

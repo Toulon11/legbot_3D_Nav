@@ -45,7 +45,7 @@ def setup(context):
         # 把本次结果放入容器，供下一轮处理。
         actions.append(IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(
-                share('legbot_bringup'), 'launch', 'scan_waypoints.launch.py')),
+                share('legbot_scan_bringup'), 'launch', 'scan_waypoints.launch.py')),
             launch_arguments={
                 'use_sim_time': use_sim_time,
                 'mode': 'direct',
@@ -95,6 +95,9 @@ def setup(context):
         **({'require_planner_occupancy': True}
            if planner_safety and not flat_safety else {}),
     }
+    if LaunchConfiguration('local_backend').perform(context)=='ego':
+        overrides.update(planner_occupancy_topic='/ego/grid_map/occupancy_inflate',
+                         planner_raw_occupancy_topic='/ego/grid_map/occupancy')
     parameter_override = overrides
     if combined_layer_map:
         # A named /online_layer_map section beats a wildcard inline dictionary
@@ -132,6 +135,7 @@ def setup(context):
 def generate_launch_description():
     # 返回本启动文件的参数及启动动作。
     return LaunchDescription([
+        DeclareLaunchArgument('local_backend',default_value='scan',choices=['scan','ego']),
         DeclareLaunchArgument('robot_reference_height',default_value=''),
         DeclareLaunchArgument('robot_radius',default_value=''),
         DeclareLaunchArgument('planner_occupancy_resolution',default_value=''),

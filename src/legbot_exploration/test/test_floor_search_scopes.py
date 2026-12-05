@@ -23,7 +23,7 @@ def mapping(holes=HOLES):
 
 def query(index, local=False, **options):
     return index.query(BASE,window_size=(.7,.5,.5) if local else None,
-                       floor=FLOOR,selection_layer=3,fast=True,**options)
+                       floor=FLOOR,selection_layer=index.map.frontier_selection_layer(BASE)[0],fast=True,**options)
 
 
 def target_cluster(index,result,holes=HOLES):
@@ -42,11 +42,157 @@ def fail_local(index,reason='floor_no_observation'):
 
 
 class FloorSearchScopeTest(unittest.TestCase):
+    def test_review_preserves_counts_and_never_reissues_a_failed_station(self):
+        m=mapping({(0,0)});index=m.frontier_index
+        point=(.4,0.,.1);other=(-.4,0.,.1)
+        def probe(point):
+            def select(members,*args,**kwargs):
+                if not any(k[1:3]==(0,0) for k in members):return []
+                index.observer_cache.last_views={point:dict(gain=1,yaw=0.)}
+                return [list(point)]
+            return select
+        options=dict(query_budget=.2,review_remaining=.4,
+                     floor_selection=(None,None,.15,2.,4.,.2))
+        with patch.object(index,'_observers',side_effect=probe(point)):
+            first=target_cluster(index,query(index,True,**options),{(0,0)})
+        cid=first['id'];attempt=replace(index.begin_floor_attempt(cid),planned_pose=point)
+        self.assertEqual(index.settle_floor_attempt(attempt,True,(.43,0.,.1),
+                         failure_reason='frontier_outside_lidar_view'),'first_no_progress')
+        for rejected in (point,(.5,0.,.1)):
+            with patch.object(index,'_observers',side_effect=probe(rejected)):
+                result=query(index,True,nearby_review=True,**options)
+            self.assertFalse(any(c['observations'] for c in result['clusters'] if c['id']==cid))
+        with patch.object(index,'_observers',side_effect=probe(other)):
+            second=target_cluster(index,query(index,True,nearby_review=True,**options),{(0,0)})
+        self.assertEqual(second['attempt'],2)
+        attempt=replace(index.begin_floor_attempt(cid),planned_pose=other)
+        self.assertEqual(attempt.failures,1)
+        self.assertEqual(index.settle_floor_attempt(attempt,True,other,
+                         failure_reason='frontier_outside_lidar_view'),'blacklisted')
+        for _ in range(3):
+            for rejected in (point,other):
+                with patch.object(index,'_observers',side_effect=probe(rejected)):
+                    result=query(index,True,nearby_review=True,**options)
+                self.assertFalse(any(c['observations'] for c in result['clusters'] if c['id']==cid))
+                self.assertEqual(index.probe_failure_count(attempt.members,FLOOR,2),2)
+        new=(.4,.2,.1)
+        with patch.object(index,'_observers',side_effect=probe(new)):
+            third=target_cluster(index,query(index,True,nearby_review=True,**options),{(0,0)})
+        self.assertEqual(third['attempt'],3)
+        self.assertEqual(index.begin_floor_attempt(cid).failures,2)
+        self.assertTrue(index.floor_blacklist)
+
+    def test_failed_station_history_is_physical_and_only_reopens_on_related_evidence(self):
+        m=mapping();index=m.frontier_index
+        cid,attempt,_=fail_local(index)
+        attempt=replace(attempt,cluster=0,planned_pose=(.4,0.,.1),xy_tolerance=.15)
+        index.settle_floor_attempt(attempt,True,(.43,0.,.1),failure_reason='frontier_outside_lidar_view')
+        remaining=index.remaining_floor_members(attempt.members)
+        self.assertTrue(index.failed_floor_stance(remaining,(.4,0.,.1)))
+        self.assertFalse(index.failed_floor_stance(remaining,(.4,0.,1.6)))
+        m.integrate([(40.,40.,z) for z in (.1,2.8)],sensor_origin=(40.,40.,.42));m.build()
+        remaining=index.remaining_floor_members(attempt.members)
+        self.assertTrue(index.failed_floor_stance(remaining,(.4,0.,.1)))
+        m.integrate([(0.,y,z) for y in (.1,.2) for z in (.1,2.8)],
+                    sensor_origin=(.2,0.,.42));m.build()
+        self.assertFalse(index.failed_floor_stations(index.remaining_floor_members(attempt.members)))
+
+    def test_changed_ray_evidence_allows_recheck_without_resetting_failure_count(self):
+        m=mapping({(0,0)});index=m.frontier_index;model=index.observation_model
+        with patch.object(index,'_observers',return_value=[]):
+            result=query(index)
+        cid=target_cluster(index,result,{(0,0)})['id'];attempt=index.begin_floor_attempt(cid)
+        dependency=(4,0,3,'known_obstacle')
+        model.current_view_dependencies={dependency:True}
+        index.settle_floor_attempt(attempt,True,(.4,0.,.1),failure_reason='frontier_occluded')
+        with patch.object(model,'ray_evidence',return_value=True):
+            self.assertTrue(index.failed_floor_stance(attempt.members,(.4,0.,.1)))
+        with patch.object(model,'ray_evidence',return_value=False):
+            self.assertFalse(index.failed_floor_stance(attempt.members,(.4,0.,.1)))
+        self.assertEqual(index.probe_failure_count(attempt.members,FLOOR,2),1)
+
+    def test_failed_station_matching_uses_the_task_tolerance(self):
+        for tolerance,blocked in ((.1,False),(.25,True)):
+            with self.subTest(tolerance=tolerance):
+                m=mapping({(0,0)});index=m.frontier_index
+                with patch.object(index,'_observers',return_value=[]):result=query(index)
+                cid=target_cluster(index,result,{(0,0)})['id']
+                attempt=replace(index.begin_floor_attempt(cid),xy_tolerance=tolerance,planned_pose=(.4,0.,.1))
+                index.settle_floor_attempt(attempt,True,(.4,0.,.1),failure_reason='frontier_outside_lidar_view')
+                self.assertEqual(index.failed_floor_stance(attempt.members,(.58,0.,.1)),blocked)
+
+    def test_nearby_small_cluster_is_offered_before_distant_large_cluster(self):
+        small={(-4,y) for y in range(-1,2)}
+        large={(8,y) for y in range(-4,5)}
+        index=mapping(small | large).frontier_index
+        seen=[]
+        def pose(members,*args,**kwargs):
+            seen.append({k[1:3] for k in members})
+            return []
+        with patch.object(index,'_observers',side_effect=pose):
+            index.query(BASE,window_size=(2.,.5,.5),floor=FLOOR,selection_layer=index.map.frontier_selection_layer(BASE)[0],fast=True)
+        self.assertTrue(seen)
+        large_at=next(i for i,cells in enumerate(seen) if cells & large)
+        small_at=next(i for i,cells in enumerate(seen) if cells & small)
+        self.assertLess(small_at,large_at)
+
+
+    def test_bounded_near_probe_revisits_local_failure_without_erasing_history(self):
+        import copy
+        m=mapping();index=m.frontier_index
+        fail_local(index,reason='floor_missing_observation')
+        before=copy.deepcopy(index.floor_local_failures)
+        point=(.4,0.,.1)
+        def probe(members,*args,**kwargs):
+            if not any(k[1:3] in HOLES for k in members):return []
+            index.observer_cache.last_views={point:dict(gain=5,yaw=0.)}
+            return [list(point)]
+        with patch.object(index,'_observers',side_effect=probe):
+            result=query(index,True,nearby_review=True,query_budget=.2,review_remaining=.4,
+                         floor_selection=(None,None,.15,2.,4.,.2))
+        cluster=target_cluster(index,result)
+        self.assertEqual(cluster['observations'],[list(point)])
+        self.assertEqual(index.floor_local_failures,before)
+        attempt=index.begin_floor_attempt(cluster['id'])
+        self.assertTrue(attempt.members)
+        self.assertTrue(result['reviewing'])
+
+    def test_near_probe_can_revisit_soft_exhaustion_but_keeps_the_record(self):
+        import copy
+        m=mapping();index=m.frontier_index
+        for key in index.nodes:
+            if key[1:3] in HOLES:
+                index.floor_blacklist.setdefault(key[1:3],set()).add((FLOOR,index.nodes[key]))
+        before=copy.deepcopy(index.floor_blacklist);point=(.4,0.,.1)
+        def probe(members,*args,**kwargs):
+            if not any(k[1:3] in HOLES for k in members):return []
+            index.observer_cache.last_views={point:dict(gain=5,yaw=0.)}
+            return [list(point)]
+        with patch.object(index,'_observers',side_effect=probe):
+            result=query(index,True,nearby_review=True,query_budget=.2,review_remaining=.4,
+                         floor_selection=(None,None,.15,2.,4.,.2))
+        cluster=target_cluster(index,result)
+        self.assertTrue(index.begin_floor_attempt(cluster['id']).members)
+        self.assertEqual(index.floor_blacklist,before)
+
+    def test_near_probe_keeps_known_barriers_and_does_not_allow_unbounded_query(self):
+        m=mapping();index=m.frontier_index
+        fail_local(index,reason='floor_missing_observation')
+        for key in index.nodes:
+            if key[1:3] in HOLES:
+                index.floor_known_barriers.setdefault(key[1:3],set()).add((FLOOR,index.nodes[key]))
+        with patch.object(index,'_observers',return_value=[]) as probe:
+            result=query(index,True,nearby_review=True,query_budget=.2,review_remaining=.4,
+                         floor_selection=(None,None,.15,2.,4.,.2))
+            self.assertFalse(any(any(k[1:3] in HOLES for k in call.args[0]) for call in probe.call_args_list))
+        with self.assertRaisesRegex(ValueError,'bounded_floor_query'):
+            query(index,True,nearby_review=True)
+
     def test_local_failure_still_gets_an_executable_global_first_pose_outside_window(self):
         m=mapping();index=m.frontier_index
         cid,_,outcome=fail_local(index)
         self.assertEqual(outcome,'first_no_progress')
-        self.assertTrue(index.floor_work_available(FLOOR,3))
+        self.assertTrue(index.floor_work_available(FLOOR,index.map.frontier_selection_layer(BASE)[0]))
         point=(1.5,0.,.1);windows=[]
         def global_pose(members,base,distance,completed,component,window,deadline,**kwargs):
             if not any(k[1:3] in HOLES for k in members):return []
@@ -75,7 +221,7 @@ class FloorSearchScopeTest(unittest.TestCase):
         with patch.object(index,'_observers',side_effect=probe):
             query(index,True)
         self.assertFalse(calls)
-        self.assertTrue(index.floor_work_available(FLOOR,3))
+        self.assertTrue(index.floor_work_available(FLOOR,index.map.frontier_selection_layer(BASE)[0]))
 
     def test_global_first_failure_defers_the_task_without_enabling_second_review(self):
         m=mapping();index=m.frontier_index
@@ -107,7 +253,7 @@ class FloorSearchScopeTest(unittest.TestCase):
         m=mapping();index=m.frontier_index
         with patch.object(index,'_observers',return_value=[]):
             local=index.query((0.,-.3,.1),window_size=(.11,.5,.5),
-                              floor=FLOOR,selection_layer=3,fast=True)
+                              floor=FLOOR,selection_layer=index.map.frontier_selection_layer(BASE)[0],fast=True)
         self.assertEqual(local['low_yield_deferred_cells'],0)
         with patch.object(index,'_observers',return_value=[]):result=query(index)
         self.assertEqual(target_cluster(index,result)['cells'],5)
@@ -138,7 +284,7 @@ class FloorSearchScopeTest(unittest.TestCase):
         m=mapping();index=m.frontier_index
         with patch.object(index,'_observers',return_value=[]):
             result=index.query((0.,-.2,.1),window_size=(.21,.5,.5),
-                               floor=FLOOR,selection_layer=3,fast=True)
+                               floor=FLOOR,selection_layer=index.map.frontier_selection_layer(BASE)[0],fast=True)
         cid=target_cluster(index,result)['id'];attempt=index.begin_floor_attempt(cid)
         self.assertEqual({k[1:3] for k in attempt.members},{(0,-2),(0,-1),(0,0)})
         index.settle_floor_attempt(attempt,True,failure_reason='floor_no_observation')
@@ -148,7 +294,7 @@ class FloorSearchScopeTest(unittest.TestCase):
         m=mapping();index=m.frontier_index
         with patch.object(index,'_observers',return_value=[]):
             result=index.query((0.,-.2,.1),window_size=(.21,.5,.5),
-                               floor=FLOOR,selection_layer=3,fast=True)
+                               floor=FLOOR,selection_layer=index.map.frontier_selection_layer(BASE)[0],fast=True)
         cid=target_cluster(index,result)['id'];attempt=index.begin_floor_attempt(cid)
         # Two local members resolve while the dog travels. Three members of
         # the full boundary remain, including two outside the original view.

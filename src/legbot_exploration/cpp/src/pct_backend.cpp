@@ -65,6 +65,7 @@ PyObject *navigation_options(const PctNavigationOptions &options) {
     if(options.heading)put("heading",PyFloat_FromDouble(*options.heading));
     put("xy_tolerance",PyFloat_FromDouble(options.xy_tolerance));
     put("require_observation",PyBool_FromLong(options.require_observation));
+    put("allow_partial",PyBool_FromLong(options.allow_partial));
     if(!options.startup_contacts.empty()) {
       Object contacts(PyList_New(0));
       for(const auto &p:options.startup_contacts) {
@@ -109,11 +110,44 @@ struct PctInspectionSnapshot {
   using Buffer=std::shared_ptr<const std::vector<std::uint8_t>>;
   std::vector<Buffer> surfaces,returns,changes;
   std::vector<std::array<int,3>> changed_blocks;
+  std::vector<Buffer> return_changes;
+  std::vector<std::array<int,2>> changed_columns;
   std::uint64_t version=0,previous_version=0,epoch=0;
   int first_layer=0;
   std::string metadata;
   bool reset=false;
 };
+
+struct PctInspectionCache::Impl {
+  std::map<std::array<int,3>,PctInspectionSnapshot::Buffer> surfaces;
+  std::map<std::array<int,2>,PctInspectionSnapshot::Buffer> returns;
+  std::uint64_t version=0,epoch=0;
+  bool initialized=false;
+};
+PctInspectionCache::PctInspectionCache():impl_(std::make_unique<Impl>()) {}
+PctInspectionCache::~PctInspectionCache()=default;
+std::shared_ptr<const PctInspectionSnapshot> PctInspectionCache::apply(
+    const PctInspectionSnapshot &delta,bool full) {
+  if(!delta.reset && (!impl_->initialized || impl_->version!=delta.previous_version || impl_->epoch!=delta.epoch))
+    throw std::runtime_error("PCT publication delta gap");
+  if(delta.reset){impl_->surfaces.clear();impl_->returns.clear();}
+  for(std::size_t i=0;i<delta.changed_blocks.size();++i) {
+    const auto &key=delta.changed_blocks[i];const auto &buffer=delta.changes.at(i);
+    if(buffer->empty())impl_->surfaces.erase(key);else impl_->surfaces[key]=buffer;
+  }
+  for(std::size_t i=0;i<delta.changed_columns.size();++i) {
+    const auto &key=delta.changed_columns[i];const auto &buffer=delta.return_changes.at(i);
+    if(buffer->empty())impl_->returns.erase(key);else impl_->returns[key]=buffer;
+  }
+  impl_->version=delta.version;impl_->epoch=delta.epoch;impl_->initialized=true;
+  auto result=std::make_shared<PctInspectionSnapshot>(delta);
+  result->surfaces.clear();result->returns.clear();
+  if(full || delta.reset) {
+    for(const auto &[_,buffer]:impl_->surfaces)result->surfaces.push_back(buffer);
+    for(const auto &[_,buffer]:impl_->returns)result->returns.push_back(buffer);
+  }
+  return result;
+}
 
 struct PctBackend::Impl {
   std::string root,error,settings_json,metadata="{}";
@@ -313,6 +347,9 @@ bool PctBackend::commit_progress(std::uint64_t version,const Point &target,const
     impl_->error.clear();return PyObject_IsTrue(result.p)==1;
   } catch(const std::exception &e) {impl_->error=e.what();return false;}
 }
+PctResult PctBackend::escape_terrain_corridor(std::uint64_t version,const Point &start,const Point &target) {
+  return plan_with_method("check_escape_corridor",version,start,target);
+}
 PctResult PctBackend::plan_shift(std::uint64_t version,const Point &start,const Point &target) {
   return plan_with_method("plan_shift",version,start,target);
 }
@@ -433,6 +470,102 @@ PctResult PctBackend::plan_with_method(const char *method,std::uint64_t version,
   }
   return out;
 }
+std::vector<Point> PctBackend::prepare_reference(std::uint64_t version,const Point &start,
+    const std::vector<Point> &path,std::optional<XY> floor,
+    const PctReferencePreparationOptions &cfg,std::string *metadata) {
+  Gil gil;
+  try {
+    impl_->ensure();
+    Object buffer(PyBytes_FromStringAndSize("",0)),points(PyList_New(path.size()));
+    for(std::size_t i=0;i<path.size();++i)
+      PyList_SET_ITEM(points.p,i,Py_BuildValue("(ddd)",path[i][0],path[i][1],path[i][2]));
+    Object band(floor?Py_BuildValue("(dd)",(*floor)[0],(*floor)[1]):Py_NewRef(Py_None));
+    Object options(Py_BuildValue("{s:d,s:d,s:d,s:d,s:O}",
+        "spacing",cfg.spacing,"corner_degrees",cfg.corner_degrees,
+        "obstacle_margin",cfg.obstacle_margin,"budget_ms",cfg.budget_ms,"floor",band.p));
+    Object answer(PyObject_CallMethod(impl_->backend,"prepare_reference","OK(ddd)OO",buffer.p,
+        static_cast<unsigned long long>(version),start[0],start[1],start[2],points.p,options.p));
+    if(!answer.p || !PyTuple_Check(answer.p) || PyTuple_Size(answer.p)!=2)throw std::runtime_error(python_error());
+    Object sequence(PySequence_Fast(PyTuple_GetItem(answer.p,0),"invalid reference points"));
+    if(!sequence.p)throw std::runtime_error(python_error());
+    std::vector<Point> result;std::size_t previous=0;
+    for(Py_ssize_t i=0;i<PySequence_Fast_GET_SIZE(sequence.p);++i) {
+      Object row(PySequence_Fast(PySequence_Fast_GET_ITEM(sequence.p,i),"invalid reference XYZ"));
+      if(!row.p || PySequence_Fast_GET_SIZE(row.p)!=3)throw std::runtime_error("invalid prepared XYZ");
+      Point point{};for(int k=0;k<3;++k)point[k]=PyFloat_AsDouble(PySequence_Fast_GET_ITEM(row.p,k));
+      if(PyErr_Occurred())throw std::runtime_error(python_error());
+      // This operation may select original points only, never invent geometry.
+      while(previous<path.size() && path[previous]!=point)++previous;
+      if(previous==path.size())throw std::runtime_error("prepared reference is not an original subsequence");
+      ++previous;result.push_back(point);
+    }
+    if(!path.empty() && (result.empty() || result.back()!=path.back()))throw std::runtime_error("reference endpoint changed");
+    if(metadata) {
+      Object json(PyImport_ImportModule("json"));
+      Object encoded(json.p?PyObject_CallMethod(json.p,"dumps","O",PyTuple_GetItem(answer.p,1)):nullptr);
+      if(!encoded.p)throw std::runtime_error(python_error());
+      *metadata=PyUnicode_AsUTF8(encoded.p);
+    }
+    impl_->error.clear();return result;
+  } catch(const std::exception &e) {
+    impl_->error=e.what();PyErr_Clear();
+    if(metadata)*metadata="{\"dense_fallback\":true,\"reason\":\"preparation_unavailable\"}";
+    return path;
+  }
+}
+
+std::vector<Point> PctBackend::optimize_reference(std::uint64_t version,const Point &start,
+    const std::vector<Point> &path,std::optional<XY> floor,
+    const PctReferenceGeometryOptions &cfg,std::string *metadata) {
+  Gil gil;
+  try {
+    impl_->ensure();
+    Object buffer(PyBytes_FromStringAndSize("",0)),points(PyList_New(path.size()));
+    for(std::size_t i=0;i<path.size();++i)
+      PyList_SET_ITEM(points.p,i,Py_BuildValue("(ddd)",path[i][0],path[i][1],path[i][2]));
+    Object band(floor?Py_BuildValue("(dd)",(*floor)[0],(*floor)[1]):Py_NewRef(Py_None));
+    Object options(Py_BuildValue("{s:d,s:d,s:d,s:i,s:O}",
+        "preferred_clearance",cfg.preferred_clearance,"max_offset",cfg.max_offset,
+        "budget_ms",cfg.budget_ms,"iterations",cfg.iterations,"floor",band.p));
+    Object answer(PyObject_CallMethod(impl_->backend,"optimize_reference","OK(ddd)OO",buffer.p,
+        static_cast<unsigned long long>(version),start[0],start[1],start[2],points.p,options.p));
+    if(!answer.p || !PyTuple_Check(answer.p) || PyTuple_Size(answer.p)!=2)throw std::runtime_error(python_error());
+    auto *stats=PyTuple_GetItem(answer.p,1);
+    if(!PyDict_Check(stats))throw std::runtime_error("invalid geometry certificate");
+    auto *accepted=PyDict_GetItemString(stats,"accepted");
+    const bool changed=accepted && accepted==Py_True;
+    Object sequence(PySequence_Fast(PyTuple_GetItem(answer.p,0),"invalid optimized reference"));
+    if(!sequence.p || PySequence_Fast_GET_SIZE(sequence.p)!=static_cast<Py_ssize_t>(path.size()))
+      throw std::runtime_error("geometry changed reference point count");
+    std::vector<Point> result;
+    for(std::size_t i=0;i<path.size();++i) {
+      Object row(PySequence_Fast(PySequence_Fast_GET_ITEM(sequence.p,i),"invalid optimized XYZ"));
+      if(!row.p || PySequence_Fast_GET_SIZE(row.p)!=3)throw std::runtime_error("invalid optimized XYZ");
+      Point point{};
+      for(int k=0;k<3;++k) {
+        point[k]=PyFloat_AsDouble(PySequence_Fast_GET_ITEM(row.p,k));
+        if(!std::isfinite(point[k]))throw std::runtime_error("nonfinite optimized reference");
+      }
+      if(PyErr_Occurred() || point[2]!=path[i][2] ||
+          std::hypot(point[0]-path[i][0],point[1]-path[i][1])>cfg.max_offset+1e-7 ||
+          ((!changed || i==0 || i+1==path.size()) && point!=path[i]))
+        throw std::runtime_error("geometry violated fixed endpoint/height/trust region");
+      result.push_back(point);
+    }
+    if(metadata) {
+      Object json(PyImport_ImportModule("json"));
+      Object encoded(json.p?PyObject_CallMethod(json.p,"dumps","O",stats):nullptr);
+      if(!encoded.p)throw std::runtime_error(python_error());
+      *metadata=PyUnicode_AsUTF8(encoded.p);
+    }
+    impl_->error.clear();return result;
+  } catch(const std::exception &e) {
+    impl_->error=e.what();PyErr_Clear();
+    if(metadata)*metadata="{\"accepted\":false,\"reason\":\"geometry_unavailable\"}";
+    return path;
+  }
+}
+
 bool PctBackend::route_ready(std::uint64_t version,const Point &start,const std::vector<Point> &path,
     std::optional<XY> floor,double tolerance) {
   Gil gil;
@@ -463,7 +596,7 @@ PctFrontiers PctBackend::frontiers(std::uint64_t version,const Point &base,doubl
     std::optional<XY> floor,bool geometry_only,std::optional<XY> platform_floor,
     std::optional<FloorViewLimits> floor_selection,
     std::optional<double> stair_heading,bool seek_ascent,
-    const std::vector<std::uint64_t> &excluded_clusters) {
+    const std::vector<std::uint64_t> &excluded_clusters,bool nearby_review) {
   PctFrontiers out;
   Gil gil;
   try {
@@ -482,10 +615,10 @@ PctFrontiers PctBackend::frontiers(std::uint64_t version,const Point &base,doubl
     Object excluded(PyList_New(excluded_clusters.size()));
     for(std::size_t i=0;i<excluded_clusters.size();++i)
       PyList_SET_ITEM(excluded.p,i,PyLong_FromUnsignedLongLong(excluded_clusters[i]));
-    Object answer(PyObject_CallMethod(impl_->backend,"frontiers","OK(ddd)dOdOOOOOOOOO",buffer.p,
+    Object answer(PyObject_CallMethod(impl_->backend,"frontiers","OK(ddd)dOdOOOOOOOOOO",buffer.p,
         static_cast<unsigned long long>(version),base[0],base[1],base[2],minimum_distance,
         bounds.p,query_budget,forward.p,floor_scope.p,geometry_only?Py_True:Py_False,platform.p,selection.p,heading.p,
-        seek_ascent?Py_True:Py_False,review.p,excluded.p));
+        seek_ascent?Py_True:Py_False,review.p,excluded.p,nearby_review?Py_True:Py_False));
     if(!answer.p) throw std::runtime_error(python_error());
     const auto conversion_started=std::chrono::steady_clock::now();
     const auto field=[](PyObject *dict,const char *key)->PyObject* {
@@ -518,10 +651,39 @@ PctFrontiers PctBackend::frontiers(std::uint64_t version,const Point &base,doubl
     if(auto *v=PyDict_GetItemString(answer.p,"unreachable_observers"))out.unreachable_observers=PyLong_AsSize_t(v);
     if(auto *v=PyDict_GetItemString(answer.p,"query_ms"))out.query_ms=PyFloat_AsDouble(v);
     if(auto *v=PyDict_GetItemString(answer.p,"query_pending"))out.query_pending=PyObject_IsTrue(v);
+    if(auto *v=PyDict_GetItemString(answer.p,"deferred_observer_clusters");v && PyList_Check(v))
+      for(Py_ssize_t i=0;i<PyList_Size(v);++i)
+        out.deferred_observer_clusters.push_back(PyLong_AsUnsignedLongLong(PyList_GetItem(v,i)));
+    if(auto *v=PyDict_GetItemString(answer.p,"observer_progress");v && PyList_Check(v)) {
+      Object json(PyImport_ImportModule("json"));Object encoded(PyObject_CallMethod(json.p,"dumps","O",v));
+      if(encoded.p)out.observer_progress=PyUnicode_AsUTF8(encoded.p);
+      for(Py_ssize_t i=0;i<PyList_Size(v);++i) {
+        auto *row=PyList_GetItem(v,i);
+        if(!PyDict_Check(row))continue;
+        auto *cid=PyDict_GetItemString(row,"cluster");auto *work=PyDict_GetItemString(row,"work_units");
+        if(cid && work)out.observer_work[PyLong_AsUnsignedLongLong(cid)]=PyLong_AsSize_t(work);
+      }
+    }
+    if(auto *v=PyDict_GetItemString(answer.p,"pending_observer_lower_bound")) {
+      out.observer_bounds_valid=true;
+      if(v!=Py_None) {
+        const double bound=PyFloat_AsDouble(v);
+        if(!std::isfinite(bound) || bound<0.)throw std::runtime_error("invalid observer distance bound");
+        out.pending_observer_lower_bound=bound;
+      }
+    }
+    if(auto *v=PyDict_GetItemString(answer.p,"unresolved_observer_clusters"))
+      out.unresolved_observer_clusters=PyLong_AsSize_t(v);
     if(auto *v=PyDict_GetItemString(answer.p,"support_query_pending"))out.support_query_pending=PyObject_IsTrue(v);
     if(auto *v=PyDict_GetItemString(answer.p,"support_progress_only"))out.support_progress_only=PyObject_IsTrue(v);
     if(auto *v=PyDict_GetItemString(answer.p,"query_checked_clusters"))out.query_checked_clusters=PyLong_AsSize_t(v);
     if(auto *v=PyDict_GetItemString(answer.p,"observer_prepare_ms"))out.observer_prepare_ms=PyFloat_AsDouble(v);
+    if(auto *v=PyDict_GetItemString(answer.p,"observer_batch");v && PyDict_Check(v)) {
+      if(auto *value=PyDict_GetItemString(v,"prepared"))out.observer_batch_prepared=PyObject_IsTrue(value);
+      if(auto *value=PyDict_GetItemString(v,"poses"))out.observer_batch_poses=PyLong_AsSize_t(value);
+      if(auto *value=PyDict_GetItemString(v,"pairs"))out.observer_batch_pairs=PyLong_AsSize_t(value);
+      if(auto *value=PyDict_GetItemString(v,"total_ms"))out.observer_batch_ms=PyFloat_AsDouble(value);
+    }
     if(auto *phases=PyDict_GetItemString(answer.p,"observer_phase_ms")) {
       if(!PyDict_Check(phases))throw std::runtime_error("invalid observer phase timing");
       PyObject *key,*value;Py_ssize_t at=0;
@@ -588,6 +750,7 @@ PctFrontiers PctBackend::frontiers(std::uint64_t version,const Point &base,doubl
       if(auto *v=PyDict_GetItemString(item,"observer_ms"))c.observer_ms=PyFloat_AsDouble(v);
       if(auto *v=PyDict_GetItemString(item,"attempt"))c.attempt=PyLong_AsLong(v);
       if(auto *v=PyDict_GetItemString(item,"direction_limited"))c.direction_limited=PyObject_IsTrue(v);
+      if(auto *v=PyDict_GetItemString(item,"band_search"))c.band_search=PyObject_IsTrue(v);
       if(auto *v=PyDict_GetItemString(item,"floor_failure"))c.floor_failure=PyUnicode_AsUTF8(v);
       if(auto *v=PyDict_GetItemString(item,"first_rejected"))c.first_rejected=point(v);
       c.unknown_blockers=read_unknown_blockers(item,version);
@@ -618,6 +781,18 @@ PctFrontiers PctBackend::frontiers(std::uint64_t version,const Point &base,doubl
           const auto gain=PyFloat_AsDouble(PyList_GetItem(gains,j));
           if(!std::isfinite(gain) || gain<0.)throw std::runtime_error("invalid visible gain");
           c.observation_gains.push_back(gain);
+        }
+      }
+      if(auto *scores=PyDict_GetItemString(item,"observation_band_scores")) {
+        if(!PyList_Check(scores) || PyList_Size(scores)!=static_cast<Py_ssize_t>(c.observations.size()))
+          throw std::runtime_error("invalid observation band scores");
+        for(Py_ssize_t j=0;j<PyList_Size(scores);++j) {
+          auto *row=PyList_GetItem(scores,j);
+          if(!PyList_Check(row) || PyList_Size(row)!=2)throw std::runtime_error("invalid observation band score");
+          std::array<double,2> score{PyFloat_AsDouble(PyList_GetItem(row,0)),PyFloat_AsDouble(PyList_GetItem(row,1))};
+          if(!std::isfinite(score[0]) || !std::isfinite(score[1]) || score[0]<0. || score[1]<0.)
+            throw std::runtime_error("invalid observation band score");
+          c.observation_band_scores.push_back(score);
         }
       }
       out.clusters.push_back(std::move(c));
@@ -710,6 +885,13 @@ PctObservation PctBackend::observation_task(std::uint64_t version,const std::str
     if(auto *v=PyDict_GetItemString(answer.p,"yaw"))out.yaw=PyFloat_AsDouble(v);
     if(auto *v=PyDict_GetItemString(answer.p,"side_yaw");v && v!=Py_None)out.side_yaw=PyFloat_AsDouble(v);
     if(auto *v=PyDict_GetItemString(answer.p,"gain"))out.gain=PyLong_AsSize_t(v);
+    if(auto *v=PyDict_GetItemString(answer.p,"band_score")) {
+      if(!PyList_Check(v) || PyList_Size(v)!=2)throw std::runtime_error("invalid comparison band score");
+      std::array<double,2> score{PyFloat_AsDouble(PyList_GetItem(v,0)),PyFloat_AsDouble(PyList_GetItem(v,1))};
+      if(!std::isfinite(score[0]) || !std::isfinite(score[1]) || score[0]<0. || score[1]<0.)
+        throw std::runtime_error("invalid comparison band score");
+      out.band_score=score;
+    }
     if(auto *v=PyDict_GetItemString(answer.p,"region");v && PyList_Check(v) && PyList_Size(v)==3) {
       out.region=Point{};
       for(int i=0;i<3;++i)(*out.region)[i]=PyFloat_AsDouble(PyList_GetItem(v,i));
@@ -849,7 +1031,7 @@ PctInspection PctBackend::inspect(std::uint64_t version,const Point &base,bool d
   }catch(const std::exception &e){PyErr_Clear();impl_->error=e.what();out.preview_state="pct_inspection_unavailable";}
   return out;
 }
-std::shared_ptr<const PctInspectionSnapshot> PctBackend::capture_inspection(std::uint64_t version,bool full) {
+std::shared_ptr<const PctInspectionSnapshot> PctBackend::capture_inspection(std::uint64_t version,bool full,bool defer_full) {
   Gil gil;
   try {
     impl_->ensure();
@@ -879,8 +1061,9 @@ std::shared_ptr<const PctInspectionSnapshot> PctBackend::capture_inspection(std:
     };
     update("surfaces",impl_->export_surfaces,[&](const auto &key,const auto &payload){
       snapshot->changed_blocks.push_back(key);snapshot->changes.push_back(payload);});
-    update("returns",impl_->export_returns,[](const auto &,const auto &){});
-    if(full || snapshot->reset) {
+    update("returns",impl_->export_returns,[&](const auto &key,const auto &payload){
+      snapshot->changed_columns.push_back(key);snapshot->return_changes.push_back(payload);});
+    if(!defer_full && (full || snapshot->reset)) {
       for(const auto &[_,buffer]:impl_->export_surfaces)snapshot->surfaces.push_back(buffer);
       for(const auto &[_,buffer]:impl_->export_returns)snapshot->returns.push_back(buffer);
     }
@@ -893,7 +1076,7 @@ std::shared_ptr<const PctInspectionSnapshot> PctBackend::capture_inspection(std:
 }
 
 PctInspection PctBackend::render_inspection(const PctInspectionSnapshot &snapshot,
-    std::size_t max_display,bool full,std::string *coverage_update) {
+    std::size_t max_display,bool full,std::string *coverage_update,bool coverage_full) {
   // Entirely native and snapshot-owned: no map lock, GIL or backend access.
   struct Row {
     float x,y,z;std::uint32_t rgb;float cost,ceiling,clearance;
@@ -909,12 +1092,12 @@ PctInspection PctBackend::render_inspection(const PctInspectionSnapshot &snapsho
   if(coverage_update) {
     std::ostringstream json;json<<std::setprecision(9)<<"{\"version\":"<<snapshot.version
       <<",\"base_version\":"<<snapshot.previous_version<<",\"epoch\":"<<snapshot.epoch
-      <<",\"full\":"<<(full||snapshot.reset?"true":"false")<<",\"blocks\":[";
+      <<",\"full\":"<<(full||coverage_full||snapshot.reset?"true":"false")<<",\"blocks\":[";
     bool first=true;
     for(const auto &key:snapshot.changed_blocks){if(!first)json<<',';first=false;
       json<<'['<<key[0]<<','<<key[1]<<','<<key[2]<<']';}
     json<<"],\"coverage\":[";first=true;
-    rows(full||snapshot.reset?snapshot.surfaces:snapshot.changes,[&](const Row &row){
+    rows(full||coverage_full||snapshot.reset?snapshot.surfaces:snapshot.changes,[&](const Row &row){
       if(!first)json<<',';first=false;json<<'['<<row.x<<','<<row.y<<','<<row.z<<','<<row.flags<<']';});
     json<<"]}";*coverage_update=json.str();
   }

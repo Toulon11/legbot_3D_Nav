@@ -18,6 +18,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from legbot_exploration.local_backend_limits import SPEED_KEYS, load_speed_limits
 
 
 def include(package, filename, arguments=None):
@@ -46,6 +47,12 @@ def setup(context):
         'fastlivo': 'FAST-LIVO2',
     }[source]
     bringup = share('legbot_bringup')
+    backend=LaunchConfiguration('local_backend').perform(context)
+    config_path=(os.path.join(share('legbot_ego_bringup'),'config','native.yaml') if backend=='ego'
+                 else os.path.join(bringup,'config','scan.yaml'))
+    speed_limits=load_speed_limits(backend,{
+        backend+'_'+key:LaunchConfiguration(backend+'_'+key).perform(context) for key in SPEED_KEYS
+    },config_path)
     resolution=LaunchConfiguration('mapping_resolution').perform(context)
     if not resolution:
         with open(os.path.join(share('legbot_exploration'),'config','multi_layer_map.yaml')) as handle:
@@ -68,6 +75,8 @@ def setup(context):
         'navigation_interface': 'global',
         'publish_ground_truth': 'true',
         'enable_ground_lidar': LaunchConfiguration('enable_ground_lidar').perform(context),
+        **{target:speed_limits[source] for target,source in (
+            ('command_max_vx','max_vel'),('command_max_vy','max_vy'),('command_max_yaw_rate','max_yaw_rate'))},
     })]
 
     if LaunchConfiguration('record_metrics').perform(context)=='true':
@@ -118,34 +127,47 @@ def setup(context):
 
     # 后续阶段：依次启动 GO2 控制、SCAN、可选 RViz、探索节点。
     # 固定间隔仅用于排列顺序；控制与探索仍会等实时数据和就绪信号。
-    actions.extend([
-        TimerAction(period=delay, actions=[include(
-            'legbot_bringup', 'go2_demo_control.launch.py', {
-                'use_sim_time': 'true',
-                'odom_topic': odom,
-                'cloud_topic': cloud,
-                'localization_label': label,
-            })]),
-        TimerAction(period=delay + 1.0, actions=[include(
-            ('legbot_exploration' if LaunchConfiguration('scan_execution_profile').perform(context)=='online' else 'legbot_bringup'),
-            ('online_scan.launch.py' if LaunchConfiguration('scan_execution_profile').perform(context)=='online' else 'scan.launch.py'), {
-                'use_sim_time': 'true',
-                'navi_mode': '1',
-                'frame_id': 'map',
-                'odom_topic': odom,
-                'cloud_topic': cloud,
-                'sensor_pose_topic': sensor_pose,
-                'manual_goal_use_message_z': ('true' if LaunchConfiguration(
-                    'layer_map_in_process').perform(context) == 'true' else 'false'),
-                'robot_radius': LaunchConfiguration('scan_robot_radius').perform(context),
-                **{target:LaunchConfiguration(source).perform(context) for target,source in
-                   (('max_vel','scan_max_vel'),('max_acc','scan_max_acc'),('map_resolution','scan_map_resolution'))
-                   if LaunchConfiguration(source).perform(context)},
-            })]),
-    ])
+    if backend == 'ego':
+        actions.extend([
+            TimerAction(period=delay, actions=[include('legbot_bringup', 'go2_demo_control.launch.py', {
+                'use_sim_time':'true', 'odom_topic':odom, 'cloud_topic':cloud, 'localization_label':label})]),
+            TimerAction(period=delay+1., actions=[include('legbot_ego_bringup', 'ego_native.launch.py', {
+                'tasks':'true', 'use_sim_time':'true', 'frame_id':'map', 'odom_topic':odom,
+                'cloud_topic':cloud, 'max_vel':speed_limits['max_vel'], 'max_acc':speed_limits['max_acc'],
+                'max_vy':speed_limits['max_vy'], 'max_yaw_rate':speed_limits['max_yaw_rate']})])])
+    else:
+        actions.extend([
+            TimerAction(period=delay, actions=[include(
+                'legbot_bringup', 'go2_demo_control.launch.py', {
+                    'use_sim_time': 'true',
+                    'odom_topic': odom,
+                    'cloud_topic': cloud,
+                    'localization_label': label,
+                })]),
+            TimerAction(period=delay + 1.0, actions=[include(
+                'legbot_scan_bringup',
+                ('online_scan.launch.py' if LaunchConfiguration('scan_execution_profile').perform(context)=='online' else 'scan.launch.py'), {
+                    'use_sim_time': 'true',
+                    'navi_mode': '1',
+                    'frame_id': 'map',
+                    'odom_topic': odom,
+                    'cloud_topic': cloud,
+                    'sensor_pose_topic': sensor_pose,
+                    'manual_goal_use_message_z': ('true' if LaunchConfiguration(
+                        'layer_map_in_process').perform(context) == 'true' else 'false'),
+                    'robot_radius': LaunchConfiguration('scan_robot_radius').perform(context),
+                    'max_vel':speed_limits['max_vel'],
+                    'max_acc':speed_limits['max_acc'],
+                    'max_vy':speed_limits['max_vy'],
+                    'max_vyaw':speed_limits['max_yaw_rate'],
+                    **{target:LaunchConfiguration(source).perform(context) for target,source in
+                       (('map_resolution','scan_map_resolution'),)
+                       if LaunchConfiguration(source).perform(context)},
+                })]),
+        ])
     if LaunchConfiguration('start_rviz').perform(context) == 'true':
         actions.append(TimerAction(period=delay + 2.0, actions=[include(
-            'legbot_bringup', 'scan_rviz.launch.py', {
+            'legbot_bringup', 'local_navigation_rviz.launch.py', {
                 'use_sim_time': 'true',
                 'config': os.path.join(bringup, 'rviz', 'scan_exploration_global.rviz'),
             })]))
@@ -154,7 +176,8 @@ def setup(context):
             'legbot_exploration', 'exploration.launch.py', {
                 'use_sim_time': 'true',
                 'observation_only': 'false',
-                'start_waypoint_coordinator': 'true',
+                'local_backend':LaunchConfiguration('local_backend'),
+                'start_waypoint_coordinator': ('false' if LaunchConfiguration('local_backend').perform(context)=='ego' else 'true'),
                 'flat_safety': 'true' if flat_world else 'false',
                 'planner_safety': LaunchConfiguration('planner_safety').perform(context),
                 'planner_occupancy_radius': (
@@ -178,6 +201,7 @@ def setup(context):
 def generate_launch_description():
     # 返回本启动文件的参数及启动动作。
     return LaunchDescription([
+        DeclareLaunchArgument('local_backend', default_value='scan', choices=['scan','ego']),
         DeclareLaunchArgument('mission_return_home',default_value='false',choices=['true','false']),
         DeclareLaunchArgument('record_metrics',default_value='true',choices=['true','false']),
         DeclareLaunchArgument('x',default_value='-27.0'),
@@ -202,7 +226,13 @@ def generate_launch_description():
         DeclareLaunchArgument('metrics_robot_reference_height',default_value=''),
         DeclareLaunchArgument('robot_reference_height',default_value=''),
         DeclareLaunchArgument('robot_radius',default_value=''),
+        DeclareLaunchArgument('ego_max_vel',default_value='',description='Empty: use EGO native.yaml only'),
+        DeclareLaunchArgument('ego_max_acc',default_value=''),
+        DeclareLaunchArgument('ego_max_vy',default_value=''),
+        DeclareLaunchArgument('ego_max_yaw_rate',default_value=''),
         DeclareLaunchArgument('scan_max_vel',default_value='',description='Empty: use the underlying YAML configuration'),
+        DeclareLaunchArgument('scan_max_vy',default_value=''),
+        DeclareLaunchArgument('scan_max_yaw_rate',default_value=''),
         DeclareLaunchArgument('scan_max_acc',default_value='',description='Empty: use the underlying YAML configuration'),
         DeclareLaunchArgument('scan_map_resolution',default_value='',description='Empty: use SCAN YAML; independent of PCT resolution'),
         DeclareLaunchArgument('scan_execution_profile',default_value='legacy',choices=['legacy','online']),

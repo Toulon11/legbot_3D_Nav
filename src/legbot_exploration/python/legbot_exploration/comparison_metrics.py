@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 import numpy as np
 from .benchmark_metrics import SurfaceCoverage
+from .literature_metrics import OccupiedHits
 
 
 def digest(value):
@@ -20,16 +21,26 @@ def protocol_digest(protocol):
 def load_protocol(path):
     value=json.loads(Path(path).read_text())
     if value.get('schema_version')!=1:raise ValueError('unsupported comparison protocol')
-    value.setdefault('scan_map_resolution',value['map_resolution'])
-    value.setdefault('scan_execution_profile','legacy')
-    if value['scan_execution_profile'] not in ('legacy','online'):raise ValueError('invalid scan_execution_profile')
-    positive=('max_sim_seconds','metric_resolution','map_resolution','scan_map_resolution','reference_step_max','reference_clearance',
-              'sensor_max_range','scan_max_vel','scan_max_acc','path_sample_period','path_gap_seconds',
-              'return_dwell_seconds','curve_period_sim_seconds','scan_robot_radius')
+    backend=value.get('local_backend','scan')
+    if backend not in ('scan','ego'):raise ValueError('invalid local_backend')
+    if backend=='scan':
+        value.setdefault('scan_map_resolution',value['map_resolution'])
+        value.setdefault('scan_execution_profile','legacy')
+        if value['scan_execution_profile'] not in ('legacy','online'):raise ValueError('invalid scan_execution_profile')
+    positive=('max_sim_seconds','metric_resolution','map_resolution','reference_step_max','reference_clearance',
+              'sensor_max_range','path_sample_period','path_gap_seconds',
+              'return_dwell_seconds','curve_period_sim_seconds')
+    positive+=(('ego_map_resolution','ego_max_vel','ego_max_acc','ego_max_vy','ego_max_yaw_rate','robot_radius')
+               if backend=='ego' else ('scan_map_resolution','scan_max_vel','scan_max_acc','scan_robot_radius'))
     nonnegative=('surface_height_tolerance','floor_height_tolerance','sensor_min_range',
                  'path_deadband','return_xy_tolerance','return_z_tolerance','return_speed_tolerance',
                  'return_angular_speed_tolerance','robot_reference_height',
                  'path_jump_speed','path_jump_margin','reference_max_slope_radians')
+    if 'scan_require_free_evidence' in value and not isinstance(value['scan_require_free_evidence'],bool):
+        raise ValueError('scan_require_free_evidence must be boolean')
+    if 'scan_predict_occlusion' in value and not isinstance(value['scan_predict_occlusion'],bool):
+        raise ValueError('scan_predict_occlusion must be boolean')
+    positive+=tuple(k for k in ('scan_max_lateral_vel','scan_max_yaw_rate') if k in value)
     for key in positive+nonnegative:
         v=value[key]
         if isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or v<0 or key in positive and v==0:
@@ -69,15 +80,41 @@ def load_protocol(path):
 
 def parameter_audit(protocol,snapshots,method):
     """Audit effective ROS values, not merely requested launch arguments."""
-    checks={
-        '/scan_planner_node':{'manager.max_vel':protocol['scan_max_vel'],
-            'optimization.max_vel':protocol['scan_max_vel'],'manager.max_acc':protocol['scan_max_acc'],
-            'optimization.max_acc':protocol['scan_max_acc'],'grid_map.resolution':protocol.get('scan_map_resolution',protocol['map_resolution']),
-            'grid_map.double_cylinder_radius':protocol['scan_robot_radius']},
-        '/scan_go2_cmd_adapter':{'max_vx':protocol['scan_max_vel']}}
-    if method=='legbot_online_pct':
+    ego=protocol.get('local_backend','scan')=='ego'
+    if ego:
+        velocity=protocol['ego_max_vel'];acceleration=protocol['ego_max_acc']
+        checks={'/ego_planner_node':{
+            'manager.max_vel':velocity,'optimization.max_vel':velocity,'bspline.limit_vel':velocity,
+            'manager.max_acc':acceleration,'optimization.max_acc':acceleration,'bspline.limit_acc':acceleration,
+            'grid_map.resolution':protocol['ego_map_resolution']},
+            '/traj_server':{'traj_server.max_command_speed':velocity},
+            '/go2_command_adapter':{'max_vx':velocity,'max_vy':protocol['ego_max_vy'],
+                                     'max_yaw_rate':protocol['ego_max_yaw_rate']}}
+    else:
+        checks={
+            '/scan_planner_node':{'manager.max_vel':protocol['scan_max_vel'],
+                'optimization.max_vel':protocol['scan_max_vel'],'manager.max_acc':protocol['scan_max_acc'],
+                'optimization.max_acc':protocol['scan_max_acc'],'grid_map.resolution':protocol.get('scan_map_resolution',protocol['map_resolution']),
+                'grid_map.double_cylinder_radius':protocol['scan_robot_radius']},
+            '/scan_go2_cmd_adapter':{'max_vx':protocol['scan_max_vel']}}
+    if not ego and 'scan_require_free_evidence' in protocol:
+        checks['/scan_planner_node']['grid_map.require_free_evidence']=protocol['scan_require_free_evidence']
+    if not ego and 'scan_predict_occlusion' in protocol:
+        checks['/scan_planner_node']['grid_map.predict_occlusion']=protocol['scan_predict_occlusion']
+    for field in ('terminal_stand_parameters','execution_parameters'):
+        for node,parameters in protocol.get(field,{}).items():
+            checks.setdefault(node,{}).update(parameters)
+    if not ego and '/go2_command_adapter' in protocol.get('runtime_parameter_nodes',[]):
+        checks['/go2_command_adapter']={'max_vx':protocol['scan_max_vel']}
+        for key,adapter_key,control_key in (('scan_max_lateral_vel','max_vy','max_vy'),
+                                            ('scan_max_yaw_rate','max_vyaw','max_yaw_rate')):
+            if key in protocol:
+                checks['/scan_go2_cmd_adapter'][adapter_key]=protocol[key]
+                checks['/go2_command_adapter'][control_key]=protocol[key]
+    if method in ('legbot_online_pct','legbot_online_pct_ego_native'):
         checks['/online_layer_map']={'xy_resolution':protocol['map_resolution'],
-            'robot_radius':protocol['scan_robot_radius'],'robot_reference_height':protocol['robot_reference_height'],
+            'robot_radius':protocol['robot_radius'] if ego else protocol['scan_robot_radius'],
+            'robot_reference_height':protocol['robot_reference_height'],
             'pct_traversability_kernel_size':protocol['map_traversability_kernel_size'],
             'pct_inflation_kernel_size':protocol['map_inflation_kernel_size']}
     mismatches=[];missing=[]
@@ -122,6 +159,8 @@ class ComparisonTrial:
     def __init__(self,protocol,reference):
         self.p=protocol
         self.coverage=SurfaceCoverage(protocol['metric_resolution'],protocol['surface_height_tolerance'],reference)
+        self.occupied_hits=OccupiedHits(protocol['metric_resolution'])
+        self.exploration_phase=None
         self.start_sim=self.start_wall=self.end_sim=self.end_wall=None
         self.last_sim=None;self.clock_reset=False;self.finished=False
         self.curve=[];self.last_curve=None;self.thresholds={};self.floor_thresholds={}
@@ -158,6 +197,7 @@ class ComparisonTrial:
         # Only independent reference matches are of interest. Avoid storing a
         # second reconstructed map of walls and ceilings in the evaluator.
         a=a[keep]
+        self.occupied_hits.observe(a)
         if len(a):
             xy=np.rint(a[:,:2]/self.coverage.resolution).astype(np.int64)
             keys=np.ascontiguousarray(xy).view(self.key_type).ravel()
@@ -226,6 +266,8 @@ class ComparisonTrial:
         self.last_sim=sim
         if force or self.last_curve is None or sim-self.last_curve>=self.p['curve_period_sim_seconds']:
             self.curve.append(dict(sim_seconds=max(0.,sim-self.start_sim),wall_seconds=max(0.,wall-self.start_wall),
+                phase='exploration' if self.exploration_phase is None else 'after_exploration',
+                occupied_hit_volume_m3=self.occupied_hits.volume,
                 coverage_ratio=float(self.coverage.seen.mean()),path_length_xy_m=self.path_xy,
                 floor_coverage_ratio={n:(float(self.coverage.seen[m].mean()) if m.any() else None) for n,m in self.floor_masks.items()}))
             self.last_curve=sim
@@ -233,6 +275,22 @@ class ComparisonTrial:
     def finish(self,sim,wall):
         if self.finished:return
         self.sample(sim,wall,force=True);self.end_sim=sim;self.end_wall=wall;self.finished=True
+
+    def mark_exploration_end(self,sim,wall,reason):
+        """Declared phase boundary, not evidence of objective coverage success.
+
+        TARE's published benchmark excludes return-home motion. Freeze this
+        additional window without stopping common full-mission measurements.
+        """
+        if self.start_sim is None or self.exploration_phase is not None:return
+        elapsed=max(0.,sim-self.start_sim)
+        self.exploration_phase=dict(boundary=reason,elapsed_sim_seconds=elapsed,
+            elapsed_wall_seconds=max(0.,wall-self.start_wall),path_length_xy_m=self.path_xy,
+            body_path_length_xyz_m=self.path_xyz,coverage_ratio=float(self.coverage.seen.mean()),
+            occupied_hit_volume_m3=self.occupied_hits.volume,
+            occupied_hit_efficiency_m3_per_sim_s=self.occupied_hits.volume/elapsed if elapsed else None,
+            floor_coverage_ratio={name:float(self.coverage.seen[mask].mean()) if mask.any() else None
+                for name,mask in self.floor_masks.items()})
 
     def summary(self):
         started=self.start_sim is not None;seen=self.coverage.seen;resolution=self.coverage.resolution
@@ -246,6 +304,7 @@ class ComparisonTrial:
         valid=not self.clock_reset and all(f['reference_area_m2']>0 for f in floors) and all(self.sensor_frames[s['name']]>0 for s in self.p['sensors'])
         elapsed=None if not started else max(0.,(self.end_sim if self.finished else self.last_sim)-self.start_sim)
         return dict(definition='common measured reference-support hit coverage; not algorithm map coverage or occupied volume',
+            exploration_phase=self.exploration_phase,
             started=started,measurement_valid=valid if started else False,finalized=self.finished,
             success=(bool(started and valid and complete and len(self.visited)==len(floors) and (self.home or not self.p['return_home'])) if self.finished else None),
             coverage_ratio=float(seen.mean()) if started else None,
@@ -253,6 +312,10 @@ class ComparisonTrial:
             elapsed_sim_seconds=elapsed,elapsed_wall_seconds=None if not started else
                 max(0.,(self.end_wall if self.finished else self.start_wall+(self.curve[-1]['wall_seconds'] if self.curve else 0.))-self.start_wall),
             path_length_xy_m=self.path_xy,body_path_length_xyz_m=self.path_xyz,
+            occupied_hit_voxels=len(self.occupied_hits.keys),occupied_hit_volume_m3=self.occupied_hits.volume,
+            occupied_hit_efficiency_m3_per_sim_s=self.occupied_hits.volume/elapsed if elapsed else None,
+            occupied_volume_estimator='unique range-filtered measured hit voxels; static-scene union, not solid volume or RAEM internal occupancy',
+            raem_reference_coverage_ratio=None,
             returned_home=self.home,all_floors_coverage_reached=complete,
             all_floors_coverage_sim_seconds=self.coverage_complete_sim,
             path_at_all_floors_coverage_m=self.coverage_complete_path,

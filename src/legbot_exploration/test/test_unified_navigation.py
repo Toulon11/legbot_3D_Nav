@@ -73,22 +73,36 @@ class UnifiedNavigationTest(unittest.TestCase):
         def arrival(body,tolerance,heading=0.):
             return dict(ready=abs(heading-math.pi/2)<.1,
                         reason='arrival_area_ready' if abs(heading-math.pi/2)<.1 else 'arrival_unknown_blind_area')
-        with patch.object(a,'_arrival_area',side_effect=arrival):
+        native=[];original=a.plan
+        def capture(*args,**kwargs):
+            result=original(*args,**kwargs);native.append(result);return result
+        with patch.object(a,'_arrival_area',side_effect=arrival),patch.object(a,'plan',side_effect=capture):
             reason,path,meta=a.plan_navigation(b'',1,(-1.,0.,.32),(3.,0.,.32),dict(
                 require_observation=True,heading=math.pi/2,
                 partial_stop_validator=lambda p:p[0]<=2.+1e-7))
-        self.assertEqual(reason,'pct_partial_route',meta)
-        self.assertAlmostEqual(path[-1][0],2.)
+        self.assertEqual(native[0][0],'pct_partial_route',meta)
+        self.assertAlmostEqual(native[0][1][-1][0],2.)
+        # The synthetic heading rejection supplies no real unknown gap.
+        # Native fallback is allowed to search, but common admission must not
+        # dispatch a partial route without that required physical evidence.
+        self.assertEqual(reason,'pct_partial_without_unknown_evidence',meta)
+        self.assertEqual(path,[])
         self.assertEqual(len(meta['anchor_search']['attempts']),1)
         self.assertTrue(meta['anchor_search']['attempts'][0]['found'])
         self.assertEqual(meta['anchor_search']['complete_failure'],'goal_acceptance')
 
     def test_stop_validator_applies_to_both_full_and_partial_parking(self):
         a=self.adapter()
-        reason,path,meta=a.plan_navigation(b'',1,(-1.,0.,.32),(3.,0.,.32),dict(
-            stop_validator=lambda p:p[0]<=.5+1e-7))
-        self.assertEqual(reason,'pct_partial_route',meta)
-        self.assertAlmostEqual(path[-1][0],.5)
+        native=[];original=a.plan
+        def capture(*args,**kwargs):
+            result=original(*args,**kwargs);native.append(result);return result
+        with patch.object(a,'plan',side_effect=capture):
+            reason,path,meta=a.plan_navigation(b'',1,(-1.,0.,.32),(3.,0.,.32),dict(
+                stop_validator=lambda p:p[0]<=.5+1e-7))
+        self.assertEqual(native[0][0],'pct_partial_route',meta)
+        self.assertAlmostEqual(native[0][1][-1][0],.5)
+        self.assertEqual(reason,'pct_partial_without_unknown_evidence',meta)
+        self.assertEqual(path,[])
         self.assertFalse(meta['target_parking']['ready'])
 
     def test_invalid_start_is_not_replaced_with_a_fake_progress_anchor(self):

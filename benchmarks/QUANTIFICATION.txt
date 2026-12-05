@@ -1,13 +1,56 @@
+论文现行入口（2026-12-05）
+
+  source tools/env.sh
+  ros2 launch legbot_ego_native ego_exploration.launch.py
+
+正式配置：src/legbot_ego_bringup/config/paper_benchmark.json。
+协议：building_four_floors_pct020_ego010_progress_watchdog_100mps_v1。
+EGO速度上限1.0 m/s，原生规划加速度上限0.5 m/s²；exploration/PCT分辨率0.2 m，
+EGO局部地图实际配置仍为0.1 m，独立覆盖评测0.2 m；完整四层探索并返航。
+保留重复编号、协议哈希、传感器配对、独立覆盖、实际路程、返航判定和运行参数快照。
+参数审计检查EGO规划器、traj_server、网关、GO2命令上限和PCT，不再要求SCAN节点。
+导航执行不设固定总时限，只检测无进展；整轮量化仍有7200秒预算。
+2026-12-05新增文献指标代码：探索声明窗口与完整返航窗口分开，占据回波体素体积与支撑覆盖分开；
+PCT搜索耗时、完整成功率、全局路线长度/曲率单独统计，EGO优化耗时不冒充PCT的To。
+详细定义、RAEM/TARE/FAEL/PCT原文出处及固定查询脚本说明见 benchmarks/LITERATURE_METRICS.txt。
+汇总命令新增paper_trials.csv、paper_curves.csv、pct_requests.csv，保留所有试验标志与失败原因。
+外部基线的EGO接入和正式对比尚未完成；旧SCAN基线接入计划不代表已完成EGO实验。
+下面为旧SCAN协议及量化口径的历史记录，不是本次冻结的EGO配置，不能与新协议混合统计。
+
+---------------- 旧SCAN方案与公共量化口径 ----------------
+
 论文统一量化协议（2026-11-30）
 
-本轮只准备代码，不启动正式仿真或外部基线。
+当前协议v44（2026-12-03）：building_four_floors_pct020_scan010_develop332c68b_rl_zero_command_050mps_v44。
+最终到达：实测位置仍在任务容差内，连续运动生成器完成减速，且适配器实际发布六分量精确零Twist后反馈。
+不等待固定站立、关节站姿或实测停稳；零指令回执不能冒充机身完全静止的测量证明。
+终点及任务间保持RL，删除每次FixedStand屏障；出生站起及首次RL激活保留，下一路径不重复模式3。
+导航、旋转补扫与脱困继续严格串行；动作交接与无进展重规划的实测状态要求保留。
+执行适配器/SCAN/exploration层级不变；不修改机器人或RL文件。历史v43站立准备结果与当前协议分开。
+所有共享SCAN的正式基线应共用同一执行配置，按实际端到端时间统计。
+地图显示改为独立低优先级原生快照线程；visualization_period只调RViz，publish_map_topics=false仍保留覆盖率与状态流。
+timing_schema=2：algorithm_update_ms/integration_ms计成功提交帧的输入预处理及融合至一致提交，不计锁等待、快照导出、覆盖率序列化与RViz。
+算法全帧均值用diagnostics.map_timing.algorithm_total_ms/algorithm_updates，非低频状态样本的均值。
+map_build_ms、map_frontier_update_ms是算法子阶段，不与algorithm_update_ms相加；其P95仍为状态采样口径。
+map_export_capture_ms、map_coverage_publish_ms、map_visualization_render_ms、map_visualization_publish_ms分别保留。
+兼容字段map_publish_ms表示覆盖率/状态发布回调，不能当算法耗时；map_lock_held_ms是真实锁占用，仍可能包含导出。
+系统总CPU、内存、端到端延迟和任务完成时间照实统计，不扣除显示造成的实际争用。
+v41及更早的integration_ms包含导出，不能与v42直接合并比较；地图快照仅复制必需的变化缓冲，不声称导出零成本。
+探索选簇改为实际路长1m分带、同带最大簇优先；远路线下发前做附近有界复核。参数见exploration.yaml。
+选簇沿用v41；SCAN 332c68b执行基准和上下关系保持；正式结果不得与旧协议混合统计。
+所有正式比较共用develop 332c68bb68571aa5c705c9e1b41c8bac2b38cca3的SCAN地图、局部规划、避障与导航跟踪，
+保留任务容差/到达回执、串行补扫和受限脱困接口。最高前向速度0.5m/s，原基准侧向上限0.22m/s、
+偏航上限1.0rad/s，PCT/评测0.2m，SCAN独立0.1m，scan_execution_profile=legacy。
+后加预测遮挡、额外近障软代价、弯速预览、连接重定时与普通导航执行保护均已撤回。
+以下旧协议仅供追溯，以本段和paper_benchmark.json为准；不同版本及哈希的结果不得混合统计。
+当前仅完成接口回归及独立路线调试，未完成本协议的四层正式测试或外部基线正式对比。
 基线：TARE、FAEL、HPHS；同一机器人和SCAN执行器，保留各自探索与全局规划。
 上游源码锁定在 upstream_lock.json。桥接器尚未完成，不声称已复现成功。
 
 统一入口
-  source /opt/ros/jazzy/setup.bash
-  source /home/likai/legbot_3D_Nav/install/setup.bash
-  ros2 launch legbot_exploration paper_benchmark.launch.py
+  cd /home/likai/legbot_3D_Nav
+  source tools/env.sh
+  ros2 launch legbot_scan_bringup paper_benchmark.launch.py
 
 默认编号从 paper_benchmark.json 的 trial_id 读取，当前为1。下一次独立测试将其改为2，第三次改为3。也可选用命令行 trial_id:=2 覆盖。
 每轮重新启动仿真，不能把同一次运行的重开任务作为独立重复。
@@ -21,7 +64,7 @@
 SCAN原生完成判据保持v7；GO2旋转/短移采用“导航终结→执行释放→新鲜位姿稳定→动作许可→动作结束→稳定释放”的串行交接。新导航在动作期间暂存，超时报告动作失败且不强制放行；稳定门槛来自go2_execution.yaml，可由运行参数快照核验。所有基线须使用同一交接配置。
 
 协议文件
-  src/legbot_exploration/config/paper_benchmark.json
+  src/legbot_scan_bringup/config/paper_benchmark.json
 默认：四层全部探索、返回出生点，定位Gazebo真值，主雷达和辅助雷达均启用；
 0.2m在线PCT水平栅格、独立0.1m SCAN局部三维碰撞网格、0.2m独立参考及评测分辨率，SCAN速度上限0.5m/s、
 加速度0.3m/s²；7200s仿真时间上限，每方法首轮3次。
@@ -96,7 +139,7 @@ RAEM报告占据体积，此处报告独立支撑面命中覆盖，不能直接�
   sensor_min_range / sensor_max_range：共同评测使用的回波范围，不改变传感器硬件量程。
 
 可复制JSON另存参数组后使用：
-  ros2 launch legbot_exploration paper_benchmark.launch.py protocol_file:=/绝对路径/配置.json trial_id:=1
+  ros2 launch legbot_scan_bringup paper_benchmark.launch.py protocol_file:=/绝对路径/配置.json trial_id:=1
 每次运行保存实际协议内容与哈希；修改配置会另行分组，不覆盖历史结果。
 
 普通入口未显式给 mapping_* 时，使用 multi_layer_map.yaml，避免Launch默认值遮住YAML。

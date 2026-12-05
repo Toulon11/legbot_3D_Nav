@@ -1,4 +1,5 @@
 #include <plan_manage/ego_replan_fsm.h>
+#include <plan_manage/reference_entry.h>
 
 namespace ego_planner
 {
@@ -51,6 +52,18 @@ namespace ego_planner
     bspline_pub_ = nh.advertise<ego_planner::msg::Bspline>("/planning/bspline", 10);
     data_disp_pub_ = nh.advertise<ego_planner::msg::DataDisp>("/planning/data_display", 100);
 
+    nh.param("task_interface/enabled", task_interface_enabled_, false);
+    nh.param("task_interface/max_planning_failures", task_max_planning_failures_, 6);
+    if(task_max_planning_failures_<1 || task_max_planning_failures_>100)
+      throw std::invalid_argument("invalid task planning failure budget");
+    nh.param("grid_map/frame_id", task_frame_, std::string("map"));
+    if (task_interface_enabled_)
+    {
+      task_event_pub_ = nh.advertise<ego_planner::msg::TaskEvent>("/ego/task/event", 20);
+      task_sub_ = nh.subscribe("/ego/task/request", 10, &EGOReplanFSM::taskRequestCallback, this);
+      task_cancel_sub_ = nh.subscribe("/ego/task/cancel", 10, &EGOReplanFSM::taskCancelCallback, this);
+    }
+
 
     switch (target_type_)
     {
@@ -67,7 +80,8 @@ namespace ego_planner
       break;
     case TARGET_TYPE::REFENCE_PATH:
       //读取path话题生成全局轨迹
-      path_sub_= nh.subscribe("/pct_path",1,&EGOReplanFSM::pathCallback,this);
+      if (!task_interface_enabled_)
+        path_sub_= nh.subscribe("/pct_path",1,&EGOReplanFSM::pathCallback,this);
       break;
     default:
       cout << "Wrong target_type_ value! target_type_=" << target_type_ << endl;
@@ -130,7 +144,14 @@ namespace ego_planner
   }
   
 
+  // Raw standalone Path inputs keep their historical preprocessing. Identified
+  // exploration tasks explicitly choose the policy carried with each request.
   void EGOReplanFSM::pathCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg)
+  {
+    processReferencePath(msg,true);
+  }
+
+  void EGOReplanFSM::processReferencePath(const nav_msgs::msg::Path::ConstSharedPtr &msg,bool preprocess)
   {
     if (msg->poses.empty())
     {
@@ -157,44 +178,55 @@ namespace ego_planner
     // Remove duplicate/over-dense points while retaining real corners and the
     // exact terminal point.  Duplicate start points otherwise create a zero
     // duration segment in the global minimum-snap trajectory.
-    constexpr double min_dist = 0.8;
-    constexpr double duplicate_eps = 1e-3;
-    constexpr double corner_angle = 20.0 * M_PI / 180.0;
     std::vector<Eigen::Vector3d> waypoints;
-    waypoints.reserve(raw_waypoints.size());
-    Eigen::Vector3d last_selected = odom_pos_;
-    for (size_t i = 0; i < raw_waypoints.size(); ++i)
-    {
-      const bool terminal = i + 1 == raw_waypoints.size();
-      bool corner = false;
-      if (i > 0 && i + 1 < raw_waypoints.size())
+    if(!preprocess) {
+      waypoints=raw_waypoints;
+    } else {
+      constexpr double min_dist = 0.8;
+      constexpr double duplicate_eps = 1e-3;
+      constexpr double corner_angle = 20.0 * M_PI / 180.0;
+      waypoints.reserve(raw_waypoints.size());
+      Eigen::Vector3d last_selected = odom_pos_;
+      for (size_t i = 0; i < raw_waypoints.size(); ++i)
       {
-        const Eigen::Vector3d in = raw_waypoints[i] - raw_waypoints[i - 1];
-        const Eigen::Vector3d out = raw_waypoints[i + 1] - raw_waypoints[i];
-        if (in.norm() > duplicate_eps && out.norm() > duplicate_eps)
+        const bool terminal = i + 1 == raw_waypoints.size();
+        bool corner = false;
+        if (i > 0 && i + 1 < raw_waypoints.size())
         {
-          const double cosine = std::max(-1.0, std::min(1.0, in.normalized().dot(out.normalized())));
-          corner = std::acos(cosine) > corner_angle;
+          const Eigen::Vector3d in = raw_waypoints[i] - raw_waypoints[i - 1];
+          const Eigen::Vector3d out = raw_waypoints[i + 1] - raw_waypoints[i];
+          if (in.norm() > duplicate_eps && out.norm() > duplicate_eps)
+          {
+            const double cosine = std::max(-1.0, std::min(1.0, in.normalized().dot(out.normalized())));
+            corner = std::acos(cosine) > corner_angle;
+          }
+        }
+
+        const double distance = (raw_waypoints[i] - last_selected).norm();
+        if (distance > duplicate_eps && (distance >= min_dist || corner || terminal))
+        {
+          waypoints.push_back(raw_waypoints[i]);
+          last_selected = raw_waypoints[i];
         }
       }
 
-      const double distance = (raw_waypoints[i] - last_selected).norm();
-      if (distance > duplicate_eps && (distance >= min_dist || corner || terminal))
-      {
-        waypoints.push_back(raw_waypoints[i]);
-        last_selected = raw_waypoints[i];
-      }
     }
+    ROS_INFO("[EGO reference] preprocess=%s input=%zu retained=%zu",
+             preprocess?"true":"false",raw_waypoints.size(),waypoints.size());
 
     if (waypoints.empty())
     {
       ROS_INFO("[EGO] Reference-path goal is already reached.");
       have_target_ = false;
       trigger_ = false;
+      taskEvent(ego_planner::msg::TaskEvent::ARRIVED, "reference_already_reached");
       return;
     }
     // === 2. 计划轨迹 ===
-    bool success = planner_manager_->planGlobalTrajWaypoints(odom_pos_, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), waypoints, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
+    const auto entry=referenceEntry(odom_pos_,waypoints,!preprocess);
+    ROS_INFO("[EGO reference entry] prepared=%s measured_z=%.6f reference_z=%.6f points=%zu",
+             !preprocess?"true":"false",odom_pos_.z(),entry.start.z(),waypoints.size());
+    bool success = planner_manager_->planGlobalTrajWaypoints(entry.start, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), entry.waypoints, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
 
     if (success)
     {
@@ -230,6 +262,7 @@ namespace ego_planner
     else
     {
       ROS_ERROR("Unable to generate global trajectory!");
+      taskEvent(ego_planner::msg::TaskEvent::FAILED, "global_initialization_failed");
     }
 
   }
@@ -384,6 +417,16 @@ namespace ego_planner
 
   void EGOReplanFSM::execFSMCallback(const legbot::TimerEvent &e)
   {
+    // Optional task completion must not depend on successfully generating
+    // another spline. Native rebound deliberately rejects very short goals.
+    if (task_interface_enabled_ && task_stamp_ && have_target_ && have_odom_ && taskArrived())
+    {
+      have_target_ = false;
+      trigger_ = false;
+      taskEvent(ego_planner::msg::TaskEvent::ARRIVED, "task_tolerance_reached");
+      changeFSMExecState(WAIT_TARGET, "TASK_ARRIVAL");
+      return;
+    }
     /*定时器回调，定时查看当前的exec状态，以判断是否规划或是停止*/
     // cout << "execFSMCallback" << endl;
     static int fsm_num = 0;
@@ -396,6 +439,12 @@ namespace ego_planner
       if (!trigger_)
         cout << "wait for goal." << endl;
       fsm_num = 0;
+    }
+    if(task_interface_enabled_ && task_stamp_ && have_target_ && task_planning_failures_>=task_max_planning_failures_) {
+      callEmergencyStop(odom_pos_);
+      have_target_=false;trigger_=false;
+      taskEvent(ego_planner::msg::TaskEvent::FAILED,task_failure_reason_);
+      changeFSMExecState(WAIT_TARGET,"TASK_PLANNING_EXHAUSTED");return;
     }
     switch (exec_state_)
     {
@@ -471,6 +520,14 @@ namespace ego_planner
       }
       else
       {
+        if (safeContinuation()) {
+          // A replacement failure alone is not an obstacle. Keep only an
+          // independently rechecked old prefix with enough stopping time.
+          task_planning_failures_ = 0;
+          ROS_WARN_THROTTLE(1., "[EGO] replacement unavailable; executing verified safe prefix");
+          changeFSMExecState(EXEC_TRAJ, "SAFE_PREFIX");
+          break;
+        }
         flag_escape_emergency_ = true;
         changeFSMExecState(EMERGENCY_STOP, "REPLAN_FAIL");
       }
@@ -483,11 +540,12 @@ namespace ego_planner
       cout << "Executing... "<< endl;
       Eigen::Vector3d pos = odom_pos_;
 
-      if ((end_pt_ - pos).norm() < 0.2)
+      if (task_stamp_ ? taskArrived() : (end_pt_ - pos).norm() < 0.2)
       {
         cout << " near end position" << endl;
         cout << "### change state to WAIT_TARGET in '!!!EXEC_TRAJ'" << endl;
         have_target_ = false;
+        taskEvent(ego_planner::msg::TaskEvent::ARRIVED, "native_arrival");
         changeFSMExecState(WAIT_TARGET, "FSM");
         return;
       }
@@ -553,13 +611,21 @@ namespace ego_planner
 
     auto map = planner_manager_->grid_map_;
 
-    if (exec_state_ != EXEC_TRAJ || !have_odom_ || info->start_time_.toSec() < 1e-5)
+    if ((exec_state_ != EXEC_TRAJ && exec_state_ != REPLAN_TRAJ) || !have_odom_ || info->start_time_.toSec() < 1e-5)
       return;
 
     /* ---------- check trajectory ---------- */
     constexpr double time_step = 0.01;
     double t_cur = (legbot::Time::now() - info->start_time_).toSec();
     double t_total = info->duration_ ;
+    // An ideal spline being clear must never override the measured body
+    // already conflicting with the map. Replanning starts from odometry.
+    if (map->getInflateOccupancy(odom_pos_) != 0) {
+      flag_escape_emergency_ = true;
+      ROS_WARN("[EGO] measured body envelope blocked; stopping before recovery");
+      changeFSMExecState(EMERGENCY_STOP, "BODY_COLLISION");
+      return;
+    }
     for (double t = t_cur; t < info->duration_; t += time_step)
     {
       if (t_cur < t_total && t >= t_total) 
@@ -572,11 +638,58 @@ namespace ego_planner
           changeFSMExecState(EXEC_TRAJ, "SAFETY");
           return;
         }
+        if (safeContinuation()) {
+          task_planning_failures_ = 0;
+          changeFSMExecState(REPLAN_TRAJ, "SAFE_PREFIX");
+          return;
+        }
         flag_escape_emergency_ = true;
         changeFSMExecState(EMERGENCY_STOP, "COLLISION");
         break;
       }
     }
+  }
+
+  double EGOReplanFSM::stoppingLookahead()
+  {
+    const auto& limits = planner_manager_->pp_;
+    auto& trajectory = planner_manager_->local_data_;
+    const double t = std::max(0., std::min(trajectory.duration_,
+        (legbot::Time::now()-trajectory.start_time_).toSec()));
+    const double speed = std::max(odom_vel_.head<2>().norm(),
+        trajectory.velocity_traj_.evaluateDeBoorT(t).head<2>().norm());
+    const double acceleration = std::max(.05, limits.max_acc_);
+    const double jerk = std::max(.05, limits.max_jerk_);
+    // Conservative reservation for speed cancellation, a ramp down/up in
+    // acceleration and callback/execution delay; this is not a gait guarantee.
+    return std::max(emergency_time_, .2 + speed/acceleration + 2.*acceleration/jerk);
+  }
+
+  bool EGOReplanFSM::safeContinuation()
+  {
+    auto map = planner_manager_->grid_map_;
+    auto& info = planner_manager_->local_data_;
+    if (task_interface_enabled_ && (!task_stamp_ || trajectory_task_stamp_ != task_stamp_)) return false;
+    if (!map->bodyAware() || !map->observationFresh(.2) || !have_odom_ || info.start_time_.toSec() < 1e-5 ||
+        last_odom_stamp_.isZero() || (legbot::Time::now()-last_odom_stamp_).toSec() > .2 ||
+        map->getInflateOccupancy(odom_pos_) != 0) return false;
+    const double t = (legbot::Time::now()-info.start_time_).toSec();
+    const double end = t + stoppingLookahead();
+    if (t < 0. || end >= info.duration_) return false;
+    const Eigen::Vector3d reference = info.position_traj_.evaluateDeBoorT(t);
+    // Check the measured-to-reference connector as well as the ideal curve.
+    const int count = std::max(1, static_cast<int>(std::ceil(
+        (reference-odom_pos_).norm()/(map->getResolution()*.25))));
+    for (int i=0;i<=count;++i)
+      if (map->getInflateOccupancy(odom_pos_+(reference-odom_pos_)*(double(i)/count)) != 0)
+        return false;
+    auto velocity = info.position_traj_.getDerivative();
+    const double speed = velocity.getControlPoint().colwise().norm().maxCoeff();
+    const double step = std::min(.01,map->getResolution()*.25/std::max(speed,1e-6));
+    for (double u=t;u<end+step;u+=step)
+      if (map->getInflateOccupancy(info.position_traj_.evaluateDeBoorT(std::min(u,end))) != 0)
+        return false;
+    return true;
   }
 
   bool EGOReplanFSM::callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj)
@@ -596,8 +709,17 @@ namespace ego_planner
 
     cout<<"plan_success: "<<plan_success;
 
+    if(task_interface_enabled_ && task_stamp_) {
+      if(plan_success)task_planning_failures_=0;
+      else {
+        ++task_planning_failures_;
+        task_failure_reason_=(start_pt_-local_target_pt_).norm()<.2?"ego_local_target_too_close":"ego_local_replan_exhausted";
+        taskEvent(ego_planner::msg::TaskEvent::RECOVERING,task_failure_reason_);
+      }
+    }
     if (plan_success)
     {
+      trajectory_task_stamp_ = task_stamp_;
       auto info = &planner_manager_->local_data_;
       /* publish traj */
       ego_planner::msg::Bspline bspline;
@@ -625,6 +747,7 @@ namespace ego_planner
       }
 
       bspline_pub_.publish(bspline);
+      taskEvent(ego_planner::msg::TaskEvent::PLANNED, "native_spline");
       // visualization_->displayOptimalList(info->position_traj_.get_control_points(), 0);
     }
     return plan_success;
@@ -632,7 +755,7 @@ namespace ego_planner
 
   bool EGOReplanFSM::callEmergencyStop(Eigen::Vector3d stop_pos)
   {
-
+    trajectory_task_stamp_ = 0;
     planner_manager_->EmergencyStop(stop_pos);
 
     auto info = &planner_manager_->local_data_;
@@ -759,5 +882,7 @@ void EGOReplanFSM::getLocalTarget()
   }
 
 }
+
+#include "task_transport.inc"
 
 } // namespace ego_planner

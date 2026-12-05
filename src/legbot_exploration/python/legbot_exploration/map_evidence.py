@@ -54,7 +54,7 @@ class SurfaceRecord:
     mature_at: int | None = None
     pending: list = field(default_factory=list)
     last_seen: int = 0  # Integrated-frame serial; does not change frozen geometry.
-    orientation: int = 1  # Compatibility field; integrated returns no longer have side roles.
+    orientation: int = 1  # +1 has its own upper-face hit, -1 underside only, 0 unclassified.
     footprint: int = 0  # 4 by 4 mask of measured hit locations within the XY cell.
     top_cm: int | None = None
     support_hit_z: float | None = None  # Direct hit arriving from above, not a traversed free voxel.
@@ -108,7 +108,7 @@ class SurfaceColumn:
         other._obstacle_samples=self._obstacle_samples
         return other
 
-    def remember_obstacles(self, heights, clearance, noise_tolerance=0.):
+    def remember_obstacles(self, heights, clearance, noise_tolerance=0., *, raw_only=False):
         """Join successive same-XY returns whose gap is below robot clearance.
 
         Singleton endpoints are retained so later static observations can
@@ -126,6 +126,7 @@ class SurfaceColumn:
                 merged[-1]=(merged[-1][0],max(merged[-1][1],high))
             else:merged.append((low,high))
         self._obstacle_samples=tuple(merged)
+        if raw_only:return
         # Preserve the existing single-ground noise rule. Points belonging to
         # one G's noise band are a horizontal surface, not vertical obstacles.
         # A distinct underside/explicit obstacle must never be discarded here.
@@ -149,7 +150,7 @@ class SurfaceColumn:
         return None
 
     def geometry_signature(self, geometry, tolerance):
-        return tuple((r.height,r.id,r.mature) for r in geometry[1])
+        return tuple((r.height,r.id,r.mature,r.orientation) for r in geometry[1])
 
     def _sort(self):
         self.surfaces.sort(key=lambda s:(s.height,s.id))
@@ -181,6 +182,8 @@ class SurfaceColumn:
             kept.top_cm=max(tops,default=None)
             support_hits=[z for z in (a.support_hit_z,b.support_hit_z) if z is not None]
             kept.support_hit_z=max(support_hits,default=None)
+            kept.orientation=1 if a.orientation==1 or b.orientation==1 else (
+                -1 if a.orientation==-1 or b.orientation==-1 else kept.orientation)
             self.surfaces[i:i+2]=[kept]
             self.surfaces.sort(key=lambda s:(s.height,s.id))
             i=max(0,i-1)
@@ -188,9 +191,8 @@ class SurfaceColumn:
 
     def add(self, z, tolerance, num, frame=0, orientation=1, footprint=0, top_cm=None,
             support_hit_z=None):
-        # Retain the argument for stored-record/API compatibility; geometry no
-        # longer separates height groups by a ground/ceiling role classifier.
-        orientation=1
+        # Geometry remains one noise-bounded surface. Support provenance does
+        # not: an underside-only record needs a NEW upper-face hit to be G.
         at=bisect_left(self.heights,z)
         lo=bisect_left(self.heights,z-tolerance-1e-7)
         hi=bisect_right(self.heights,z+tolerance+1e-7)
@@ -209,8 +211,11 @@ class SurfaceColumn:
                          max(surface.support_hit_z,support_hit_z) if support_hit_z is not None else
                          surface.support_hit_z)
             low,high=min(surface.low,z),max(surface.high,z)
+            role=1 if surface.orientation==1 or orientation==1 else (
+                -1 if surface.orientation==-1 or orientation==-1 else orientation)
             changed=(new_footprint!=surface.footprint or new_top!=surface.top_cm or
-                     new_support!=surface.support_hit_z)
+                     new_support!=surface.support_hit_z or role!=surface.orientation)
+            surface.orientation=role
             surface.footprint,surface.top_cm=new_footprint,new_top
             surface.support_hit_z=new_support
             if surface.mature:

@@ -71,7 +71,7 @@ def main():
         pump(until=lambda:len(out['admitted'])==1)
         b=Bspline(order=3,traj_id=1,start_time=node.get_clock().now().to_msg(),knots=[0.]*4+[10.]*4)
         b.pos_pts=[Point(x=float(i),z=.32) for i in range(4)];pubs['bspline'].publish(b);pump(.25)
-        action=ns(node.get_clock().now().to_msg());pubs['turn'].publish(String(data=f'{action}|0.22'))
+        action=ns(node.get_clock().now().to_msg());pubs['turn'].publish(String(data=f'{action}|0.22|xy_tolerance=0.15'))
         # A premature request must queue without stealing navigation.
         pump(.2);assert not has('state',f'{action}|accepted|{parent}')
         assert any(m.linear.x>.05 for _,m in out['cmd'][-15:])
@@ -109,7 +109,7 @@ def main():
         g2=out['admitted'][1][1];p2=ns(g2.target.header.stamp);x=6.
         pump(until=lambda:has('released',str(p2)))
         action2=ns(node.get_clock().now().to_msg());simulate=False
-        pubs['turn'].publish(String(data=f'{action2}|0.5'))
+        pubs['turn'].publish(String(data=f'{action2}|0.5|xy_tolerance=0.15'))
         pump(until=lambda:has('enable',f'{action2}|{p2}'))
         os.kill(processes[1].pid,signal.SIGSTOP)
         pump(until=lambda:has('failure',f'{action2}|turn_activation_lost'))

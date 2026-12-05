@@ -299,6 +299,16 @@ namespace ego_planner
 
     t_refine = legbot::Time::now() - t_start;
 
+    // Last gate after time reallocation/refinement, before changing the
+    // published trajectory. All planning stages share GridMap's body query.
+    double collision_time = 0.;
+    if (!splineClear(pos, grid_map_->getResolution(),
+        [&](const Eigen::Vector3d& p) { return grid_map_->getInflateOccupancy(p) != 0; }, &collision_time)) {
+      ROS_WARN("[EGO] whole-curve body collision at t=%.3f; retaining previous trajectory", collision_time);
+      ++continous_failures_count_;
+      return false;
+    }
+
     // save planned results
     updateTrajInfo(pos, legbot::Time::now());
 
@@ -408,8 +418,14 @@ namespace ego_planner
     time(time.rows() - 1) *= 2.0;
 
     PolynomialTraj gl_traj;
-    if (pos.cols() >= 3)
-      gl_traj = PolynomialTraj::minSnapTraj(pos, start_vel, end_vel, start_acc, end_acc, time);
+    if (pos.cols() >= 3) {
+      try {
+        gl_traj = PolynomialTraj::minSnapTraj(pos, start_vel, end_vel, start_acc, end_acc, time);
+      } catch (const std::exception &error) {
+        ROS_ERROR("[EGO] Global trajectory solve failed: %s",error.what());
+        return false;
+      }
+    }
     else if (pos.cols() == 2)
       gl_traj = PolynomialTraj::one_segment_traj_gen(start_pos, start_vel, start_acc, pos.col(1), end_vel, end_acc, time(0));
     else

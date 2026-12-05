@@ -14,6 +14,7 @@ def generate_launch_description():
     bringup = get_package_share_directory('legbot_bringup')
     world = os.path.join(bringup, 'worlds', 'BuildingCrossLayerTest.sdf')
     return LaunchDescription([
+        DeclareLaunchArgument('local_backend', default_value='scan', choices=['scan','ego']),
         DeclareLaunchArgument('record_metrics',default_value='true',choices=['true','false']),
         DeclareLaunchArgument('x',default_value='-6.75'),
         DeclareLaunchArgument('y',default_value='9.60'),
@@ -32,7 +33,13 @@ def generate_launch_description():
         DeclareLaunchArgument('metrics_robot_reference_height',default_value=''),
         DeclareLaunchArgument('robot_reference_height',default_value=''),
         DeclareLaunchArgument('robot_radius',default_value=''),
+        DeclareLaunchArgument('ego_max_vel',default_value='',description='Empty: use EGO native.yaml only'),
+        DeclareLaunchArgument('ego_max_acc',default_value=''),
+        DeclareLaunchArgument('ego_max_vy',default_value=''),
+        DeclareLaunchArgument('ego_max_yaw_rate',default_value=''),
         DeclareLaunchArgument('scan_max_vel',default_value='',description='Empty: use the underlying YAML configuration'),
+        DeclareLaunchArgument('scan_max_vy',default_value=''),
+        DeclareLaunchArgument('scan_max_yaw_rate',default_value=''),
         DeclareLaunchArgument('scan_max_acc',default_value='',description='Empty: use the underlying YAML configuration'),
         DeclareLaunchArgument('scan_map_resolution',default_value='',description='Empty: use SCAN YAML; independent of PCT resolution'),
         DeclareLaunchArgument('scan_execution_profile',default_value='legacy',choices=['legacy','online']),
@@ -50,9 +57,9 @@ def generate_launch_description():
             PythonLaunchDescriptionSource(os.path.join(
                 exploration, 'launch', 'multi_layer_exploration_demo.launch.py')),
             launch_arguments={
-                **{k:LaunchConfiguration(k) for k in ('mapping_resolution','mapping_terrain_kernel','mapping_inflation_kernel','pct_compare_wait_budget','scan_execution_profile','scan_map_resolution')},
+                **{k:LaunchConfiguration(k) for k in ('ego_max_vel','ego_max_acc','ego_max_vy','ego_max_yaw_rate','local_backend','mapping_resolution','mapping_terrain_kernel','mapping_inflation_kernel','pct_compare_wait_budget','scan_execution_profile','scan_map_resolution')},
                 **{k:LaunchConfiguration(k) for k in ('metrics_robot_reference_height','robot_reference_height','robot_radius')},
-                **{name:LaunchConfiguration(name) for name in ('metrics_protocol_file', 'metrics_trial_id', 'metrics_resolution', 'metrics_height_tolerance', 'scan_max_vel', 'scan_max_acc')},
+                **{name:LaunchConfiguration(name) for name in ('metrics_protocol_file', 'metrics_trial_id', 'metrics_resolution', 'metrics_height_tolerance', 'scan_max_vel', 'scan_max_vy', 'scan_max_yaw_rate', 'scan_max_acc')},
                 'record_metrics':LaunchConfiguration('record_metrics'),
                 'result_directory':LaunchConfiguration('result_directory'),
                 **{name:LaunchConfiguration(name) for name in ('metrics_method','metrics_max_sim_seconds',

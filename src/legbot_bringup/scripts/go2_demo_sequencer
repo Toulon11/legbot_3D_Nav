@@ -19,6 +19,7 @@ from scan_planner.msg import Bspline, GoalRequest
 from sensor_msgs.msg import JointState, PointCloud2
 from std_msgs.msg import Bool, Int32, String
 from controller_manager_msgs.srv import ListControllers
+from rcl_interfaces.srv import GetParameters
 
 
 class PoseSettling:
@@ -117,6 +118,18 @@ class DemoSequencer(Node):
         if self.settling.window >= self.feedback_timeout:
             raise ValueError('stand_motion_window must be less than stand_feedback_timeout')
         self.handoff_timeout=positive_parameter('handoff_timeout',8.)
+        self.startup_verify_posture=bool(self.declare_parameter('startup_verify_posture',False).value)
+        self.startup_joint_tolerance=positive_parameter('startup_joint_tolerance',.35)
+        self.startup_retry_limit=int(self.declare_parameter('startup_retry_limit',2).value)
+        if self.startup_retry_limit<0:raise ValueError('startup_retry_limit must be nonnegative')
+        self.startup_retries=0
+        self.startup_targets=None
+        self.startup_parameters=None
+        self.startup_parameter_at=0.
+        self.startup_joint_stamp=None
+        self.startup_joint_received=None
+        self.startup_joints={}
+        self.startup_gate='waiting_for_actuator'
         self.pending_navigation=None
         self.navigation_releases=set()
         self.navigation_terminals=set()
@@ -139,6 +152,7 @@ class DemoSequencer(Node):
         self.joint_seen = self.odom_seen = self.cloud_seen = self.plan_seen = False
         self.controller_name = str(self.declare_parameter('actuator_controller', 'rl_quadruped_controller').value)
         self.controller_client = self.create_client(ListControllers, '/controller_manager/list_controllers')
+        self.startup_parameter_client=self.create_client(GetParameters,'/'+self.controller_name+'/get_parameters')
         self.controller_query = None
         self.controller_active = False
         self.controller_checked_at = 0.0
@@ -159,9 +173,13 @@ class DemoSequencer(Node):
         latched.reliability = ReliabilityPolicy.RELIABLE
         latched.durability = DurabilityPolicy.TRANSIENT_LOCAL
         self.mode_pub = self.create_publisher(Int32, '/go2/control_mode', 10)
+        self.navigation_activation_pub=self.create_publisher(String,'/scan/navigation_activation',10)
         self.action_release_pub=self.create_publisher(String,'/scan/action_release_permit',10)
         self.action_cancel_pub=self.create_publisher(String,'/scan/recovery_action_cancel',10)
         self.create_subscription(String,'/scan/navigation_released',self.on_navigation_released,10)
+        self.create_subscription(String,'/scan/navigation_suspended',self.on_navigation_suspended,10)
+        self.create_subscription(String,'/scan/navigation_resumed',self.on_navigation_resumed,10)
+        self.create_subscription(String,'/scan/navigation_resume',self.on_navigation_resumed,10)
         self.action_enabled_pub = self.create_publisher(
             String, '/scan/recovery_action_enabled', 10)
         self.create_subscription(
@@ -194,6 +212,11 @@ class DemoSequencer(Node):
 
     def on_joint(self, msg):
         self.joint_seen = len(msg.name) >= 12 and len(msg.position) >= 12
+        stamp=msg.header.stamp.sec+msg.header.stamp.nanosec*1e-9
+        if stamp<=0 or (self.startup_joint_stamp is not None and stamp<=self.startup_joint_stamp):return
+        self.startup_joint_stamp=stamp
+        self.startup_joint_received=time.monotonic()
+        self.startup_joints=dict(zip(msg.name,msg.position))
 
     def on_odom(self, msg):
         p = msg.pose.pose.position
@@ -232,7 +255,7 @@ class DemoSequencer(Node):
         self.task_active = bool(msg.data)
         if not self.navigation_enabled:
             return
-        if self.task_active and self.state in ('settling_at_goal', 'stop_pulse', 'complete'):
+        if self.task_active and self.state == 'complete':
             # A lifecycle signal only holds walking; it never activates RL.
             self.enter('waiting_for_scan_plan')
         elif not self.task_active and not self.navigation_active and not self.recovery_stamp:
@@ -258,7 +281,9 @@ class DemoSequencer(Node):
                            'navigation_active': self.navigation_active,
                            'navigation_stamp': self.navigation_stamp,
                            'recovery_active': bool(self.recovery_stamp),
-                           'walking_active': self.walking_active, 'stand_gate': self.stand_reason(),
+                           'walking_active': self.walking_active,
+                           'stand_gate': self.stand_reason(), 'idle_policy': 'keep_rl',
+                           'startup_gate':self.startup_gate,'startup_retries':self.startup_retries,
                            'linear_speed': self.settling.speed,
                            'angular_speed': self.settling.angular_speed,
                            'tilt': self.settling.tilt, 'handoff_phase':self.handoff_phase,
@@ -308,7 +333,7 @@ class DemoSequencer(Node):
         # Only executor-admitted navigation arrives here. Raw requests queued
         # behind an action cannot reset its gait/lease state.
         stamp = msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
-        if stamp and stamp <= max(self.navigation_stamp, self.last_recovery_stamp):
+        if stamp and stamp <= self.navigation_stamp:
             return
         if self.recovery_stamp:
             pending_stamp=(self.pending_navigation.header.stamp.sec*1_000_000_000+
@@ -333,6 +358,10 @@ class DemoSequencer(Node):
         self.navigation_active = False
         self.mission_complete = True
         self.plan_seen = False
+        if self.pending_navigation and not self.recovery_stamp:
+            pending=self.pending_navigation;self.pending_navigation=None
+            self.on_navigation_goal(pending)
+            return
         if self.navigation_enabled:
             self.begin_idle()
 
@@ -358,20 +387,25 @@ class DemoSequencer(Node):
                 self.finish_navigation()
 
     def begin_idle(self):
-        if self.task_active:
-            # Planning, mapping and recovery waits are part of the same task.
-            if self.state != 'waiting_for_scan_plan':
-                self.enter('waiting_for_scan_plan')
-            return
-        if not self.walking_active:
-            # Mode 2 toggles stand -> crouch once already standing. An
-            # already-reached goal must not send another stand pulse.
-            self.enter('complete')
-        elif self.state != 'settling_at_goal':
-            self.get_logger().info(
-                'Task idle: waiting at least %.2fs and for physical settling before stand' %
-                self.goal_settle_seconds)
-            self.enter('settling_at_goal')
+        # A navigation result never changes locomotion mode. Keep the current
+        # RL session through zero-command waits, observation and the next path.
+        self.enter('waiting_for_scan_plan' if self.task_active else 'complete')
+
+    def on_navigation_suspended(self,msg):
+        try:stamp=int(msg.data)
+        except ValueError:return
+        if stamp!=self.navigation_stamp:return
+        self.navigation_terminals.add(stamp)  # Ownership barrier, not arrival.
+        self.navigation_active=False
+
+    def on_navigation_resumed(self,msg):
+        try:stamp=int(msg.data)
+        except ValueError:return
+        if stamp!=self.navigation_stamp or self.recovery_stamp:return
+        self.navigation_terminals.discard(stamp)
+        self.navigation_releases.discard(stamp)
+        self.navigation_active=True;self.mission_complete=False;self.plan_seen=False
+        self.enter('waiting_for_scan_plan')
 
     def on_navigation_released(self,msg):
         try:stamp=int(msg.data)
@@ -446,8 +480,48 @@ class DemoSequencer(Node):
             self.controller_query = self.controller_client.call_async(ListControllers.Request())
         return self.controller_active
 
+    def startup_posture(self, tolerance=None, require=False):
+        """Read actual actuator targets; never infer standing from elapsed time."""
+        if not self.startup_verify_posture and not require:return 'legacy'
+        if self.startup_targets is None:
+            if self.startup_parameters is not None and self.startup_parameters.done():
+                try:
+                    values=self.startup_parameters.result().values
+                    names=list(values[0].string_array_value)
+                    stand=list(values[1].double_array_value);down=list(values[2].double_array_value)
+                    if len(names)==12 and len(stand)==12 and len(down)==12 and all(math.isfinite(v) for v in stand+down):
+                        self.startup_targets=(names,stand,down)
+                except Exception as error:self.get_logger().warning('Startup target query failed: %s'%error)
+                self.startup_parameters=None
+            if self.startup_targets is None:
+                if self.startup_parameters is None and time.monotonic()-self.startup_parameter_at>.5 and self.startup_parameter_client.service_is_ready():
+                    self.startup_parameter_at=time.monotonic()
+                    self.startup_parameters=self.startup_parameter_client.call_async(GetParameters.Request(names=['joints','stand_pos','down_pos']))
+                return 'actuator_targets_unavailable'
+        now=time.monotonic()
+        ros_now=self.get_clock().now().nanoseconds*1e-9
+        if (self.startup_joint_received is None or now-self.startup_joint_received>self.feedback_timeout or
+                abs(ros_now-self.startup_joint_stamp)>self.feedback_timeout):return 'joint_feedback_stale'
+        names,stand,down=self.startup_targets
+        actual=[self.startup_joints.get(name,float('nan')) for name in names]
+        if not all(math.isfinite(v) for v in actual):return 'joint_feedback_incomplete'
+        tolerance=self.startup_joint_tolerance if tolerance is None else tolerance
+        if max(abs(a-b) for a,b in zip(actual,stand))<=tolerance:return 'stand'
+        if max(abs(a-b) for a,b in zip(actual,down))<=tolerance:return 'down'
+        return 'posture_transition'
+
+    def startup_stand_ready(self):
+        posture=self.startup_posture()
+        self.startup_gate=posture
+        if posture=='legacy':return True
+        if posture!='stand':return False
+        self.startup_gate=self.settling.reason(time.monotonic())
+        return self.startup_gate=='ready'
+
     def tick(self):
         self.publish_execution_status()
+        if self.state=='running' and self.navigation_active and self.walking_active and not self.recovery_stamp:
+            self.navigation_activation_pub.publish(String(data=str(self.navigation_stamp)))
         elapsed = time.monotonic() - self.state_started
         if self.state in ('first_stand_pulse','crouch_wait','second_stand_pulse','stand_wait'):
             # Controller interpolation runs in ROS time. At a low Gazebo
@@ -456,6 +530,12 @@ class DemoSequencer(Node):
             elapsed=max(0.,self.get_clock().now().nanoseconds*1e-9-self.state_started_ros)
         if self.state == 'waiting_for_joint_states':
             if self.joint_seen and self.startup_controller_ready():
+                posture=self.startup_posture()
+                if self.startup_verify_posture and (not self.mode_pub.get_subscription_count() or posture in ('actuator_targets_unavailable','joint_feedback_stale','joint_feedback_incomplete')):
+                    self.startup_gate=posture if self.mode_pub.get_subscription_count() else 'mode_receiver_unavailable'
+                    return
+                if posture=='stand':
+                    self.enter('stand_wait');return
                 self.get_logger().info('Controller ready: requesting crouch transition')
                 self.enter('first_stand_pulse')
         elif self.state == 'first_stand_pulse':
@@ -472,9 +552,18 @@ class DemoSequencer(Node):
                 self.enter('stand_wait')
         elif self.state == 'stand_wait':
             if elapsed >= self.stand_wait:
-                self.enter('waiting_for_navigation_inputs')
+                if self.startup_stand_ready():
+                    self.get_logger().info('Measured fixed stand confirmed; releasing navigation startup')
+                    self.enter('waiting_for_navigation_inputs')
+                elif self.startup_posture()=='down' and self.startup_retries<self.startup_retry_limit:
+                    self.startup_retries+=1
+                    self.get_logger().warning('Stand request did not raise the body; retrying from confirmed crouch (%d/%d)'%(self.startup_retries,self.startup_retry_limit))
+                    self.enter('second_stand_pulse')
+                elif time.monotonic()-self.last_wait_log>=2.:
+                    self.last_wait_log=time.monotonic()
+                    self.get_logger().warning('Startup held: %s; navigation remains disabled'%self.startup_gate)
         elif self.state == 'waiting_for_navigation_inputs':
-            if self.odom_seen and self.cloud_seen:
+            if self.odom_seen and self.cloud_seen and self.startup_stand_ready():
                 self.navigation_enabled = True
                 self.ready_pub.publish(Bool(data=True))
                 self.get_logger().info(
@@ -518,7 +607,7 @@ class DemoSequencer(Node):
             elif self.plan_seen:
                 if self.walking_active:
                     self.enter('running')
-                else:
+                elif self.startup_stand_ready():
                     self.get_logger().info('SCAN trajectory accepted: enabling configured RL walking policy')
                     self.enter('rl_pulse')
         elif self.state == 'rl_pulse':
@@ -530,27 +619,6 @@ class DemoSequencer(Node):
                 self.enter('running')
         elif self.state == 'running' and self.mission_complete:
             self.begin_idle()
-        elif self.state == 'settling_at_goal':
-            reason = self.stand_reason()
-            if elapsed >= self.goal_settle_seconds and reason == 'ready':
-                self.get_logger().info('Task idle and body settled: returning to fixed stand')
-                self.enter('stop_pulse')
-            elif reason != self.stand_gate:
-                self.get_logger().info('Fixed stand deferred: %s' % reason)
-            self.stand_gate = reason
-        elif self.state == 'stop_pulse':
-            if self.walking_active and self.stand_reason() != 'ready':
-                # Recheck immediately before the first mode-2 command. Once
-                # sent, the controller owns completion of its interpolation.
-                self.enter('settling_at_goal')
-                return
-            self.publish_mode(2)
-            if elapsed >= self.pulse_seconds:
-                if self.mission_complete:
-                    self.enter('complete')
-                else:
-                    self.plan_seen = False
-                    self.enter('waiting_for_scan_plan')
 
 
 def main():

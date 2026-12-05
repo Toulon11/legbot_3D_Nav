@@ -88,11 +88,13 @@ class FrontierComponents:
         for cid in new_ids:
             for key in index.clusters[cid]['members']:
                 buckets.setdefault((self.tile(key), cid), set()).add(key)
+                self.work['fragment_members_processed'] += 1
         touched = set()
         for (tile, cid), members in buckets.items():
             fid = old.get((tile, cid))
             if fid is not None and self.fragments[fid] == members:
                 old.pop((tile, cid))
+                self.work['fragments_reused'] += 1
             else:
                 fid = self.next_fragment
                 self.next_fragment += SLICE_ID_STRIDE
@@ -112,12 +114,67 @@ class FrontierComponents:
             touched.add(tile)
         self.work['relabelled_tiles'] = len(touched)
 
-    def update(self, changed, previous_edges):
+    def _delta_fragments(self, cid, removed, added):
+        """An unchanged cluster identity only needs its touched spatial buckets."""
+        index=self._index()
+        changes={}
+        for key in removed | added:changes.setdefault(self.tile(key),set()).add(key)
+        fragments=self.cluster_fragments[cid]
+        self.work['fragments_reused']=len(fragments)
+        for tile in changes:
+            old_ids=self.tile_fragments.get(tile,set()) & fragments
+            assert len(old_ids)<=1
+            fid=next(iter(old_ids),None)
+            previous=self.fragments[fid] if fid is not None else set()
+            members=(previous-removed) | (changes[tile] & added)
+            self.work['fragment_members_processed']+=len(previous)+len(members)
+            if fid is not None:
+                self.work['fragments_reused']-=1
+                fragments.remove(fid);self.fragments.pop(fid)
+                self.tile_fragments[tile].remove(fid)
+                index.stale_observers.add((fid,index.layer))
+                for key in previous:self.node_fragment.pop(key,None)
+            if members:
+                fresh=self.next_fragment;self.next_fragment+=SLICE_ID_STRIDE
+                self.fragments[fresh]=members;fragments.add(fresh)
+                self.tile_fragments.setdefault(tile,set()).add(fresh)
+                self.node_fragment.update((key,fresh) for key in members)
+            elif not self.tile_fragments.get(tile):self.tile_fragments.pop(tile,None)
+        self.work['relabelled_tiles']=len(changes)
+
+    def _try_delta(self, cid, changed, removed, added, terminals, geometry):
+        """Use a local connectivity certificate; ambiguous deletions fall back."""
+        index=self._index();old=index.clusters[cid]
+        members=(old['members']-removed) | added
+        if not members or len(old['members']-removed)==0:return False
+        if len(terminals)>1:
+            area={(key[1]+dx,key[2]+dy) for key in changed
+                  for dx in range(-2,3) for dy in range(-2,3)}
+            local={key for xy in area for key in index.by_column.get(xy,()) if key in members}
+            self.work['local_connectivity_checks']+=1
+            if not terminals<=self._walk(min(terminals),local,terminals):return False
+            self.work['local_connectivity_preserved']+=1
+        # Every new connected group must touch the certified surviving cluster.
+        pending=set(added)
+        while pending:
+            group=self._walk(min(pending),pending)
+            if not any(other in old['members'] and other not in removed
+                       for key in group for other in index.neighbours(key)):return False
+            pending.difference_update(group)
+        for key in removed:index.membership.pop(key,None)
+        self.work['cluster_membership_writes']+=len(added)
+        self.work['cluster_metadata_members']+=index._refresh(cid,members,old,geometry,True)
+        self._delta_fragments(cid,removed,added)
+        self.work.update(affected_clusters=1,updated_clusters=1,cluster_delta_updates=1)
+        return True
+
+    def update(self, changed, previous_edges, geometry=None):
         self.work = dict(relabelled_tiles=0, reclustered_layers=0,
                          component_fragments_visited=0, updated_clusters=0,
                          affected_clusters=0, component_nodes_visited=0,
                          local_connectivity_checks=0, local_connectivity_preserved=0,
-                         cluster_rebuilds=0)
+                         cluster_rebuilds=0,cluster_metadata_members=0,cluster_membership_writes=0,
+                         cluster_delta_updates=0,fragment_members_processed=0,fragments_reused=0)
         if not changed:
             return self.work
         index = self._index()
@@ -136,6 +193,9 @@ class FrontierComponents:
                     continue
                 ends = terminals.setdefault(cid, set())
                 ends.update(node for node in (key, other) if node in index.nodes)
+        if geometry is not None and len(affected)==1:
+            cid=next(iter(affected))
+            if self._try_delta(cid,changed,removed,added,terminals.get(cid,set()),geometry):return self.work
         groups = []
         for cid in sorted(affected):
             members = index.clusters[cid]['members'] - removed
@@ -186,7 +246,8 @@ class FrontierComponents:
                 cid = index.next_id
                 index.next_id += SLICE_ID_STRIDE
             new_ids.add(cid)
-            index._refresh(cid, members, old.get(cid))
+            self.work['cluster_metadata_members']+=index._refresh(cid,members,old.get(cid),geometry)
+            self.work['cluster_membership_writes']+=len(members)
         self._update_fragments(affected, new_ids)
         self.work.update(affected_clusters=len(affected), updated_clusters=len(combined))
         return self.work

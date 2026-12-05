@@ -29,20 +29,17 @@ def stored(m,xy=(0,0)):
 
 
 class IntervalMappingTest(unittest.TestCase):
-    def test_one_true_midpoint_per_finite_passage_and_shared_queries(self):
+    def test_one_owned_slice_per_finite_passage_without_query_aliases(self):
         for native in (False,True):
             with self.subTest(native=native):
                 m=mapping(native)
                 m.integrate(plane((0.,3.)));m.build()
                 self.assertEqual(m.column_layers[0,0],{1})
-                row=m.cell((1,0,0))
+                row=m.observed_cell((1,0,0))
                 self.assertEqual((row['G'],row['C'],row['node_z']),(0.,3.,1.5))
-                for k in range(1,6):
-                    shared=m.observed_cell((k,0,0))
-                    self.assertEqual((shared['G'],shared['C']),(0.,3.))
-                    self.assertFalse(m.frontier_index.slices.get(k) and
-                                     any(key[1:3]==(0,0) for key in m.frontier_index.slices[k].nodes))
-                self.assertIsNone(m.observed_cell((math.ceil(3./m.settings.slice_dh),0,0)))
+                for k in range(2,12):
+                    self.assertIsNone(m.observed_cell((k,0,0)))
+                    self.assertFalse(m.frontier_observed(k,(0,0)))
                 self.assertTrue(m.point_safe_check((0.,0.,.32))['ready'])
                 self.assertEqual(m.stats['interval_nodes'],81)
 
@@ -225,7 +222,7 @@ class IntervalMappingTest(unittest.TestCase):
         m.integrate([(0.,0.,.4),(0.,0.,2.)]);m.build()
         self.assertFalse(any(key[1:3]==(0,0) for key in m.frontier_index.nodes))
         self.assertEqual(len(m.column_layers[0,0]),1)
-        self.assertAlmostEqual(m.observed_cell((math.ceil(1./m.settings.slice_dh),0,0))['G'],.4,places=6)
+        self.assertAlmostEqual(m.observed_cell((2,0,0))['G'],.4,places=6)
 
     def test_repeat_observation_does_not_rebuild_unchanged_intervals(self):
         m=mapping();cloud=plane();m.integrate(cloud);m.build();revision=m.revision
@@ -240,10 +237,10 @@ class IntervalMappingTest(unittest.TestCase):
                 m.integrate([(0.,0.,1.46),(0.,0.,2.87)],
                             sensor_origin=(0.,0.,1.8),body_height=1.78)
                 m.build()
-                self.assertFalse(m.frontier_observed(13,(0,0)))
+                self.assertFalse(m.frontier_observed(12,(0,0)))
                 m.integrate([(0.,0.,4.36)],sensor_origin=(0.,0.,3.3),body_height=3.28)
                 m.build()
-                self.assertFalse(m.frontier_observed(13,(0,0)))
+                self.assertFalse(m.frontier_observed(12,(0,0)))
                 self.assertEqual(m.stats['pending_ground_intervals'],1)
                 self.assertTrue(any(abs(g-2.87)<1e-6 for g,_,_ in m._pending_ground[0,0]))
 
@@ -259,10 +256,10 @@ class IntervalMappingTest(unittest.TestCase):
                 m.integrate([(.051,0.,2.87)],sensor_origin=(0.,0.,3.7),body_height=3.28)
                 m.build()
                 self.assertGreaterEqual(m._open_clearance((0,0),2.87)-2.87,.5)
-                self.assertIsNone(m.observed_cell((13,0,0)))
+                self.assertIsNone(m.observed_cell((12,0,0)))
                 self.assertFalse(m._interval_nodes[0,0])
                 self.assertIsNone(m.columns[0,0].surfaces[0].support_hit_z)
-                self.assertTrue(any(key[0]==13 and key[1:3]==(0,0)
+                self.assertTrue(any(key[0]==12 and key[1:3]==(0,0)
                                     for key in m.frontier_index.nodes))
                 before=m.revision
                 m.integrate([(0.,0.,2.96)],sensor_origin=(0.,0.,3.7),body_height=3.28)
@@ -330,7 +327,7 @@ class IntervalMappingTest(unittest.TestCase):
         m.build()
         clear=m._open_clearance((0,0),2.96)
         self.assertTrue(not math.isfinite(clear) or clear-2.96<.5)
-        row=m.observed_cell((13,0,0))
+        row=m.observed_cell((12,0,0))
         self.assertAlmostEqual(row['G'],2.96,places=6)
         self.assertAlmostEqual(row['C'],4.36,places=6)
         self.assertAlmostEqual(row['node_z'],3.66,places=6)
@@ -346,7 +343,8 @@ class IntervalMappingTest(unittest.TestCase):
         self.assertEqual(int(stored(m)['g_surface_id']),old_id)
         self.assertAlmostEqual(stored(m)['C'],3.)
         self.assertNotIn((0,0),m._pending_ground)
-        self.assertAlmostEqual(m.observed_cell((5,0,0))['G'],0.)
+        self.assertIsNone(m.observed_cell((5,0,0)))
+        self.assertAlmostEqual(m.observed_cell((1,0,0))['G'],0.)
 
     def test_open_interval_cannot_bridge_disconnected_free_evidence(self):
         m=mapping()
@@ -355,11 +353,11 @@ class IntervalMappingTest(unittest.TestCase):
         m.integrate([],sensor_origin=(0.,0.,3.2),free_rays=[(0.,0.,2.96)])
         m.integrate([],sensor_origin=(0.,0.,3.7),free_rays=[(0.,0.,4.)])
         m.build()
-        self.assertFalse(m.frontier_observed(13,(0,0)))
+        self.assertFalse(m.frontier_observed(12,(0,0)))
         self.assertIn((0,0),m._pending_open)
         m.integrate([],sensor_origin=(0.,0.,3.2),free_rays=[(0.,0.,3.7)])
         m.build()
-        self.assertTrue(m.frontier_observed(13,(0,0)))
+        self.assertTrue(m.frontier_observed(12,(0,0)))
         self.assertNotIn((0,0),m._pending_open)
 
     def test_pending_ground_preserves_frontier_until_new_interior_hit_confirms_it(self):
@@ -372,14 +370,14 @@ class IntervalMappingTest(unittest.TestCase):
                 m.integrate([(0.,0.,2.87)],sensor_origin=(0.,0.,2.),body_height=1.98)
                 m.integrate([(0.,0.,4.36)],sensor_origin=(0.,0.,3.3),body_height=3.28)
                 m.build()
-                self.assertFalse(m.frontier_observed(13,(0,0)))
-                self.assertTrue(any(key[0]==13 and key[1:3]==(0,0)
+                self.assertFalse(m.frontier_observed(12,(0,0)))
+                self.assertTrue(any(key[0]==12 and key[1:3]==(0,0)
                                     for key in m.frontier_index.nodes))
                 # 2.96 lies inside the old (2.87,4.36) candidate. It must
                 # update/merge the occupied span instead of being discarded.
                 m.integrate([(0.,0.,2.96)],sensor_origin=(0.,0.,3.7),body_height=3.28)
                 m.build()
-                self.assertAlmostEqual(m.observed_cell((13,0,0))['G'],2.96,places=6)
+                self.assertAlmostEqual(m.observed_cell((12,0,0))['G'],2.96,places=6)
                 self.assertFalse(any(key[1:3]==(0,0) for key in m.frontier_index.nodes))
                 self.assertNotIn((0,0),m._pending_ground)
 
@@ -390,25 +388,26 @@ class IntervalMappingTest(unittest.TestCase):
         m.integrate([(0.,0.,1.46)])  # import only this lower support
         m.integrate([(0.,0.,4.36)],sensor_origin=(1.,0.,3.3),body_height=3.28)
         m.build()
-        self.assertFalse(m.frontier_observed(13,(0,0)))
+        self.assertFalse(m.frontier_observed(12,(0,0)))
 
     def test_explicit_import_can_confirm_pending_support_without_changing_heights(self):
         m=mapping()
         m.integrate([(0.,0.,2.96),(0.,0.,4.36)],
                     sensor_origin=(1.,0.,2.5),body_height=2.48)
         m.build()
-        self.assertFalse(m.frontier_observed(13,(0,0)))
+        self.assertFalse(m.frontier_observed(12,(0,0)))
         before=m.revision
         m.integrate([(0.,0.,2.96)])  # explicitly prelabelled offline support
         m.build()
-        self.assertTrue(m.frontier_observed(13,(0,0)))
+        self.assertTrue(m.frontier_observed(12,(0,0)))
         self.assertGreater(m.revision,before)
 
     def test_interior_hit_revokes_old_shared_knownness_until_new_support_is_confirmed(self):
         m=mapping()
         m.integrate([(0.,0.,0.),(0.,0.,3.)])  # finite prelabelled import
         m.build()
-        self.assertTrue(m.frontier_observed(5,(0,0)))
+        self.assertTrue(m.frontier_observed(1,(0,0)))
+        self.assertFalse(m.frontier_observed(5,(0,0)))
         m.integrate([(0.,0.,1.)],sensor_origin=(1.,0.,.8),body_height=.78)
         m.build()
         # The old interval must split even though the hit was below its

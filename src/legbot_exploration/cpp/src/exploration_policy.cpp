@@ -1,5 +1,7 @@
 #include "exploration_controller.hpp"
 #include "exploration_controller_util.hpp"
+#include "legbot_exploration/ascent_task_lifecycle.hpp"
+#include "legbot_exploration/frontier_approach.hpp"
 
 namespace legbot_exploration {
 
@@ -53,6 +55,7 @@ void ExplorationPolicy::schedule_global() {
 
 void ExplorationPolicy::enter_floor(double ground) {
   floor_height_=ground;
+  cross_priority_rounds_=0;
   ++floor_number_;
   floor_complete_=false;
   floor_exploration_started_sim_.reset();floor_exploration_started_wall_.reset();
@@ -119,12 +122,15 @@ ExplorationPolicy::RankedFrontiers ExplorationPolicy::rank_frontiers(
     if(!pct_frontiers_.fast_floor)std::sort(ordered.begin(),ordered.end());
     auto filtered=c;
     filtered.observations.clear();filtered.observation_yaws.clear();filtered.observation_gains.clear();
+    filtered.observation_band_scores.clear();
     for(const auto &entry:ordered) {
       filtered.observations.push_back(c.observations[entry.second]);
       if(c.observation_yaws.size()==c.observations.size())
         filtered.observation_yaws.push_back(c.observation_yaws[entry.second]);
       if(c.observation_gains.size()==c.observations.size())
         filtered.observation_gains.push_back(c.observation_gains[entry.second]);
+      if(c.observation_band_scores.size()==c.observations.size())
+        filtered.observation_band_scores.push_back(c.observation_band_scores[entry.second]);
     }
     const auto &nearest=filtered.observations.front();
     const double heading=yaw?1.-std::cos(std::atan2(nearest[1]-ground[1],nearest[0]-ground[0])-*yaw):0.;
@@ -166,6 +172,7 @@ bool ExplorationPolicy::adopt_ascent(
   }
   if (yaw) cross_task_.set_ascent_yaw(*yaw);
   cross_priority_pending_=true;
+  cross_priority_rounds_=0; // An admitted route creates a new motion task.
   return true;
 }
 
@@ -285,7 +292,10 @@ void ExplorationController::dispatch_ascent_targets(bool can_send,
         base_yaw_,true);
   });
   if(!ascent_frontiers.valid) {
-    report("pct_frontier_unavailable","pct_ascent_query");return;
+    RCLCPP_WARN_THROTTLE(logger_,*clock_,5000,"PCT ascent query failed: %s",
+        ascent_frontiers.error.c_str());
+    report("pct_frontier_unavailable",ascent_frontiers.error.empty()?
+        "pct_ascent_query":std::string("pct_ascent_query: ")+ascent_frontiers.error);return;
   }
   policy_.pct_frontiers_=std::move(ascent_frontiers);
   last_frontier_cells_=policy_.pct_frontiers_.frontier_cells;
@@ -354,8 +364,104 @@ FloorViewLimits ExplorationPolicy::frontier_view_limits(
   return limits;
 }
 
+bool ExplorationController::direct_floor_route(const PlannerResult &plan) {
+  if (!base_ || plan.partial || plan.xyz.empty() || !shared_layer_ ||
+      plan.goal.layer_version!=shared_layer_->current_version.load()) return false;
+  const Point target=plan.xyz.back();
+  const double distance=std::hypot(target[0]-(*base_)[0],target[1]-(*base_)[1]);
+  if (distance>cfg_.local_search_radius) return false;
+  const auto effort=route_effort(plan,{(*base_)[0],(*base_)[1]},1.);
+  // Absolute extra metres are independent of the target distance. A low
+  // excess still needs a physically safe straight connection below.
+  const double resolution=shared_layer_->xy_resolution;
+  if (effort.excess>options_.pct_detour_excess_) return false;
+  const int count=std::max(1,static_cast<int>(std::ceil(distance/(resolution*.25))));
+  std::vector<Point> line;
+  for (int i=0;i<=count;++i) {
+    const double t=static_cast<double>(i)/count;
+    line.push_back({(*base_)[0]+t*(target[0]-(*base_)[0]),
+                    (*base_)[1]+t*(target[1]-(*base_)[1]),
+                    (*base_)[2]+t*(target[2]-(*base_)[2])});
+  }
+  return shared_layer_->pct->route_ready(plan.goal.layer_version,*base_,line,
+      policy_.floor_height_?std::optional<XY>{{*policy_.floor_height_,options_.floor_height_tolerance_}}:std::nullopt,
+      options_.observation_goal_xy_tolerance_);
+}
+
+// Return true only while a bounded probe owns the retained route candidates.
+bool ExplorationController::review_nearby_floor_routes(FloorComparison &comparison,std::string &reason) {
+  const auto direct=[&] {return std::any_of(comparison.routes.begin(),comparison.routes.end(),
+      [](const auto &route){return route.direct && !route.plan.partial;});};
+  if(comparison.near_review_done || (!comparison.near_review && direct()))return false;
+  if(!comparison.near_review) {
+    comparison.near_review=true;comparison.near_review_began=wall_now();
+    RCLCPP_INFO(logger_,"Near frontier review started retained_routes=%zu radius=%.2f compute_budget=%.3f wait_budget=%.3f",
+        comparison.routes.size(),options_.pct_near_review_radius_,options_.pct_near_review_budget_,options_.pct_near_review_wait_budget_);
+  }
+  const auto stop=[&](const char *why) {
+    comparison.near_review_done=true;reason=why;
+    RCLCPP_INFO(logger_,"Near frontier review finished reason=%s clusters=%zu compute_ms=%.1f wait_ms=%.1f",
+        why,comparison.near_reviewed.size(),1000.*comparison.near_review_compute,1000.*(wall_now()-comparison.near_review_began));
+    return false;
+  };
+  const double began=wall_now();
+  if(comparison.near_review_compute>=options_.pct_near_review_budget_)return stop("near_review_compute_budget");
+  if(began>=comparison.near_review_began+options_.pct_near_review_wait_budget_)return stop("near_review_wait_budget");
+  if(comparison.near_reviewed.size()>=static_cast<std::size_t>(options_.pct_near_review_clusters_))return stop("near_review_cluster_limit");
+  const double deadline=std::min({began+options_.pct_query_budget_,
+      began+options_.pct_near_review_budget_-comparison.near_review_compute,
+      comparison.near_review_began+options_.pct_near_review_wait_budget_});
+  auto limits=policy_.frontier_view_limits(options_.pct_floor_view_limits_,false,shared_layer_->max_step_height);
+  limits.review_remaining=deadline-began;
+  // Spend this separate budget on unresolved local tasks, not the far routes
+  // we already planned and retained during the normal comparison.
+  auto excluded=comparison.near_reviewed;
+  for(const auto &route:comparison.routes)if(!route.plan.partial)excluded.insert(route.frontier.id);
+  const auto batch=shared_layer_->pct->frontiers(shared_layer_->current_version.load(),*base_,
+      options_.observation_min_distance_,Point{{std::min(cfg_.local_search_radius,options_.pct_near_review_radius_),
+          options_.pct_local_above_,options_.pct_local_below_}},deadline-began,std::nullopt,
+      policy_.floor_height_?std::optional<XY>{{*policy_.floor_height_,options_.floor_height_tolerance_}}:std::nullopt,
+      false,std::nullopt,limits,base_yaw_,false,
+      std::vector<std::uint64_t>(excluded.begin(),excluded.end()),true);
+  if(batch.valid) {
+    for(const auto &cluster:batch.clusters) {
+      const bool rejected=std::find(batch.no_view_clusters.begin(),batch.no_view_clusters.end(),cluster.id)!=batch.no_view_clusters.end() ||
+          std::find(batch.observer_timeout_clusters.begin(),batch.observer_timeout_clusters.end(),cluster.id)!=batch.observer_timeout_clusters.end();
+      if(rejected) {
+        comparison.near_reviewed.insert(cluster.id);
+        RCLCPP_INFO(logger_,"Near frontier probe cluster=%llu result=%s observations=0",
+            static_cast<unsigned long long>(cluster.id),cluster.floor_failure.empty()?"observer_budget":cluster.floor_failure.c_str());
+      }
+      if(cluster.observations.empty() || comparison.near_reviewed.count(cluster.id))continue;
+      if(wall_now()>=deadline)break;
+      const auto before=comparison.routes.size();
+      pct_round_deadline_=deadline;pct_round_exhausted_=false;
+      const auto scope=policy_.pct_frontiers_.scope;policy_.pct_frontiers_.scope=batch.scope;
+      std::string failure;
+      prepare_route({cluster.frontier[0],cluster.frontier[1]}, {}, {}, "pct_frontier_review",0.,&cluster,
+          std::nullopt,RecoveryRequest::position,false,std::nullopt,&failure,nullptr,nullptr,&comparison.routes,&comparison.targets);
+      policy_.pct_frontiers_.scope=scope;
+      for(auto i=before;i<comparison.routes.size();++i)comparison.routes[i].scope=batch.scope;
+      comparison.near_reviewed.insert(cluster.id);
+      RCLCPP_INFO(logger_,"Near frontier probe cluster=%llu result=%s observations=%zu new_routes=%zu",
+          static_cast<unsigned long long>(cluster.id),failure.empty()?"route_checked":failure.c_str(),cluster.observations.size(),comparison.routes.size()-before);
+      if(observation_task_)break;
+    }
+  }
+  comparison.near_review_compute+=wall_now()-began;
+  if(observation_task_)return false;
+  if(batch.valid && !batch.query_pending && batch.clusters.empty())return stop("near_review_candidates_exhausted");
+  if(comparison.near_review_compute>=options_.pct_near_review_budget_)return stop("near_review_compute_budget");
+  if(wall_now()>=comparison.near_review_began+options_.pct_near_review_wait_budget_)return stop("near_review_wait_budget");
+  if(comparison.near_reviewed.size()>=static_cast<std::size_t>(options_.pct_near_review_clusters_))return stop("near_review_cluster_limit");
+  reason=batch.valid?"near_review_pending":"near_review_backend_pending";
+  report("pct_local_search_pending",reason);return true;
+}
+
 ExplorationController::FrontierSelection ExplorationController::select_exploration_target(
     std::optional<XY> platform, FrontierMode mode, std::optional<double> minimum_frontier_height) {
+  if(mode==FrontierMode::floor && options_.pct_distance_band_selection_)
+    return select_distance_band_target(platform);
   static const std::unordered_map<Cell,int,CellHash> no_grid;
   static const std::vector<XY> no_obstacles;
   const bool cross_layer=mode==FrontierMode::cross_layer;
@@ -403,7 +509,12 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
   const XY actual_start{(*base_)[0],(*base_)[1]};
   const auto effort=[&](const FloorRoute &route) {
     return route_effort(route.plan,actual_start,route.gain,
-                        options_.pct_detour_ratio_,options_.pct_detour_excess_);
+                        options_.pct_detour_excess_);
+  };
+  const auto comparison_limit=[&] {
+    const bool local_direct=std::any_of(floor_routes.begin(),floor_routes.end(),
+        [](const auto &route){return route.direct && !route.plan.partial;});
+    return static_cast<std::size_t>(local_direct?options_.pct_compare_clusters_:options_.pct_detour_compare_clusters_);
   };
   for(auto cluster:resumed?std::vector<PctFrontier>{}:policy_.pct_frontiers_.clusters) {
     if(!cluster.attempt || !in_height_range(cluster) || cluster.observations.empty() ||
@@ -412,19 +523,22 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
       const auto poses=cluster.observations;
       const auto yaws=cluster.observation_yaws;
       const auto gains=cluster.observation_gains;
+      const auto band_scores=cluster.observation_band_scores;
       cluster.observations.clear();
       cluster.observation_yaws.clear();
       cluster.observation_gains.clear();
+      cluster.observation_band_scores.clear();
       for(std::size_t view=0;view<poses.size();++view) {
         if(policy_.observer_failed(poses[view],wall_now()))continue;
         cluster.observations.push_back(poses[view]);
         if(view<yaws.size())cluster.observation_yaws.push_back(yaws[view]);
         if(view<gains.size())cluster.observation_gains.push_back(gains[view]);
+        if(view<band_scores.size())cluster.observation_band_scores.push_back(band_scores[view]);
       }
       if(cluster.observations.empty())continue;
     }
     if(mode==FrontierMode::floor) {
-      if(compared.size()>=static_cast<std::size_t>(options_.pct_compare_clusters_) ||
+      if(compared.size()>=comparison_limit() ||
          (!compared.empty() && wall_now()>=selection_deadline))break;
       compared.insert(cluster.id);
     }
@@ -444,14 +558,13 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
     std::vector<PctUnknownBlocker> blockers;
     PctFrontier blocked;
     std::string failure;
-    if(prepare_route({cluster.frontier[0],cluster.frontier[1]},no_grid,no_obstacles,policy,0.,&cluster,
+    if(prepare_route({cluster.frontier[0],cluster.frontier[1]},no_grid,no_obstacles,
+                      policy,0.,&cluster,
                       std::nullopt,RecoveryRequest::position,false,platform,&failure,&blockers,&blocked,
-                      mode==FrontierMode::floor?&floor_routes:nullptr)) {
+                      mode==FrontierMode::floor?&floor_routes:nullptr,
+                      mode==FrontierMode::floor?&comparison.targets:nullptr)) {
       if(observation_task_)return FrontierSelection::dispatched;
       if(mode==FrontierMode::floor && !floor_routes.empty()) {
-        if(std::any_of(floor_routes.begin(),floor_routes.end(),[&](const auto &route) {
-             return !route.plan.partial && !effort(route).detour;
-           }))break;
         continue;
       }
       if(mode==FrontierMode::floor)policy_.finish_floor_selection_wait(wall_now());
@@ -460,6 +573,7 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
       policy_.pct_failed_local_rounds_=0;
       return FrontierSelection::dispatched;
     }
+    if(mode==FrontierMode::floor && failure=="target_navigation_required")continue;
     if(failure.empty() || failure=="pct_unsafe_start" || failure=="pct_backend_unavailable" ||
        failure=="layer_map_version_changed" || failure=="layer_map_unavailable_or_changed" ||
        failure=="no_inflated_safe_layer_surface")
@@ -498,13 +612,12 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
   // Keep every feasible complete proposal while asking the query backend
   // for different physical tasks. Exhaust the local first pass before the
   // global first pass; neither comparison opens a second review round.
-  const auto all_detours=[&] {
-    return !floor_routes.empty() && std::all_of(floor_routes.begin(),floor_routes.end(),
-        [&](const auto &route) {return route.plan.partial || effort(route).detour;});
+  const auto needs_comparison=[&] {
+    return !floor_routes.empty() || !comparison.targets.empty();
   };
   bool &comparison_global=comparison.global;
-  while(mode==FrontierMode::floor && all_detours() &&
-        compared.size()<static_cast<std::size_t>(options_.pct_compare_clusters_) && wall_now()<selection_deadline) {
+  while(mode==FrontierMode::floor && !comparison.near_review && needs_comparison() &&
+        compared.size()<comparison_limit() && wall_now()<selection_deadline) {
     const auto version=shared_layer_->current_version.load();
     auto limits=policy_.frontier_view_limits(options_.pct_floor_view_limits_,false,shared_layer_->max_step_height);
     limits.review_remaining=0.;
@@ -524,7 +637,7 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
     comparison.unavailable.insert(batch.observer_timeout_clusters.begin(),batch.observer_timeout_clusters.end());
     bool new_cluster=false;
     for(const auto &cluster:batch.clusters) {
-      if(compared.size()>=static_cast<std::size_t>(options_.pct_compare_clusters_) ||
+      if(compared.size()>=comparison_limit() ||
          wall_now()>=selection_deadline)break;
       if(compared.count(cluster.id) || unavailable.count(cluster.id) ||
          cluster.attempt!=1 || cluster.observations.empty())continue;
@@ -536,11 +649,10 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
       const auto original_scope=policy_.pct_frontiers_.scope;
       policy_.pct_frontiers_.scope=batch.scope;
       prepare_route({cluster.frontier[0],cluster.frontier[1]},no_grid,no_obstacles,policy,0.,&cluster,
-          std::nullopt,RecoveryRequest::position,false,platform,&failure,nullptr,nullptr,&floor_routes);
+          std::nullopt,RecoveryRequest::position,false,platform,&failure,nullptr,nullptr,&floor_routes,&comparison.targets);
       policy_.pct_frontiers_.scope=original_scope;
       if(observation_task_)return FrontierSelection::dispatched;
       for(auto i=before;i<floor_routes.size();++i)floor_routes[i].scope=batch.scope;
-      if(!all_detours())break;
     }
     if(!new_cluster) {
       if(!comparison_global && !batch.query_pending) {comparison_global=true;continue;}
@@ -549,9 +661,9 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
     }
     if(wall_now()>=slice_deadline) {comparison_stop="comparison_slice_yield";break;}
   }
-  if(mode==FrontierMode::floor)comparison.compute+=wall_now()-callback_began;
-  if(mode==FrontierMode::floor && all_detours()) {
-    if(compared.size()>=static_cast<std::size_t>(options_.pct_compare_clusters_))comparison_stop="cluster_limit";
+  if(mode==FrontierMode::floor && !comparison.near_review)comparison.compute+=wall_now()-callback_began;
+  if(mode==FrontierMode::floor && !comparison.near_review && needs_comparison()) {
+    if(compared.size()>=comparison_limit())comparison_stop="cluster_limit";
     else if(comparison.compute>=options_.pct_round_budget_)comparison_stop="compute_budget";
     else if(wall_now()>=comparison.began+options_.pct_compare_wait_budget_)comparison_stop="wall_wait_budget";
     else if(comparison_stop=="observer_search_pending" || comparison_stop=="comparison_slice_yield" ||
@@ -563,17 +675,49 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
       report("pct_local_search_pending","detour_comparison_continuation");
       return FrontierSelection::pending;
     }
-  } else if(!floor_routes.empty())comparison_stop="direct_complete_route";
-  if(!floor_routes.empty()) {
-    for(const auto &route:floor_routes) {
-      const auto cost=effort(route);
-      RCLCPP_INFO(logger_,"Floor comparison candidate cluster=%llu stance=(%.3f,%.3f) length=%.3f direct=%.3f gain=%.1f partial=%s",
-          static_cast<unsigned long long>(route.frontier.id),route.plan.waypoints.back()[0],
-          route.plan.waypoints.back()[1],cost.length,cost.direct,route.gain,route.plan.partial?"true":"false");
+  }
+  if(mode==FrontierMode::floor && !floor_routes.empty()) {
+    // Refresh the direct classification before deciding whether fallback needs review.
+    for(auto &route:floor_routes) {
+      route.plan.goal.layer_version=shared_layer_->current_version.load();route.direct=direct_floor_route(route.plan);
     }
+    if(review_nearby_floor_routes(comparison,comparison_stop)) {
+      floor_comparison_=std::move(comparison);return FrontierSelection::pending;
+    }
+    if(observation_task_)return FrontierSelection::dispatched;
+  }
+  if(!floor_routes.empty()) {
+    for(auto &route:floor_routes) {
+      // A comparison may span callbacks and map commits. Reclassify using
+      // this actual origin and current evidence before applying priority.
+      route.plan.goal.layer_version=shared_layer_->current_version.load();
+      route.direct=direct_floor_route(route.plan);
+      const auto cost=effort(route);
+      RCLCPP_INFO(logger_,"Floor comparison candidate cluster=%llu stance=(%.3f,%.3f) length=%.3f direct=%.3f gain=%.1f partial=%s cells=%zu verified_direct=%s band_section=%.0f center_distance=%.3f",
+          static_cast<unsigned long long>(route.frontier.id),route.plan.waypoints.back()[0],
+          route.plan.waypoints.back()[1],cost.length,cost.direct,route.gain,route.plan.partial?"true":"false",
+          route.frontier.cells,route.direct?"true":"false",
+          route.band_score?(*route.band_score)[0]:-1.,route.band_score?(*route.band_score)[1]:-1.);
+    }
+    double nearest_direct=std::numeric_limits<double>::infinity();
+    // Choose each band's best feasible stance before comparing physical tasks.
+    // A conditional same-cluster comparator would violate strict ordering.
+    std::map<std::uint64_t,BandRoutePriority> best_band;
+    for(const auto &route:floor_routes)if(route.band_score) {
+      const auto priority=band_route_priority(route.plan.partial,effort(route),*route.band_score);
+      auto found=best_band.find(route.frontier.id);
+      if(found==best_band.end() || priority<found->second)best_band[route.frontier.id]=priority;
+    }
+    const auto band_secondary=[&](const FloorRoute &route) {
+      return route.band_score && band_route_priority(route.plan.partial,effort(route),*route.band_score)>
+          best_band.at(route.frontier.id);
+    };
+    for(const auto &route:floor_routes)if(route.direct && !route.plan.partial && !band_secondary(route))
+      nearest_direct=std::min(nearest_direct,effort(route).length);
     std::stable_sort(floor_routes.begin(),floor_routes.end(),[&](const auto &a,const auto &b) {
-      if(a.plan.partial!=b.plan.partial)return !a.plan.partial;
-      return effort(a).score<effort(b).score;
+      if(band_secondary(a)!=band_secondary(b))return !band_secondary(a);
+      return floor_route_priority(a.plan.partial,a.direct,a.frontier.cells,effort(a),nearest_direct,options_.pct_near_distance_band_)<
+             floor_route_priority(b.plan.partial,b.direct,b.frontier.cells,effort(b),nearest_direct,options_.pct_near_distance_band_);
     });
     for(const auto &route:floor_routes) {
       if(!dispatch_floor_route(route))continue;
@@ -581,8 +725,8 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
       RCLCPP_INFO(logger_,"Floor comparison finished reason=%s clusters=%zu routes=%zu compute_ms=%.1f wait_ms=%.1f",
           comparison_stop.c_str(),compared.size(),floor_routes.size(),1000.*comparison.compute,
           1000.*(wall_now()-comparison.began));
-      RCLCPP_INFO(logger_,"Floor route comparison clusters=%zu length=%.3f direct=%.3f ratio=%.3f excess=%.3f gain=%.1f detour=%s",
-          compared.size(),cost.length,cost.direct,cost.ratio,cost.excess,route.gain,cost.detour?"true":"false");
+      RCLCPP_INFO(logger_,"Floor route comparison clusters=%zu length=%.3f direct=%.3f ratio=%.3f excess=%.3f gain=%.1f detour=%s cells=%zu tier=%s nearest_direct=%.3f band_width=%.3f",
+          compared.size(),cost.length,cost.direct,cost.ratio,cost.excess,route.gain,cost.detour?"true":"false",route.frontier.cells,route.direct?"near_direct_largest":"route_fallback",nearest_direct,options_.pct_near_distance_band_);
       policy_.finish_floor_selection_wait(wall_now());
       policy_.pct_next_candidate_=0;policy_.pct_global_fallback_=false;policy_.pct_failed_local_rounds_=0;
       return FrontierSelection::dispatched;
@@ -590,6 +734,8 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
     // Safe candidates existed. A staging rejection must not close this floor.
     return FrontierSelection::pending;
   }
+  if(mode==FrontierMode::floor && !policy_.pct_frontiers_.query_pending && select_floor_target(comparison.targets))
+    return FrontierSelection::dispatched;
   if(!settled.empty()) {
     report(mode==FrontierMode::floor?"pct_floor_frontier_settled":"pct_ascent_frontier_settled",settled);
     return FrontierSelection::pending;
@@ -608,9 +754,52 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
   return FrontierSelection::exhausted;
 }
 
+bool ExplorationController::select_floor_target(const std::vector<FloorComparison::Target> &targets) {
+  if(targets.empty() || !base_ || navigation_goal_)return false;
+  // Choose a destination, never a provisional trajectory. Within one
+  // physical task retain its center-ranked observer; compare destinations
+  // by straight-line prediction only when no complete route was accepted.
+  std::map<std::uint64_t,const FloorComparison::Target*> preferred;
+  const auto rank=[](const auto &t) {return t.frontier.observation_band_scores.empty()?
+      std::array<double,2>{0.,0.}:t.frontier.observation_band_scores.front();};
+  for(const auto &target:targets) {
+    if(target.frontier.observations.empty())continue;
+    auto found=preferred.find(target.frontier.id);
+    if(found==preferred.end() || rank(target)<rank(*found->second))preferred[target.frontier.id]=&target;
+  }
+  std::vector<const FloorComparison::Target*> ordered;
+  for(const auto &[id,target]:preferred)ordered.push_back(target);
+  const auto distance=[&](const auto *t) {const auto &p=t->frontier.observations.front();
+    return std::hypot(p[0]-(*base_)[0],p[1]-(*base_)[1]);};
+  std::stable_sort(ordered.begin(),ordered.end(),[&](auto *a,auto *b) {
+    return std::make_tuple(distance(a),-static_cast<double>(a->frontier.cells),a->frontier.id)<
+           std::make_tuple(distance(b),-static_cast<double>(b->frontier.cells),b->frontier.id);
+  });
+  for(const auto *selected:ordered) {
+    const auto &target=selected->frontier;auto endpoint=target.observations.front();
+    if(!navigation_target_available(endpoint))continue;
+    endpoint[2]+=options_.layer_body_height_;
+    const auto checked=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
+        "floor_view_available",target.id,endpoint,
+        target.observation_yaws.empty()?0.:target.observation_yaws.front());
+    if(!checked.ready)continue;
+    navigation_goal_=NavigationGoal{target,selected->policy,selected->platform,target.unknown_blockers,0.};
+    navigation_goal_->full_first=true;
+    policy_.finish_floor_selection_wait(wall_now());
+    RCLCPP_INFO(logger_,"Target navigation selected cluster=%llu destination=(%.3f,%.3f,%.3f) reason=no_complete_observation_route",
+        static_cast<unsigned long long>(target.id),endpoint[0],endpoint[1],endpoint[2]);
+    report("navigation_target_selected","qualified_observer_uses_common_navigation");
+    return true;
+  }
+  return false;
+}
+
 bool ExplorationController::run_home_mission(double current) {
   if(!mission_returning_)return false;
   if(mission_finished_) {report("mission_complete","explored_target_and_returned_home");return true;}
+  if(mission_execution_failures_>=static_cast<unsigned>(options_.mission_execution_attempts_)) {
+    report("return_home_failed",mission_execution_failure_);return true;
+  }
   if(!base_ || !base_yaw_ || !layer_map_fresh() || current-base_wall_>options_.odom_timeout_) {
     report("return_home_waiting","fresh_map_and_pose");return true;
   }
@@ -652,7 +841,7 @@ PctObservation ExplorationController::navigation_dependency(const NavigationGoal
 ExplorationController::NavigationRun ExplorationController::defer_navigation_goal(const std::string &reason) {
   if(!navigation_goal_)return NavigationRun::idle;
   LayerMapReadPhase lock(*shared_layer_);
-  if(navigation_goal_->policy=="pct_upward_support" && reason!="planning_compute_budget" &&
+  if(navigation_goal_->policy=="pct_upward_support" && reason!="planning_compute_budget" && reason!="local_execution_wait" &&
      reason!="platform_handoff" && reason!="ascent_target_superseded") {
     auto endpoint=navigation_goal_->target.observations.front();endpoint[2]+=options_.layer_body_height_;
     shared_layer_->pct->observation_task(shared_layer_->current_version.load(),"support_recovery_defer",
@@ -664,9 +853,9 @@ ExplorationController::NavigationRun ExplorationController::defer_navigation_goa
   navigation_goal_->wait_reason=reason;
   navigation_goal_->evidence_version=shared_layer_->current_version.load();
   navigation_goal_->retired=dependency.reason=="navigation_known_obstacle";
-  if(reason=="planning_compute_budget") {
+  if(reason=="planning_compute_budget" || reason=="local_execution_wait") {
     navigation_goal_->retired=false;
-    navigation_goal_->retry_at=wall_now()+5.;
+    navigation_goal_->retry_at=wall_now()+(reason=="local_execution_wait"?options_.cooldown_:5.);
   }
   if(navigation_goal_->required) {
     report("return_home_blocked",reason);return NavigationRun::active;
@@ -736,14 +925,14 @@ bool ExplorationController::navigation_target_available(const Point &ground) {
   for(auto i=deferred_navigation_goals_.begin();i!=deferred_navigation_goals_.end();++i) {
     const auto &p=i->target.observations.front();
     if(std::hypot(p[0]-ground[0],p[1]-ground[1])>=.10 || std::abs(p[2]-ground[2])>=.05)continue;
-    if(i->policy=="pct_upward_support" && i->wait_reason!="planning_compute_budget") {
+    if(i->policy=="pct_upward_support" && i->wait_reason!="planning_compute_budget" && i->wait_reason!="local_execution_wait") {
       auto endpoint=p;endpoint[2]+=options_.layer_body_height_;
       if(!shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
           "support_recovery_available",0,endpoint,0.,0.,&i->blockers).ready)return false;
     }
     if(i->wait_reason=="ascent_target_superseded" && cross_ground_pose()[2]>p[2]+.05)return false;
     if(i->wait_reason=="platform_handoff" && !policy_.floor_complete_)return false;
-    if(i->wait_reason=="planning_compute_budget") {
+    if(i->wait_reason=="planning_compute_budget" || i->wait_reason=="local_execution_wait") {
       if(wall_now()<i->retry_at)return false;
       deferred_navigation_goals_.erase(i);return true;
     }
@@ -763,11 +952,18 @@ bool ExplorationController::navigation_target_available(const Point &ground) {
 
 bool ExplorationController::resume_deferred_navigation(double current) {
   if(!policy_.floor_complete_ || navigation_goal_)return false;
-  for(std::size_t index=0;index<deferred_navigation_goals_.size();++index) {
+  for(std::size_t index=0;index<deferred_navigation_goals_.size();) {
     const auto &old=deferred_navigation_goals_[index];
-    const bool compute_wait=old.wait_reason=="planning_compute_budget";
-    if(compute_wait && current<old.retry_at)continue;
-    if(old.policy=="pct_upward_support" && !compute_wait) {
+    if(retire_platform_ascent(old.policy,old.required,old.wait_reason)) {
+      RCLCPP_INFO(logger_,"Automatic ascent task retired policy=%s reason=platform_handoff_target_superseded floor=%zu target=(%.3f,%.3f,%.3f)",
+          old.policy.c_str(),policy_.floor_number_,old.target.observations.front()[0],
+          old.target.observations.front()[1],old.target.observations.front()[2]);
+      deferred_navigation_goals_.erase(deferred_navigation_goals_.begin()+index);continue;
+    }
+    ++index;
+    const bool timed_wait=old.wait_reason=="planning_compute_budget" || old.wait_reason=="local_execution_wait";
+    if(timed_wait && current<old.retry_at)continue;
+    if(old.policy=="pct_upward_support" && !timed_wait) {
       auto endpoint=old.target.observations.front();endpoint[2]+=options_.layer_body_height_;
       if(!shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
           "support_recovery_available",0,endpoint,0.,0.,&old.blockers).ready)continue;
@@ -776,9 +972,9 @@ bool ExplorationController::resume_deferred_navigation(double current) {
     if(old.target.id && shared_layer_->pct->committed_floor_task_resolved(old.target.id))continue;
     const auto changed=navigation_dependency(old);
     if(old.retired && changed.reason=="navigation_known_obstacle")continue;
-    if(!compute_wait && old.wait_reason!="platform_handoff" && (!changed.evidence || changed.evidence==old.wait_evidence))continue;
-    auto next=std::move(deferred_navigation_goals_[index]);
-    deferred_navigation_goals_.erase(deferred_navigation_goals_.begin()+index);
+    if(!timed_wait && old.wait_reason!="platform_handoff" && (!changed.evidence || changed.evidence==old.wait_evidence))continue;
+    auto next=std::move(deferred_navigation_goals_[index-1]);
+    deferred_navigation_goals_.erase(deferred_navigation_goals_.begin()+index-1);
     next.wait_evidence.reset();next.wait_pose.reset();next.wait_reason.clear();
     next.full_first=true;next.retry_at=current;next.no_progress_segments=0;next.no_progress_recoveries=0;
     next.compute_retries=0;
@@ -798,9 +994,9 @@ bool ExplorationController::handoff_navigation_platform() {
   // exploration merely because its centre happens to lie on another tread.
   if(policy_.floor_height_ && !policy_.floor_complete_ &&
      policy_.floor_exploration_started_sim_ && !skipping_start_floor())return false;
-  const bool automatic_ascent=navigation_goal_ &&
+  const bool has_automatic_ascent=navigation_goal_ &&
       (navigation_goal_->policy=="pct_upward_support" || navigation_goal_->policy=="pct_floor_ascent_frontier");
-  if(!automatic_ascent && !(policy_.cross_task_.deferred() && !deferred_navigation_goals_.empty()))return false;
+  if(!has_automatic_ascent && !(policy_.cross_task_.deferred() && !deferred_navigation_goals_.empty()))return false;
   LayerMapReadPhase lock(*shared_layer_);
   const auto version=shared_layer_->current_version.load();
   const auto platform=shared_layer_->pct->point_check(version,*base_,true);
@@ -819,7 +1015,23 @@ bool ExplorationController::handoff_navigation_platform() {
     recovery_.save_attempts(*base_,std::move(recovery_.blocker_recovery_->planner));
     recovery_.blocker_recovery_.reset();
   }
-  if(navigation_goal_)defer_navigation_goal("platform_handoff");
+  if(navigation_goal_ && automatic_ascent(navigation_goal_->policy,navigation_goal_->required)) {
+    RCLCPP_INFO(logger_,"Automatic ascent task retired policy=%s reason=verified_platform_handoff ground=%.3f target=(%.3f,%.3f,%.3f)",
+        navigation_goal_->policy.c_str(),*platform.ground_z,navigation_goal_->target.observations.front()[0],
+        navigation_goal_->target.observations.front()[1],navigation_goal_->target.observations.front()[2]);
+    stair_route_progress_.erase(navigation_goal_->policy);navigation_goal_.reset();
+  } else if(navigation_goal_)defer_navigation_goal("platform_handoff");
+  // Automatic approach hints belong to the previous ascent search, regardless
+  // of why an earlier attempt waited. New-platform exploration supersedes them;
+  // explicit mission destinations retain their own lifetime.
+  deferred_navigation_goals_.erase(std::remove_if(deferred_navigation_goals_.begin(),
+      deferred_navigation_goals_.end(),[&](const auto &old) {
+        if(!automatic_ascent(old.policy,old.required))return false;
+        RCLCPP_INFO(logger_,"Automatic ascent task retired policy=%s reason=verified_platform_handoff_deferred previous_wait=%s",
+            old.policy.c_str(),old.wait_reason.c_str());return true;
+      }),deferred_navigation_goals_.end());
+  stair_route_progress_.erase("pct_upward_support");
+  stair_route_progress_.erase("pct_floor_ascent_frontier");
   refresh_exploration_height();
   policy_.cross_task_.leave_platform_candidate();
   policy_.cross_task_.exploring_platform(*platform.ground_z);
@@ -877,6 +1089,18 @@ ExplorationController::NavigationRun ExplorationController::run_navigation_goal(
     report(selected_partial_?"navigation_segment_dispatched":
         policy=="pct_return_home"?"return_home_dispatched":"navigation_goal_dispatched");return NavigationRun::active;
   }
+  if(failure=="target_segment_budget_exhausted" || failure=="observation_target_unqualified" ||
+      terminal_partial_frontier_failure(failure))
+    return defer_navigation_goal(failure);
+  if(output_.recovery_goal_ready && output_.recovery_goal_ready() && !target.observations.empty()) {
+    auto endpoint=target.observations.front();endpoint[2]+=options_.layer_body_height_;
+    const auto parking=shared_layer_->pct->observation_task(version,"navigation_arrival",0,
+        endpoint,0.,options_.observation_goal_xy_tolerance_);
+    if(parking.ready) {
+      begin_blocker_recovery(target,blockers,false,0,policy.c_str());
+      if(delegate_local_recovery(current))return NavigationRun::active;
+    }
+  }
   if(failure=="pct_planning_timeout" && blockers.empty() && previous_blockers.empty()) {
     // Warm caches can make the same complete search fit the unchanged budget.
     // A timeout alone supplies neither a scan target nor unreachable evidence.
@@ -922,6 +1146,18 @@ void ExplorationController::run_pct_cycle(double current) {
   // Observation execution/pose handling must not wait behind an unrelated
   // height-review map read on this single-threaded control executor.
   if(handle_observation(current))return;
+  if(pending_scan_stance_recovery_ && navigation_goal_ && !recovery_.blocker_recovery_) {
+    BlockerRecovery task;task.goal=navigation_goal_->target;task.selection_policy=navigation_goal_->policy;
+    task.platform=navigation_goal_->platform;task.blockers=navigation_goal_->blockers;
+    task.navigation=task.unsafe_start=task.scan_stance_blocked=task.scan_managed=true;
+    recovery_.blocker_recovery_=std::move(task);pending_scan_stance_recovery_=false;
+  }
+  if(recovery_.blocker_recovery_ && recovery_.blocker_recovery_->scan_managed) {
+    if(active_)report("scan_escape_executing");
+    else if(path_processor_.active())try_dispatch_route();
+    else run_blocker_recovery(current);
+    return;
+  }
   LayerMapReadPhase ready_map(*shared_layer_,true);
   if(!ready_map.ready()) {
     map_read_retry_=true;
@@ -951,6 +1187,20 @@ void ExplorationController::run_pct_cycle(double current) {
   if(path_processor_.active()) {
     if(!try_dispatch_route())report("pct_waiting_for_control");
     return;
+  }
+  if(pending_scan_stance_recovery_ && navigation_goal_ && !recovery_.blocker_recovery_) {
+    const auto goal=navigation_goal_->target;
+    const auto policy=navigation_goal_->policy;
+    if(begin_blocker_recovery(goal,{},false,0,policy.c_str(),std::string("scan_start_blocked"))) {
+      pending_scan_stance_recovery_=false;
+      recovery_.blocker_recovery_->scan_stance_blocked=true;
+      recovery_.blocker_recovery_->navigation=true;
+      report("scan_stance_recovery","terrain_candidates_then_SCAN_exit_certificate");
+    }
+  }
+  if(pending_scan_stance_recovery_ && !navigation_goal_)pending_scan_stance_recovery_=false;
+  if(recovery_.blocker_recovery_ && recovery_.blocker_recovery_->scan_stance_blocked) {
+    run_blocker_recovery(current);return;
   }
   if(handoff_navigation_platform())return;
   const auto navigation=run_navigation_goal(current);
@@ -983,14 +1233,32 @@ void ExplorationController::run_pct_cycle(double current) {
   PctFrontier blocked_goal;
   if(can_send && (policy_.cross_task_.engaged() || policy_.cross_task_.deferred()) &&
      policy_.cross_task_.phase()!="exploring_platform" && policy_.cross_priority_pending_) {
+    const int limit=options_.pct_ascent_priority_round_limit_;
     policy_.cross_priority_pending_=false;
-    dispatch_ascent_targets(can_send,"cross_layer_waiting_for_forward_route");
-    // Once a bounded ascent search is exhausted, ordinary same-height work
-    // can proceed while the accepted cross-layer context remains available.
-    if(!active_ && !path_processor_.active() && !observation_task_ && !recovery_.blocker_recovery_)
-      policy_.cross_priority_pending_=policy_.pct_frontiers_.query_pending || pct_stair_search_pending_;
-    return;
+    if(policy_.cross_priority_rounds_<limit) {
+      const int round=++policy_.cross_priority_rounds_;
+      dispatch_ascent_targets(can_send,"cross_layer_waiting_for_forward_route");
+      const bool owns_action=active_ || path_processor_.active() || observation_task_ ||
+          recovery_.blocker_recovery_ || recovery_.stair_reposition_ || navigation_goal_;
+      const bool pending=policy_.pct_frontiers_.query_pending || pct_stair_search_pending_;
+      const bool yield_floor=!owns_action && round>=limit;
+      RCLCPP_INFO(logger_,"Ascent priority round=%d/%d height_band=%zu query_pending=%s "
+          "support_pending=%s slice_pending=%s action=%s outcome=%s",
+          round,limit,policy_.floor_number_,policy_.pct_frontiers_.query_pending?"true":"false",
+          policy_.pct_frontiers_.support_query_pending?"true":"false",
+          pct_stair_search_pending_?"true":"false",owns_action?"true":"false",
+          owns_action?"action_started":yield_floor?"yield_floor_round_limit":
+          pending?"search_pending":"search_exhausted");
+      if(owns_action)return; // Never overlap ordinary selection with owned motion/observation.
+      policy_.cross_priority_pending_=pending && !yield_floor;
+      if(!yield_floor)return;
+    }
+    // A pending query is not a physical reason to stay idle. Keep its cursors
+    // and cross-layer context, but let the same callback start floor selection.
+    // Map commits and another pending flag cannot replenish this height's quota.
+    report("pct_ascent_priority_yield","round_limit_prefer_same_height_frontiers");
   }
+
   // Exhaust the current height band before selecting an upward target.
   if(policy_.floor_height_) {
     if(policy_.floor_complete_) {

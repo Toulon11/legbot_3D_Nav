@@ -660,7 +660,7 @@ class FrontierIndexTest(unittest.TestCase):
         self.assertTrue(all(index._floor_records(index.floor_blacklist,band,key) for key in keys))
         self.assertEqual(index.floor_reopened,0)
 
-    def test_all_checked_directions_occluded_by_known_surfaces_retire_without_second_round(self):
+    def test_occluded_observation_directions_do_not_prove_a_cluster_barrier(self):
         m=create(floor(hole={(0,0)},bound=15));m.settings=replace(m.settings,floor_four_direction_search=True)
         index=m.frontier_index;cache=index.observer_cache;band=(0.,.08)
         key=next(iter(index.by_column[(0,0)]));cid=index.task_id(key)
@@ -672,10 +672,11 @@ class FrontierIndexTest(unittest.TestCase):
                 index.observation_model,'_visibility_view',return_value=dict(gain=1)):
             result=index.query((0.,0.,0.),floor=band,floor_selection=limits,review_remaining=8.)
         row=next(c for c in result['clusters'] if c['id']==cid)
-        self.assertEqual(row['floor_failure'],'floor_known_barrier')
-        self.assertEqual(index.settle_floor_attempt(index.begin_floor_attempt(row['id']),True,
-            failure_reason=row['floor_failure']),'blacklisted')
-        self.assertTrue(index._disconnected_on_floor(band,key))
+        self.assertEqual(row['floor_failure'],'floor_view_occluded')
+        index.settle_floor_attempt(index.begin_floor_attempt(row['id']),True,
+            failure_reason=row['floor_failure'])
+        self.assertFalse(index._disconnected_on_floor(band,key))
+        self.assertFalse(index.floor_known_barriers)
         self.assertIn(key,index.nodes)
 
     def test_direction_representative_prefers_observed_room_over_a_cheaper_edge(self):

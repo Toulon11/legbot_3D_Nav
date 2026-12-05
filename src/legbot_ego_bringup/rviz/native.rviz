@@ -1,0 +1,63 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Global Options:
+    Fixed Frame: map
+    Background Color: 35; 35; 35
+    Frame Rate: 20
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 1
+      Plane Cell Count: 50
+    - Class: rviz_default_plugins/RobotModel
+      Name: GO2
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /go2/robot_description
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Registered lidar
+      Enabled: true
+      Topic:
+        Value: /slam/global_cloud_registered
+        Reliability Policy: Best Effort
+      Size (m): 0.025
+      Color Transformer: AxisColor
+    - Class: rviz_default_plugins/PointCloud2
+      Name: EGO native inflated map
+      Enabled: true
+      Topic:
+        Value: /ego/grid_map/occupancy_inflate
+        Reliability Policy: Best Effort
+      Style: Boxes
+      Size (m): 0.1
+      Color Transformer: FlatColor
+      Color: 230; 80; 80
+    - Class: rviz_default_plugins/Path
+      Name: Native input reference (manual or external PCT)
+      Enabled: true
+      Topic:
+        Value: /ego/native_reference_path
+      Color: 240; 180; 30
+    - Class: rviz_default_plugins/Marker
+      Name: EGO optimized spline
+      Enabled: true
+      Topic:
+        Value: /ego/optimal_list
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/SetGoal
+      Topic: /goal_pose
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 18
+      Pitch: 0.8
+      Yaw: 0
+      Focal Point: {X: -6.75, Y: 9.6, Z: 0}

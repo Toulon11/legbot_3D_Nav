@@ -20,7 +20,9 @@ def set_cell(m,key,safe=True,height=0.):
     row['g_mature']=row['measured']=row['feature_valid']=True
     row['unknown']=row['solid']=False
     row['hard']=row['unknown_hard']=not safe
-    row['inflated_terrain_cost']=1.
+    row['passage_cost']=0.
+    row['terrain_cost']=row['inflated_terrain_cost']=1. if safe else 50.
+    m._planning_states.pop(key,None)
     m.column_layers.setdefault(key[1:],set()).add(key[0])
 
 
@@ -55,13 +57,15 @@ class ConnectivityTest(unittest.TestCase):
         m=tile_fixture();keys={(0,x,0) for x in range(-5,10)}
         for key in keys:set_cell(m,key)
         m.connectivity.update(keys);revision=m.connectivity.revision
-        m.cell((0,0,0))['inflated_terrain_cost']=25.
+        m.cell((0,0,0))['terrain_cost']=25.
+        m._planning_states.pop((0,0,0),None)
         with patch.object(m,'iter_cells',side_effect=AssertionError('full map traversal')):
             m.connectivity.update({(0,0,0)})
         self.assertFalse(m.connectivity.possible((-5,0),(9,0)))
         self.assertEqual(m.connectivity.revision,revision+1)
         self.assertEqual(m.connectivity.last_work['checked_tiles'],1)
-        m.cell((0,0,0))['inflated_terrain_cost']=26.
+        m.cell((0,0,0))['terrain_cost']=26.
+        m._planning_states.pop((0,0,0),None)
         m.connectivity.update({(0,0,0)})
         self.assertEqual(m.connectivity.revision,revision+1)
 

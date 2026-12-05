@@ -45,6 +45,7 @@ def main():
   g=GoalRequest();g.target.header.frame_id='map';g.target.header.stamp=node.get_clock().now().to_msg()
   g.target.pose.position=Point(x=1.,z=.32);g.target.pose.orientation.w=1.
   g.goal_id=41;g.attempt_id=2;g.reference_points=[Point(x=0.,z=.32),Point(x=1.,z=.32)]
+  if mode=='chain':g.reference_points=[Point(x=0.,z=.32),Point(x=.2,z=.32),Point(x=.2,y=.2,z=.32),Point(x=1.,z=.32)]
   return g
  def zero(c):return abs(c.linear.x)+abs(c.linear.y)+abs(c.angular.z)<1e-8
  try:
@@ -101,6 +102,9 @@ def main():
    # After the matching feedback the planner must not continue an obsolete
    # task while observation rotation owns the actuator output.
    count=len(splines);pump(.25);assert len(splines)==count
+   if mode=='chain':
+    planner_output=os.pread(logs[1].fileno(),4000000,0).decode(errors='replace')
+    assert '[SCAN reference] preprocess=false input=4 retained=4' in planner_output,planner_output[-5000:]
    print('PASS real FSM + executor: arrival latch then stopped-body feedback at nonzero endpoint error; superseded planning cancelled')
 
  except Exception:

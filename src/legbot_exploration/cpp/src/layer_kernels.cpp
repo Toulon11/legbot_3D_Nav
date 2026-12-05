@@ -167,13 +167,14 @@ Keys grow(const Keys &keys, int r)
 
 struct Settings {
   double resolution, radius, margin, slope, step, minimum, desired, ratio, relief_deadband, terrain_deadband,
-         inflation_deadband;
+         inflation_deadband, noise;
   int kernel, inflation;
   Settings(py::dict s)
   {
     auto f = [&](const char *n){
                return py::cast<double>(s[n]);
              };
+    noise=f("surface_noise_tolerance");
     resolution = f("resolution");
     radius = f("robot_radius");
     margin = f("safety_margin");
@@ -197,7 +198,8 @@ py::dict update_costs(py::dict input, int block_size, const Keys &base, const Ke
   Grid g(input, block_size);
   Grid below(lower, block_size), above(upper, block_size);
   Settings s(options);
-  Keys changed, state_changed, terrain_changed, features = ground, relief = base, flat_changed;
+  Keys changed, state_changed=base, terrain_changed, features = ground, relief = base;
+  state_changed.insert(neighbor_changes.begin(),neighbor_changes.end());
   int relief_work = 0, inflation_work = 0, hard_work = 0;
   std::map<XY, std::array<int, 6>> counts;
   {
@@ -206,19 +208,13 @@ py::dict update_costs(py::dict input, int block_size, const Keys &base, const Ke
     updated.insert(neighbor_changes.begin(), neighbor_changes.end());
     features.insert(updated.begin(), updated.end());
     const auto height_at = [&](int x, int y, double reference) -> double {
-      auto* row = g.at(x, y);
-      const double current = row ? g.f(row, F_G) : NAN;
-      if (std::abs(current-reference) <= s.step + 1e-5) return current;
-      double best = current, distance = s.step + 1e-5;
-      for (const auto* slice : {&below, &above}) {
-        auto* p = slice->at(x, y);
-        if (!p) continue;
-        const double height = slice->f(p, F_G);
-        const double gap = std::abs(height - reference);
-        if (gap <= distance) {
-          best = height;
-          distance = gap;
-        }
+      double best=NAN,distance=2*s.step+s.noise+1e-7;
+      for(const auto *grid:{&g,&below,&above}) {
+        auto *row=grid->at(x,y);if(!row)continue;
+        const double h=grid->f(row,F_G),c=grid->f(row,F_C);
+        const double upper=std::isnan(c)&&grid->flag(row,F_interval_node)?grid->f(row,F_C_clear):c;
+        const double gap=std::abs(h-reference);
+        if(std::isfinite(h)&&upper-std::max(h,reference)+1e-7>=s.minimum&&gap<=distance){best=h;distance=gap;}
       }
       return best;
     };
@@ -268,14 +264,7 @@ py::dict update_costs(py::dict input, int block_size, const Keys &base, const Ke
         relief.emplace(x, y);
         changed.emplace(x, y);
       }
-      if (old_valid != valid || old_flat != flat) {
-        flat_changed.emplace(x, y);
-      }
     }
-    auto expanded = grow(flat_changed, s.kernel / 2);
-    relief.insert(expanded.begin(), expanded.end());
-    expanded = grow(neighbor_changes, s.kernel / 2 + 1);
-    relief.insert(expanded.begin(), expanded.end());
     auto inflation_boundary = [&](int x, int y, double old, double value) {
       if (old == value || old < 0 || value < 0) {
         return false;
@@ -323,22 +312,7 @@ py::dict update_costs(py::dict input, int block_size, const Keys &base, const Ke
         if (g.flag(p, F_flat)) {
           terrain_relief = 15. * g.f(p, F_q) / stand_sq;
         }else if (g.f(p, F_m) <= s.step * s.step && s.step > 0) {
-          int count = 0;
-          for (int dx = -s.kernel / 2; dx <= s.kernel / 2; ++dx) {
-            for (int dy = -s.kernel / 2; dy <= s.kernel / 2; ++dy) {
-              char *n = g.at(x + dx, y + dy);
-              const double height = height_at(x+dx, y+dy, g.f(p,F_G));
-              if (n && height == g.f(n, F_G)) {
-                count += g.flag(n, F_flat) && g.f(n, F_q) < stand_sq;
-              } else {
-                const auto d = differences(x+dx, y+dy, height);
-                count += d[0]*d[0] + d[1]*d[1] < stand_sq;
-              }
-            }
-          }
-          terrain_relief = count >= int(s.ratio * (s.kernel * s.kernel)) - 1 ? 20. * g.f(p,
-                                                                                         F_m) /
-                           (s.step * s.step) : 50.;
+          terrain_relief=18.*g.f(p,F_m)/(s.step*s.step);
         } else{
           terrain_relief = 50.;
         }
@@ -363,7 +337,7 @@ py::dict update_costs(py::dict input, int block_size, const Keys &base, const Ke
         g.f(p, F_terrain_inflation_reference) = terrain;
         terrain_changed.emplace(x, y);
       }
-      g.flag(p, F_solid) = terrain >= 50;
+      g.flag(p, F_solid) = passage >= 50;
       g.flag(p, F_unknown) = !has_ground;
       if (old_solid != g.flag(p, F_solid) || old_unknown != g.flag(p, F_unknown) ||
           old_pending!=(passage<0.)) {
@@ -386,12 +360,12 @@ py::dict update_costs(py::dict input, int block_size, const Keys &base, const Ke
         continue;
       }
       ++inflation_work;
-      double value = -1.;
-      if (g.f(p, F_terrain_cost) >= 0) {
+      double value = g.f(p,F_terrain_cost);
+      if (value >= 0) {
         for (auto [dx, dy, w] : weights) {
           char *n = g.at(x + dx, y + dy);
-          if (n && g.f(n, F_terrain_cost) >= 0) {
-            value = std::max(value, g.f(n, F_terrain_cost) * w);
+          if (n && g.flag(n,F_solid)) {
+            value = std::max(value, 50. * w);
           }
         }
       }
@@ -420,7 +394,7 @@ py::dict update_costs(py::dict input, int block_size, const Keys &base, const Ke
       bool unknown = false, solid = false;
       for (auto [dx, dy] : disk) {
         char *n = g.at(x + dx, y + dy);
-        unknown |= !n || g.flag(n, F_unknown) || g.f(n,F_passage_cost)<0.;
+        unknown |= !std::isfinite(height_at(x+dx,y+dy,g.f(p,F_G)));
         solid |= n && g.flag(n, F_solid);
       }
       if (unknown != g.flag(p, F_unknown_hard) || solid != g.flag(p, F_solid_hard)) {
@@ -527,13 +501,14 @@ std::map<XY, std::vector<Boundary> > find_boundaries(
 
 PYBIND11_MODULE(_legbot_layer_kernels, m) {
   py::class_<IntervalQueries>(m,"IntervalQueries")
-    .def(py::init<int,double,double,double,double,double,std::vector<std::tuple<int,int,double,bool>>>())
+    .def(py::init<int,double,double,double,double,double,std::vector<std::tuple<int,int,double,bool>>,double>())
     .def("update",&IntervalQueries::update)
     .def("directory",&IntervalQueries::directory)
     .def("states",&IntervalQueries::states)
     .def("traversable_mask",&IntervalQueries::traversable_mask)
     .def("summaries",&IntervalQueries::summaries);
   m.def("trace_free_columns", &trace_free_columns);
+  m.def("compress_free_voxels", &compress_free_voxels);
   m.def("update_geometry", &update_geometry);
   m.def("update_costs", &update_costs);
   m.def("commit_cost_batch", &commit_cost_batch);

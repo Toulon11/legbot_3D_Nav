@@ -33,6 +33,10 @@ def surface_chunk(m, key):
     chunk['source']=1
     chunk['flags']=sum(row[name].astype('<u4')<<bit for bit,name in enumerate(
         ('solid','unknown','solid_hard','unknown_hard')))
+    # Report the authoritative physical footprint, not a cut-local halo.
+    chunk['flags'] &= np.uint32(~12 & 0xffffffff)
+    chunk['flags'] |= (reasons==3).astype('<u4')<<2
+    chunk['flags'] |= np.isin(reasons,(1,4)).astype('<u4')<<3
     chunk['flags']|=np.isfinite(row['C']).astype('<u4')<<4
     chunk['flags']|=row['g_mature'].astype('<u4')<<5
     chunk['flags']|=row['c_mature'].astype('<u4')<<6

@@ -20,7 +20,8 @@ def room(holes=((13,0),)):
 
 
 def members(m,xy=(13,0)):
-    return {k for k in m.frontier_index.by_column[xy] if k[0]==3}
+    return {k for k in m.frontier_index.by_column[xy]
+            if abs(m.frontier_index.nodes[k].height-BASE[2])<1e-7}
 
 
 def select(m,keys,completed=()):
@@ -41,6 +42,55 @@ def dispatched(m,keys):
 
 
 class StationaryObservationTest(unittest.TestCase):
+    def test_cached_preview_cannot_dispatch_a_station_failed_after_it_was_saved(self):
+        m=room();keys=members(m);a,cid=dispatched(m,keys);self.addCleanup(a.close)
+        index=m.frontier_index;attempt=index.observation_model.floor_attempt
+        self.assertTrue(a.observation_task(b'',1,'floor_preview_attempt',cid,(0.,0.,.42),0.,0.)['ready'])
+        index.settle_floor_attempt(attempt,True,BASE,failure_reason='frontier_outside_lidar_view')
+        available=a.observation_task(b'',1,'floor_view_available',cid,(0.,0.,.42),0.,0.)
+        self.assertFalse(available['ready'],available)
+        checked=a.observation_task(b'',1,'validate_fast_view',cid,(0.,0.,.42),0.,0.)
+        self.assertFalse(checked['ready'],checked)
+        self.assertEqual(checked['reason'],'failed_observation_station')
+        answer=a.observation_task(b'',1,'floor_attempt',cid,(0.,0.,.42),0.,0.)
+        self.assertFalse(answer['ready'],answer)
+        self.assertEqual(answer['reason'],'failed_observation_station')
+        self.assertEqual(index.probe_failure_count(keys,FLOOR,2),1)
+
+    def test_motion_back_to_a_failed_station_does_not_reset_its_history(self):
+        m=room();keys=members(m);a,cid=dispatched(m,keys);self.addCleanup(a.close)
+        index=m.frontier_index;attempt=index.observation_model.floor_attempt
+        index.settle_floor_attempt(attempt,True,BASE,failure_reason='frontier_outside_lidar_view')
+        answer=a.observation_task(b'',1,'floor_approach_arrived',cid,(0.,0.,.42),0.,.15,
+                                  [[-.5,0.,.42]])
+        self.assertFalse(answer['ready'],answer)
+        self.assertEqual(answer['reason'],'approach_repeats_failed_station')
+        self.assertEqual(index.probe_failure_count(keys,FLOOR,2),1)
+
+    def test_arrival_circle_drift_does_not_apply_the_arrival_range_margin_twice(self):
+        import numpy as np
+        m=FixedLayerMap(MapSettings(resolution=.2,maturity_min_points=1,
+            traversability_kernel_size=3,inflation_kernel_size=1),native_updates=True)
+        m.integrate([(x*.2,y*.2,z) for x in range(-25,6) for y in range(-20,16)
+                     if (x,y)!=(-7,-4) for z in (1.48,3.)],sensor_origin=(-2.4,-.2,1.8))
+        m.build();index=m.frontier_index;model=index.observation_model
+        key=next(k for k in index.by_column[(-7,-4)] if abs(index.nodes[k].height-1.48)<.01)
+        cid=index.task_id(key);target=[[-1.4,-.8,1.48]]
+        for nominal,actual in (((-2.4,-.2,1.48),(-2.36243,-.284093,1.48)),
+                               ((-2.4,-1.4,1.48),(-2.35746,-1.32996,1.48))):
+            with self.subTest(nominal=nominal):
+                self.assertLess(np.linalg.norm(np.subtract(actual[:2],nominal[:2])),.15)
+                self.assertIsNotNone(model._admitted_view(nominal,target))
+                self.assertIsNone(model._admitted_view(actual,target))
+                result=model.begin(cid,np.asarray(actual))
+                self.assertTrue(result['ready'],result)
+                self.assertGreater(result['gain'],0)
+                # The actual sensor's range and known occlusion remain hard.
+                with patch.object(model,'ray_blocked',return_value=True):
+                    model.visibility_cache.clear()
+                    self.assertIsNone(model._admitted_view(actual,target,current=True))
+        self.assertIsNone(model._admitted_view((-1.8,-.8,1.48),target,current=True))
+
     def test_navigation_candidates_continue_past_the_first_128_rejected_stations(self):
         import numpy as np
         m=room();engine=m.frontier_index.observation_model.pose_search
@@ -70,12 +120,82 @@ class StationaryObservationTest(unittest.TestCase):
         preview=a.observation_task(b'',1,'floor_preview_attempt',cid,(0.,0.,.42),0.,0.)
         self.assertTrue(preview['ready'])
         self.assertIsNone(index.observation_model.floor_attempt)
+        before=a.observation_task(b'',1,'validate_fast_view',cid,(0.,0.,.42),0.,0.)
+        self.assertTrue(before['ready'],before)
         index.floor_query=None;index.floor_query_members={}
+        for operation in ('floor_view_available','validate_fast_view'):
+            # An unrelated map commit must not lose a retained proposal either.
+            checked=a.observation_task(b'',2,operation,cid,(0.,0.,.42),0.,0.)
+            self.assertTrue(checked['ready'],checked)
+            self.assertEqual(checked['gain'],before['gain'])
         committed=a.observation_task(b'',1,'floor_attempt',cid,(0.,0.,.42),0.,0.)
         self.assertTrue(committed['ready'])
         attempt=index.observation_model.floor_attempt
         self.assertTrue(attempt.local_search);self.assertEqual(set(attempt.members),keys)
         self.assertFalse(index.observation_model.preview_attempts)
+
+    def test_retained_view_still_rejects_a_new_real_wall_after_query_replacement(self):
+        m=room();keys=members(m);a=OnlinePct(str(PCT));a.map=m;a.prepare(b'',1)
+        self.addCleanup(a.close)
+        index=m.frontier_index;cid=index.task_id(next(iter(keys)));pose=(0.,0.,.42)
+        index.floor_query_members[cid]=keys
+        index.floor_query=(FLOOR,lambda key:True,True,0,2,False)
+        index.floor_query_local=True
+        self.assertTrue(a.observation_task(b'',1,'floor_preview_attempt',cid,pose,0.,0.)['ready'])
+        self.assertTrue(a.observation_task(b'',1,'validate_fast_view',cid,pose,0.,0.)['ready'])
+        index.floor_query=None;index.floor_query_members={}
+        m.integrate([(.6,y*.1,z*.1) for y in range(-4,5) for z in range(2,17)],
+                    sensor_origin=(0.,0.,.42));m.build()
+        for operation in ('floor_view_available','validate_fast_view'):
+            checked=a.observation_task(b'',2,operation,cid,pose,0.,0.)
+            self.assertFalse(checked['ready'],checked)
+            self.assertEqual(checked['reason'],'no_visible_frontier')
+
+    def test_missing_proposal_scope_is_not_reported_as_occlusion(self):
+        m=room();keys=members(m);a=OnlinePct(str(PCT));a.map=m;a.prepare(b'',1)
+        self.addCleanup(a.close)
+        index=m.frontier_index;cid=index.task_id(next(iter(keys)))
+        index.floor_query=None;index.floor_query_members={}
+        for operation in ('floor_view_available','validate_fast_view'):
+            checked=a.observation_task(b'',1,operation,cid,(0.,0.,.42),0.,0.)
+            self.assertFalse(checked['ready'],checked)
+            self.assertEqual(checked['reason'],'floor_candidate_context_missing')
+        self.assertEqual(index.probe_failure_count(keys,FLOOR,2),0)
+
+    def test_many_retained_routes_share_scope_and_survive_an_unrelated_commit(self):
+        m=room();keys=members(m);a=OnlinePct(str(PCT));a.map=m;a.prepare(b'',1)
+        index=m.frontier_index;cid=index.task_id(next(iter(keys)))
+        index.floor_query_members[cid]=keys
+        index.floor_query=(FLOOR,lambda key:True,True,0,2,False)
+        index.floor_query_local=True
+        for n in range(40):
+            self.assertTrue(a.observation_task(b'',1,'floor_preview_attempt',cid,(n*.01,0.,.42),.1,0.)['ready'])
+        previews=index.observation_model.preview_attempts
+        self.assertEqual(len(previews),40)
+        self.assertEqual(len({id(attempt) for attempt in previews.values()}),1)
+        index.floor_query=None;index.floor_query_members={}
+        committed=a.observation_task(b'',2,'floor_attempt',cid,(0.,0.,.42),.1,0.)
+        self.assertTrue(committed['ready'])
+        saved=index.observation_model.floor_attempt
+        self.assertTrue(saved.local_search)
+        self.assertEqual({k[1:3] for k in saved.local},{k[1:3] for k in keys})
+        self.assertFalse(index.observation_model.preview_attempts)
+
+    def test_retained_scope_cannot_resurrect_a_resolved_frontier(self):
+        m=room();keys=members(m);a=OnlinePct(str(PCT));a.map=m;a.prepare(b'',1)
+        index=m.frontier_index;cid=index.task_id(next(iter(keys)))
+        index.floor_query_members[cid]=keys
+        index.floor_query=(FLOOR,lambda key:True,True,0,2,False)
+        index.floor_query_local=True
+        self.assertTrue(a.observation_task(b'',1,'floor_preview_attempt',cid,(0.,0.,.42),0.,0.)['ready'])
+        index.floor_query=None;index.floor_query_members={}
+        m.integrate([(1.3,0.,.1),(1.3,0.,2.8)],sensor_origin=(0.,0.,.42));m.build()
+        for operation in ('floor_view_available','validate_fast_view'):
+            checked=a.observation_task(b'',2,operation,cid,(0.,0.,.42),0.,0.)
+            self.assertFalse(checked['ready'],checked)
+            self.assertEqual(checked['reason'],'frontier_resolved')
+        committed=a.observation_task(b'',2,'floor_attempt',cid,(0.,0.,.42),0.,0.)
+        self.assertFalse(committed['ready'])
 
     def test_comparison_direction_does_not_reject_a_feasible_view_or_consume_attempt(self):
         from legbot_exploration.pct_frontier_index import FloorViewSearch

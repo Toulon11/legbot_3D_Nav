@@ -65,6 +65,9 @@ std::optional<PctRecoveryAction> RecoveryController::next_action(
 }
 
 void ExplorationController::cancel_recovery_action() {
+  if(active_ && active_->source_at_send=="recovery_local_goal" && active_->stamp) {
+    if(output_.recovery_goal_cancel) {std_msgs::msg::String m;m.data=std::to_string(*active_->stamp);output_.recovery_goal_cancel(m);}return;
+  }
   if (!active_ || !active_->stamp || (!active_->turn && !active_->reverse)) return;
   std_msgs::msg::String request;
   request.data = std::to_string(*active_->stamp);
@@ -382,6 +385,7 @@ bool ExplorationController::begin_blocker_recovery(const PctFrontier &goal,
     navigation_goal_->full_first=true;
   }
   task.navigation=navigation_goal_.has_value() || std::string(policy)=="pct_home_start";
+  task.scan_managed=task.unsafe_start && (recovery_.startup_finished_ || task.cross_layer || task.navigation);
   task.floor_failure=blockers.empty()?"floor_disconnected":"floor_no_route";
   if(enqueue) {
     recovery_.postpone(std::move(task));
@@ -493,6 +497,8 @@ void ExplorationController::finish_blocker_recovery(const char *reason) {
 void ExplorationController::run_blocker_recovery(double current) {
   using Kind=PctRecoveryAction::Kind;
   auto &task=*recovery_.blocker_recovery_;
+  if(delegate_local_recovery(current))return;
+  if(task.scan_managed) {run_scan_escape(current);return;}
   if(paused_ || options_.observation_only_ || !ready_ || !base_ || !base_yaw_ ||
      output_.waypoint_subscribers()==0 ||
      current-base_wall_>options_.odom_timeout_ || current-yaw_wall_>options_.odom_timeout_ || !layer_map_fresh()) {
@@ -580,8 +586,14 @@ void ExplorationController::run_blocker_recovery(double current) {
     const bool support_changed=std::abs(ground[2]-wait.support_height)>.02;
     const bool contacts_changed=!task.cross_layer && !recovery_.startup_finished_ &&
         policy_.floor_number_==0 && feet_stable!=wait.stable_contacts;
-    if(!moved && !support_changed && !contacts_changed && blocker_recovery_evidence(task)==wait.geometry) {
-      report("pct_blocker_recovery_waiting","no_other_safe_delegate_goal");return;
+    const bool scan_available=task.escape_reason=="scan_escape_service_unavailable" &&
+        output_.scan_escape_ready && output_.scan_escape_ready();
+    const bool exits_changed=!task.escape_reason.empty() && nearby_evidence(wait.pose)!=wait.nearby;
+    if(!moved && !support_changed && !contacts_changed && !scan_available && !exits_changed &&
+       blocker_recovery_evidence(task)==wait.geometry) {
+      if(task.escape_reason.empty())report("pct_blocker_recovery_waiting","no_other_safe_delegate_goal");
+      else report("scan_escape_waiting",task.escape_reason);
+      return;
     }
     if(!task.cross_layer && task.unsafe_start && task.goal.observations.empty() &&
        pct.start_ready(version,*base_)) {
@@ -592,6 +604,7 @@ void ExplorationController::run_blocker_recovery(double current) {
     if(support_changed)
       RCLCPP_INFO(logger_,"Recovery support reference refreshed: %.3f -> %.3f m",wait.support_height,ground[2]);
     task.retry_wait.reset();
+    task.escape_attempts=0;task.escape_tried.clear();
     if(task.cross_layer && !task.goal.observations.empty())task.replan=true;
   }
   if(!task.action && base_wall_<=task.result_at) {
@@ -627,6 +640,7 @@ void ExplorationController::run_blocker_recovery(double current) {
     const std::vector<PctUnknownBlocker> targets{{action.gap,0,version}};
     const auto review=pct.observation_task(version,"begin_blocker_review",0,*base_,action.yaw,0.,&targets);
     if(!review.ready)return;
+    pct.observation_task(version,"arm_blocker_review",0,*base_,action.yaw);
     ObservationTask observation;
     observation.began=current;
     observation.initialized=observation.support_scan=observation.targeted_blocker_scan=true;
@@ -716,10 +730,14 @@ void ExplorationController::run_blocker_recovery(double current) {
       if(refresh_exploration_height())report("pct_height_band_changed","prefer_same_height_frontiers");
       return;
     }
-    if(stop_verified && task.unsafe_start && task.goal.observations.empty() &&
+    if(stop_verified && task.unsafe_start &&
        pct.start_ready(version,*base_,task.motion_height_band)) {
+      if(!navigation_goal_ && !task.goal.observations.empty())
+        navigation_goal_=NavigationGoal{task.goal,task.selection_policy,task.platform,task.blockers,current};
+      if(task.cross_layer)policy_.cross_task_.finish_reposition(cross_ground_pose());
       recovery_.blocker_recovery_.reset();
-      report("pct_blocker_start_recovered","verified_short_support_escape");return;
+      if(navigation_goal_) {navigation_goal_->full_first=true;navigation_goal_->retry_at=current;}
+      report("pct_blocker_start_recovered","verified_scan_local_escape");return;
     }
     if(stop_verified) {
       const auto yaw=task.planner.scan_heading(pct,version,*base_,base_attitude_,action.gap,
@@ -742,6 +760,18 @@ void ExplorationController::run_blocker_recovery(double current) {
   if(!goal.observations.empty()) {
     target=goal.observations.front();
     (*target)[2]+=options_.layer_body_height_;
+  }
+  // Initial acquisition is a recovery phase even before four-foot contact
+  // is authorized. Do not mistake its temporary lack of contact permission
+  // for a runtime inflated-start escape and bypass the standing-up workflow.
+  const bool acquiring_start=!recovery_.startup_finished_ && policy_.floor_number_==0 &&
+      !task.cross_layer && !task.navigation;
+  if(acquiring_start && task.startup_delegate_failures>=options_.startup_delegate_attempts_) {
+    report("pct_startup_delegate_waiting","navigation_attempt_budget");return;
+  }
+  if(task.unsafe_start && !acquiring_start) {
+    task.scan_managed=true;
+    report("scan_escape_pending","SCAN_owns_candidates_and_motion");return;
   }
   if(task.replan) {
     task.replan=false;
@@ -827,6 +857,12 @@ void ExplorationController::run_blocker_recovery(double current) {
     finish_blocker_recovery("pct_blocker_no_verified_action");return;
   }
   if(action->kind==Kind::scan) {start_scan(*action);return;}
+  if(output_.recovery_goal_ready && output_.recovery_goal_ready()) {
+    // A deployed local owner supersedes the old outer movement loop. When
+    // no safe final destination was admitted above, only in-place evidence
+    // acquisition remains legal; do not resurrect PCT-selected side steps.
+    finish_blocker_recovery("local_recovery_no_safe_destination");return;
+  }
   task.action=action;
   task.motion_start=*base_;
   task.motion_yaw=*base_yaw_;
@@ -844,6 +880,211 @@ void ExplorationController::run_blocker_recovery(double current) {
                    action->position,request,true,delegate?task.motion_height_band:std::nullopt))return;
   task.action.reset();
   if(delegate)report("pct_blocker_delegate_rejected",recovery_.recovery_last_failure_);
+}
+
+bool ExplorationController::delegate_local_recovery(double current) {
+  if(!recovery_.blocker_recovery_)return false;
+  auto &task=*recovery_.blocker_recovery_;
+  if(task.local_goal_delegated) {
+    if(task.stopped_pose) {
+      // Final backend receipt is for the original safe destination, never an
+      // intermediate side step. Ordinary observation remains a separate task.
+      recovery_.save_attempts(*task.stopped_pose,std::move(task.planner));
+      if(task.navigation)navigation_goal_.reset();
+      recovery_.startup_finished_=true;recovery_.blocker_recovery_.reset();
+      report("local_recovery_completed","backend_final_destination_reached");
+    } else report("local_recovery_executing","backend_owns_spline_escape_and_retries");
+    return true;
+  }
+  if(task.action || !output_.recovery_goal ||
+     !output_.recovery_goal_ready || !output_.recovery_goal_ready())return false;
+  if(paused_ || options_.observation_only_ || !ready_ || !base_ || !base_yaw_ ||
+     current-base_wall_>options_.odom_timeout_)return true;
+  if(!layer_map_fresh()) {report("local_recovery_waiting","safe_destination_map_stale");return true;}
+  LayerMapReadPhase read(*shared_layer_,true);
+  if(!read.ready()) {report("local_recovery_waiting","safe_destination_map_read_busy");return true;}
+  auto targets=task.goal.observations;
+  if(targets.empty() && navigation_goal_)targets=navigation_goal_->target.observations;
+  if(targets.empty()) {
+    targets=shared_layer_->pct->recovery_targets(shared_layer_->current_version.load(),*base_);
+  }
+  std::optional<Point> selected;
+  for(auto target:targets) {
+    target[2]+=options_.layer_body_height_;
+    if(std::hypot(target[0]-(*base_)[0],target[1]-(*base_)[1])<=options_.observation_goal_xy_tolerance_)continue;
+    const auto safe=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
+        "navigation_arrival",0,target,0.,options_.observation_goal_xy_tolerance_);
+    if(safe.ready){selected=target;break;}
+  }
+  if(!selected)return false; // No safe destination: retain observation-only evidence acquisition.
+  const auto target=*selected;
+  PlannerResult plan;plan.kind=PlannerKind::recovery_layer;plan.source="recovery_local_goal";
+  plan.reason="ok";plan.backend_metadata="{\"route_validated\":false,\"owner\":\"local_backend\",\"goal_only\":true}";
+  auto &goal=plan.goal;goal.goal_id=++goal_id_;goal.attempt_id=++planning_attempt_id_;
+  goal.occupancy_version=map_.version();goal.layer_version=shared_layer_->current_version.load();
+  goal.mode=ExplorationMode::recovery;goal.recovery_request=RecoveryRequest::delegate;
+  goal.target=goal.observation={target[0],target[1]};goal.observation_xyz=target;
+  goal.xy_tolerance=options_.observation_goal_xy_tolerance_;
+  plan.route.points={goal.observation};plan.waypoints={goal.observation};plan.xyz={target};
+  if(!path_processor_.load(goal,plan,true))return false;
+  task.local_goal_delegated=true;
+  task.action=PctRecoveryAction{PctRecoveryAction::Kind::delegate,target,{},*base_yaw_};
+  task.stopped_pose.reset();task.replan=false;
+  control_mode_=ExplorationMode::recovery;
+  publish_target(goal.target,"backend_owned_recovery_goal");
+  if(!active_) {task.local_goal_delegated=false;task.action.reset();reset_planned_route();return false;}
+  report("local_recovery_executing","safe_destination_delegated");return true;
+}
+
+void ExplorationController::run_scan_escape(double current) {
+  auto &task=*recovery_.blocker_recovery_;
+  if(delegate_local_recovery(current))return;
+  if(!task.action && output_.recovery_goal_ready && output_.recovery_goal_ready()) {
+    finish_blocker_recovery("local_recovery_no_safe_destination");return;
+  }
+  if(paused_ || options_.observation_only_ || !ready_ || !base_ || !base_yaw_ ||
+     current-base_wall_>options_.odom_timeout_ || current-yaw_wall_>options_.odom_timeout_) {
+    report("scan_escape_waiting","fresh_pose_or_control_required");return;
+  }
+  // Passive measured returns can repair a PCT-only start failure without
+  // requiring a movement. This is a nonblocking positive shortcut, never a
+  // PCT veto on SCAN candidates, and cannot override a SCAN-blocked stance.
+  if(!task.scan_stance_blocked && !task.action && !task.escape_completed && layer_map_fresh()) {
+    LayerMapReadPhase read(*shared_layer_,true);
+    if(read.ready() && shared_layer_->pct->start_ready(shared_layer_->current_version.load(),*base_)) {
+      if(!navigation_goal_ && !task.goal.observations.empty())
+        navigation_goal_=NavigationGoal{task.goal,task.selection_policy,task.platform,task.blockers,current};
+      recovery_.startup_finished_=true;recovery_.blocker_recovery_.reset();
+      if(navigation_goal_) {navigation_goal_->full_first=true;navigation_goal_->retry_at=current;}
+      policy_.cross_priority_pending_=true;
+      report("pct_blocker_start_recovered","fresh_measured_support");return;
+    }
+  }
+  // A SCAN receipt retires the local action. Global support is checked ONLY
+  // afterwards, and a busy PCT commit never holds the local transaction lock.
+  if(task.action) {
+    if(!task.stopped_pose) {report("scan_escape_executing");return;}
+    task.action.reset();task.stopped_pose.reset();task.escape_completed=true;
+  }
+  std::string revalidation_wait;
+  // Consume a pending SCAN reply before any optional global-map check. A
+  // writer must not expire an already certified local-exit proposal.
+  if(task.escape_completed && !task.escape_pending) {
+    if(!layer_map_fresh())revalidation_wait="global_map_stale";
+    else {
+      LayerMapReadPhase read(*shared_layer_,true);
+      if(!read.ready())revalidation_wait="global_map_read_busy";
+      else if(shared_layer_->pct->start_ready(shared_layer_->current_version.load(),*base_)) {
+      if(!navigation_goal_ && !task.goal.observations.empty())
+        navigation_goal_=NavigationGoal{task.goal,task.selection_policy,task.platform,task.blockers,current};
+      recovery_.startup_finished_=true;recovery_.blocker_recovery_.reset();
+      if(navigation_goal_) {navigation_goal_->full_first=true;navigation_goal_->retry_at=current;}
+      policy_.cross_priority_pending_=true;
+      report("pct_blocker_start_recovered","verified_scan_local_escape");return;
+      }
+    }
+    // Keep the successful-stop proof while waiting for delayed global
+    // evidence, even after the local attempt budget is exhausted. Clear it
+    // only when another physical action is actually dispatched.
+    if(!revalidation_wait.empty()) {
+      report("scan_escape_completed",revalidation_wait);return;
+    }
+  }
+  // Reopening a failed recovery depends on LOCAL obstacle/pose evidence,
+  // never on PCT start admission or PCT candidate enumeration.
+  std::uint64_t signature=0xcbf29ce484222325ULL;
+  const auto include=[&](const std::vector<XY>&points,std::uint64_t salt) {
+    std::uint64_t sum=0,count=0;
+    for(const auto&p:points)if(std::hypot(p[0]-(*base_)[0],p[1]-(*base_)[1])<=1.2) {
+      const auto x=std::uint64_t(std::llround(p[0]*1000)),y=std::uint64_t(std::llround(p[1]*1000));
+      sum+=(x*0x9e3779b97f4a7c15ULL)^(y*0xbf58476d1ce4e5b9ULL);++count;
+    }
+    signature^=sum+count*salt;
+  };
+  include(raw_obstacles_,0x94d049bb133111ebULL);include(external_obstacles_,0x9e3779b97f4a7c15ULL);
+  const bool feedback_fresh=scan_execution_ && current-scan_execution_wall_<=options_.odom_timeout_ &&
+      scan_execution_->header.frame_id==options_.frame_id_;
+  signature^=planner_occupancy_fresh(current)?0x10001ULL:0;
+  signature^=raw_occupancy_wall_>0. && current-raw_occupancy_wall_<=options_.occupancy_timeout_?0x20002ULL:0;
+  signature^=output_.scan_escape_ready && output_.scan_escape_ready()?0x40004ULL:0;
+  if(scan_execution_ && !feedback_fresh) {
+    report("scan_escape_waiting","fresh_SCAN_execution_state_required");return;
+  }
+  if(feedback_fresh && !scan_execution_->stopped) {
+    report("scan_escape_waiting","scan_motion_stopping");return;
+  }
+  if(task.retry_wait) {
+    const bool moved=std::hypot((*base_)[0]-task.retry_wait->pose[0],(*base_)[1]-task.retry_wait->pose[1])>=.10 ||
+        std::abs((*base_)[2]-task.retry_wait->pose[2])>=.05;
+    const bool service_returned=task.escape_reason=="scan_escape_service_unavailable" && output_.scan_escape_ready && output_.scan_escape_ready();
+    if(!moved && !service_returned && task.escape_signature==signature) {
+      if(!revalidation_wait.empty())report("scan_escape_completed",revalidation_wait);
+      else report("scan_escape_waiting",task.escape_reason);
+      return;
+    }
+    task.retry_wait.reset();task.escape_attempts=0;task.escape_tried.clear();
+  }
+  const auto wait=[&](const std::string &reason) {
+    task.escape_pending=0;task.escape_reason=reason;task.escape_signature=signature;
+    task.retry_wait=BlockerRecovery::RetryWait{*base_,std::nullopt,std::nullopt,0.,false};
+    report("scan_escape_waiting",reason);
+  };
+  if(current<task.escape_retry_at)return;
+  if(!output_.scan_escape || !output_.recovery_escape) {wait("scan_escape_transport_unavailable");return;}
+  if(task.escape_pending) {
+    if(!task.escape_reply && current-task.escape_requested<=options_.scan_escape_timeout_) {
+      report("scan_escape_selecting","SCAN_local_obstacle_check");return;
+    }
+    task.escape_pending=0;
+    if(!task.escape_reply || !task.escape_target) {
+      const auto reason=task.escape_reply?task.escape_reason:"scan_escape_service_timeout";
+      if(reason!="scan_escape_no_safe_exit" && task.escape_attempts<options_.scan_escape_attempts_) {
+        task.escape_retry_at=current+options_.scan_escape_timeout_*.25;report("scan_escape_selecting",reason);return;
+      }
+      wait(reason);return;
+    }
+    const auto target=*task.escape_target;task.escape_tried.push_back(target);
+    if(current-task.escape_requested>options_.scan_escape_timeout_ ||
+       std::hypot((*base_)[0]-task.escape_origin[0],(*base_)[1]-task.escape_origin[1])>.025 ||
+       std::abs((*base_)[2]-task.escape_origin[2])>.025 ||
+       std::abs(std::remainder(*base_yaw_-task.escape_yaw,2.*M_PI))>.05) {
+      report("scan_escape_selecting","proposal_moved_or_expired");return;
+    }
+    if(!std::isfinite(target[0])||!std::isfinite(target[1])||!std::isfinite(target[2])) {wait("scan_escape_invalid_target");return;}
+    // This stages a SCAN-certified action, not a PCT route. Do not call
+    // stage_route/cross_ground_pose or any terrain/parking query here.
+    task.action=PctRecoveryAction{PctRecoveryAction::Kind::shift,target,{},*base_yaw_};
+    task.motion_start=*base_;task.motion_yaw=*base_yaw_;task.motion_height_band.reset();task.replan=false;task.escape_completed=false;
+    PlannerResult plan;plan.kind=PlannerKind::recovery_layer;plan.source="recovery_scan_escape";plan.reason="ok";
+    plan.backend_metadata="{\"owner\":\"SCAN\",\"automatic_candidates\":true}";
+    auto &goal=plan.goal;goal.goal_id=++goal_id_;goal.attempt_id=++planning_attempt_id_;
+    goal.occupancy_version=map_.version();goal.layer_version=0;goal.mode=ExplorationMode::recovery;
+    goal.recovery_request=RecoveryRequest::shift;goal.recovery_yaw=*base_yaw_;
+    goal.target=goal.observation={target[0],target[1]};goal.observation_xyz=target;
+    plan.route.points={{(*base_)[0],(*base_)[1]},{target[0],target[1]}};plan.waypoints={goal.observation};
+    if(path_processor_.load(goal,plan,true)) {
+      control_mode_=ExplorationMode::recovery;publish_planned_path(plan.route);
+      publish_target(goal.target,"scan_local_escape");
+      if(active_) {report("scan_escape_dispatched","SCAN_selected_local_exit");return;}
+    }
+    task.action.reset();reset_planned_route();wait("scan_escape_dispatch_rejected");return;
+  }
+  if(task.escape_attempts>=options_.scan_escape_attempts_) {
+    if(!revalidation_wait.empty())report("scan_escape_completed",revalidation_wait);
+    else wait("scan_escape_attempt_budget");
+    return;
+  }
+  const auto id=++scan_escape_generation_;
+  task.escape_pending=id;task.escape_requested=current;task.escape_reply=false;task.escape_target.reset();
+  task.escape_origin=*base_;task.escape_yaw=*base_yaw_;++task.escape_attempts;
+  // Empty candidates asks SCAN to generate candidates, including startup
+  // blind areas. It never authorizes motion or pretends a PCT-safe corridor.
+  output_.scan_escape(*base_,*base_yaw_,0,{},[this,id](auto target,std::string reason) {
+    if(!recovery_.blocker_recovery_ || recovery_.blocker_recovery_->escape_pending!=id)return;
+    auto &task=*recovery_.blocker_recovery_;
+    task.escape_reply=true;task.escape_target=target;task.escape_reason=std::move(reason);
+  });
+  report("scan_escape_selecting","SCAN_automatic_candidates_requested");
 }
 
 void ExplorationController::recover_blocked_ascent(const PctFrontier &forward) {

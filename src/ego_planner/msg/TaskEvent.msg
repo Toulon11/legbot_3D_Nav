@@ -1,0 +1,9 @@
+uint8 ADMITTED=1
+uint8 ARRIVED=2
+uint8 FAILED=3
+uint8 CANCELLED=4
+uint8 RECOVERING=5
+uint8 PLANNED=6
+uint64 stamp_ns
+uint8 phase
+string reason

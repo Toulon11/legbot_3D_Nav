@@ -13,6 +13,19 @@ namespace le = legbot_exploration;
 int main(int argc,char **argv) {
   assert(argc==2);
   {
+    le::RouteEffort near_route;near_route.length=3.;
+    le::RouteEffort farther_route;farther_route.length=1.;
+    // Within one section center proximity beats travel length; a long
+    // detour is retained behind a feasible non-detouring alternative.
+    assert(le::band_route_priority(false,near_route,{0.,.8})<
+           le::band_route_priority(false,farther_route,{0.,1.2}));
+    near_route.detour=true;
+    assert(le::band_route_priority(false,farther_route,{0.,1.2})<
+           le::band_route_priority(false,near_route,{0.,.8}));
+    assert(le::band_route_priority(false,near_route,{0.,.8})<
+           le::band_route_priority(true,farther_route,{0.,.6}));
+  }
+  {
     // Live failure: a safe level reference was vetoed by the deferred
     // ascent's 3.028 m historical maximum, despite a 2.969 m actual support.
     le::CrossLayerTask task;
@@ -28,6 +41,18 @@ int main(int argc,char **argv) {
     assert(!idle.check_ascent({0.,0.,3.},{{1.,0.,3.14}},3.,true));
   }
   {
+    // Near distance takes priority; size breaks ties only within a fixed band.
+    const auto priority=[](double length,std::size_t cells,bool direct=true,bool partial=false) {
+      le::RouteEffort e;e.length=length;
+      return le::floor_route_priority(partial,direct,cells,e,1.99,1.);
+    };
+    assert(priority(1.99,4)<priority(3.74,16));
+    assert(priority(2.5,16)<priority(1.99,4));
+    assert(priority(1.99,4)<priority(2.99,100));
+    assert(priority(9.,1,true)<priority(1.,999,false));
+    assert(priority(1.,1,false)<priority(1.,999,true,true));
+    // Fixed bands avoid non-transitive comparisons at distance thresholds.
+    assert(priority(2.5,16)<priority(3.2,100));
     // Compare the complete reference arc, including its actual start connector.
     // Staged stop chords would hide this detour, and node-Z changes are irrelevant.
     le::PlannerResult detour;detour.goal.observation={2.,0.};
@@ -42,6 +67,15 @@ int main(int argc,char **argv) {
     // A tiny denominator alone does not trigger comparison.
     direct.goal.observation={.1,0.};direct.route.points={{0.,.3},{.1,.3},{.1,0.}};
     assert(!le::route_effort(direct,{0.,0.},16.).detour);
+    // The live 36.514m vs 18.945m case must be a detour even below ratio 2.
+    direct.goal.observation={18.945,0.};
+    direct.route.points={{0.,8.7845},{18.945,8.7845},{18.945,0.}};
+    assert(le::route_effort(direct,{0.,0.},1.).detour);
+    assert(!le::route_effort(direct,{0.,0.},1.,18.).detour);
+    for(const auto *reason:{"prediction_observation_required","local_replan_exhausted",
+         "local_motion_envelope_expired","execution_no_progress"})assert(le::local_execution_needs_review(reason));
+    for(const auto *reason:{"reverse_no_progress","invalid_goal_reference","normal_stop_collision"})
+      assert(!le::local_execution_needs_review(reason));
     // Coverage matters: a longer route can be worthwhile for more physical gain.
     assert(le::route_effort(detour,{0.,0.},64.).score<
            le::route_effort(detour,{0.,0.},1.).score);
@@ -86,6 +120,9 @@ int main(int argc,char **argv) {
     goal.require_observation=false;goal.collect_unknown_blockers=true;
     const auto results=le::plan_candidates(goal,snapshot);
     assert(results.size()==1 && results[0].usable() && results[0].partial);
+    auto comparison=goal;comparison.allow_partial=false;
+    const auto complete_only=le::plan_candidates(comparison,snapshot);
+    assert(complete_only.size()==1 && !complete_only[0].usable() && !complete_only[0].partial);
     const auto &end=results[0].xyz.back();
     assert(end[0]>-.7 && end[0]<1.2);
     assert(shared.pct->observation_task(1,"navigation_arrival",0,end,0.,.15).ready);
@@ -134,9 +171,9 @@ int main(int argc,char **argv) {
     le::PctRecoveryConstraints limits;
     le::PctBlockerRecovery observer_recovery;
     const auto prefix=observer_recovery.delegate(snapshot,1,limits,{{.6,0.,.32}},.15);
-    assert(prefix && prefix->navigation_route &&
-           prefix->navigation_route->outcome==le::PctResult::Outcome::partial);
-    assert(shared.pct->observation_task(1,"navigation_arrival",0,prefix->position,0.,.15).ready);
+    // The observer constraint alone is not an unknown-gap certificate. A
+    // fully measured stance must not create an arbitrary partial approach.
+    assert(!prefix);
     const auto escape=escaping.delegate(snapshot,1,limits,{{.6,0.,.32}},.15,false);
     assert(escape && !escape->targeted && escape->navigation_route);
     assert(std::hypot(escape->position[0]-.6,escape->position[1])<.01);
@@ -151,7 +188,7 @@ int main(int argc,char **argv) {
     const auto stale=le::plan_candidates(proposal_goal,moved);
     assert(!stale[0].usable() && stale[0].reason=="navigation_proposal_stale");
     // A measured wall at the destination never authorizes walking through
-    // it. The common interface may still expose a safe prefix before it.
+    // it, nor justify a partial approach without an unresolved gap.
     std::vector<le::LayerPoint> wall;
     for(int y=-3;y<=3;++y)for(int z=0;z<=12;++z)wall.push_back({.6,y*.1,z*.1});
     shared.pct->append(wall);assert(shared.pct->refresh(2));shared.current_version.store(2);
@@ -159,9 +196,8 @@ int main(int argc,char **argv) {
     hard.mode=le::ExplorationMode::flat;hard.recovery_request=le::RecoveryRequest::position;
     hard.require_observation=false;
     const auto rejected=le::plan_candidates(hard,snapshot);
-    assert(rejected.size()==1 && rejected[0].usable() && rejected[0].partial);
-    assert(rejected[0].xyz.back()[0]<.4);
-    assert(shared.pct->observation_task(2,"navigation_arrival",0,rejected[0].xyz.back(),0.,.15).ready);
+    assert(rejected.size()==1 && !rejected[0].usable());
+    assert(rejected[0].reason=="pct_partial_goal_known_obstacle");
   }
   {
     // When the recorded gap is beyond immediate viewpoints, advance only
@@ -290,8 +326,11 @@ int main(int argc,char **argv) {
     support.observation_xyz=base;support.observation={0.,0.};support.xy_tolerance=.15;
     support.candidate.source=le::CandidateSource::layer_frontier;support.candidate.frontier={0.,0.,0.};
     auto observation=le::plan_map_candidates(support,walk);
-    assert(!observation.empty()&&observation.front().usable()&&observation.front().partial);
-    assert(observation.front().backend_metadata.find("complete_rejection")!=std::string::npos);
+    // An isolated hole in the viewing/arrival area is not a broad forward
+    // navigation gap. Observe it from the existing stance instead.
+    assert(!observation.empty()&&!observation.front().usable());
+    assert(observation.front().reason=="observation_target_unqualified");
+    assert(observation.front().backend_metadata.find("arrival_area")!=std::string::npos);
     support.require_observation=false;
     auto navigation=le::plan_map_candidates(support,walk);
     assert(!navigation.empty()&&navigation.front().usable());

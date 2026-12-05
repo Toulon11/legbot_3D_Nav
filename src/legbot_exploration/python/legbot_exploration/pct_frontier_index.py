@@ -9,6 +9,7 @@ from collections import Counter, deque, defaultdict
 import math
 import time
 from statistics import median
+from bisect import bisect_left
 import weakref
 import numpy as np
 
@@ -23,6 +24,8 @@ EMPTY_WORK = dict(checked_columns=0,changed_frontier_layers=0,topology_changed_l
                   affected_clusters=0,component_nodes_visited=0,cluster_rebuilds=0,
                   local_connectivity_checks=0,local_connectivity_preserved=0,
                   physical_columns_checked=0,physical_clusters_updated=0,physical_tasks_ms=0.)
+EMPTY_WORK.update(cluster_metadata_members=0,cluster_membership_writes=0,
+                  cluster_delta_updates=0,fragment_members_processed=0,fragments_reused=0)
 EMPTY_WORK.update(auxiliary_checked_sources=0,auxiliary_rejected_sources=0)
 
 
@@ -54,6 +57,8 @@ class FloorAttempt:
     resume_poses: tuple = ()
     local_search: bool = False
     rejected_poses: frozenset = frozenset()
+    planned_pose: tuple | None = None
+    xy_tolerance: float = .15
 
     @property
     def review(self):
@@ -79,6 +84,28 @@ class FloorViewSearch:
     occluded_poses: set = field(default_factory=set)
     resume_poses: tuple = ()
     pose_limit: int | None = None
+    band_search: bool = False
+    band_scores: dict = field(default_factory=dict)
+    band_diagnostics: dict = field(default_factory=dict)
+    band_signature: object = None
+    tolerance: float = .15
+    compared_poses: set = field(default_factory=set)
+    progress_signature: tuple | None = None
+    progress_at: float = 0.
+    no_progress_slices: int = 0
+    deferred_until: float = 0.
+    deferred_evidence: object = None
+    deferred_base: tuple | None = None
+    stationary_probe: object = None
+    stationary_base: tuple | None = None
+    prefiltered_count: int = 0
+    batch_prepared_count: int = 0
+
+    def progress(self):
+        return (self.direction_poses is not None,len(self.direction_poses or ()),
+                len(self.tested_poses),len(self.direction_results),len(self.parking_results),
+                len(self.rejected),len(self.occluded_poses),len(self.compared_poses),
+                self.prefiltered_count,self.batch_prepared_count)
 
 
 class FrontierCluster(dict):
@@ -133,11 +160,12 @@ class SliceFrontiers:
             # here is blocked by the unknown neighbor's footprint inflation.
             # Observation poses and A* still use the full public safety cost.
             cost=m.frontier_cost(k,xy,row)
-            source=(k,float(row['G']),int(row['g_surface_id']),float(cost))
-            sources.append(source)
-            if 0<=cost<=20:
-                safe.append(source)
-        obstacle=known and (bool(row['solid']) or row['terrain_cost']>=50.)
+            if cost<=20 or not m.known_support_drop((k,*xy)):
+                source=(k,float(row['G']),int(row['g_surface_id']),float(cost))
+                sources.append(source)
+                if 0<=cost<=20:
+                    safe.append(source)
+        obstacle=known and bool(row['solid'])
         result=(known,tuple(sources),tuple(safe),obstacle)
         cache[xy]=result
         return result
@@ -155,12 +183,17 @@ class SliceFrontiers:
         return self._qualified_boundary(xy,sources)
 
     def _qualified_boundary(self, xy, sources):
-        # Geometric knownness is authoritative, including shared G/C aliases.
-        # A neighbor's different tread height cannot turn this cell unknown.
+        # Own-cut evidence is authoritative. An empty storage cell can also
+        # have an independently measured adjacent tread in this XY column.
         if self.map.frontier_observed(self.layer,xy):return {}
         qualified=[]
+        known_steps={}
         for entry in sources:
             self.auxiliary_checked_sources+=1
+            height=entry[2]
+            if height not in known_steps:
+                known_steps[height]=self.map.frontier_step_observed(self.layer,xy,height)
+            if known_steps[height]:continue
             if self.map.frontier_height_compatible(self.layer,xy,entry[:2],entry[2],entry[3]):
                 qualified.append(entry)
             else:self.auxiliary_rejected_sources+=1
@@ -190,19 +223,81 @@ class SliceFrontiers:
         for key in cluster['members']:self.membership.pop(key,None)
         return cluster
 
-    def _refresh(self, cid, members, old=None):
+    def _refresh(self, cid, members, old=None, geometry=None, reuse_membership=False):
+        """Preserve exact representatives while reusing unchanged ordered geometry.
+
+        A cut normally has one member per XY. Its sorted geometry can be patched
+        without sorting/repacking every Python member. Unusual duplicate-XY
+        inputs retain the general physical-point deduplication below.
+        """
         s=self.map.settings
-        physical=sorted({(key[1],key[2],self.nodes[key].height) for key in members})
-        data=np.asarray(physical,dtype=float)
-        xyz=data.copy();xyz[:,:2]=data[:,:2]*s.resolution+[s.origin_x,s.origin_y]
-        at=int(np.argmin(np.linalg.norm(xyz-np.median(xyz,axis=0),axis=1)))
-        tiles={(key[1]//s.block_size,key[2]//s.block_size) for key in members}
-        cluster=FrontierCluster(self._catalog(),id=cid,members=set(members),tiles=tiles,revision=self.revision,
-            frontier=xyz[at].tolist(),cell=data[at,:2].astype(int).tolist(),gain=len(physical)*s.resolution,
-            cells=len(physical),display=xyz[np.linspace(0,len(xyz)-1,min(len(xyz),256),dtype=int)].tolist())
+        transform=(s.resolution,s.origin_x,s.origin_y)
+        cached=old is not None and geometry is not None and getattr(old,'geometry_transform',None)==transform
+        keys=getattr(old,'geometry_keys',None) if cached else None
+        if keys is not None:
+            removed=old['members']-members;added=members-old['members']
+            # Many list insertions would make a large merge quadratic. Repack
+            # dense changes in one sorted pass; this threshold changes no result.
+            if (len(removed)+len(added)>max(32,len(keys)//16) or
+                    any(len(self.by_column.get(key[1:3],()))!=1 for key in added)):keys=None
+        if keys is not None:
+            changed={key for key in (geometry & members)-added
+                     if self.nodes[key].height!=old.geometry_xyz[
+                         bisect_left(keys,key[1:3],key=lambda k:k[1:3]),2]}
+            ordered=list(keys) if removed or added else keys
+            removed_at=sorted(bisect_left(keys,key[1:3],key=lambda k:k[1:3]) for key in removed)
+            for at in reversed(removed_at):del ordered[at]
+            for key in sorted(added,key=lambda k:k[1:3]):
+                ordered.insert(bisect_left(ordered,key[1:3],key=lambda k:k[1:3]),key)
+            if removed or added:
+                xyz=np.empty((len(ordered),3),dtype=float)
+                old_keep=np.ones(len(keys),dtype=bool);old_keep[removed_at]=False
+                new_keep=np.ones(len(ordered),dtype=bool)
+                for key in added:new_keep[bisect_left(ordered,key[1:3],key=lambda k:k[1:3])]=False
+                xyz[new_keep]=old.geometry_xyz[old_keep]
+                for key in added:
+                    at=bisect_left(ordered,key[1:3],key=lambda k:k[1:3])
+                    xyz[at,:2]=np.asarray(key[1:3])*s.resolution+[s.origin_x,s.origin_y]
+                    xyz[at,2]=self.nodes[key].height
+            else:xyz=old.geometry_xyz.copy() if changed else old.geometry_xyz
+            for key in changed:
+                at=bisect_left(ordered,key[1:3],key=lambda k:k[1:3])
+                xyz[at,2]=self.nodes[key].height
+            keys=tuple(ordered)
+        else:
+            ordered=sorted(members,key=lambda k:(k[1],k[2]))
+            unique=all(a[1]!=b[1] or a[2]!=b[2] for a,b in zip(ordered,ordered[1:]))
+            physical=[(key[1],key[2],self.nodes[key].height) for key in ordered]
+            if not unique:physical=sorted(set(physical))
+            data=np.asarray(physical,dtype=float)
+            xyz=data.copy();xyz[:,:2]=data[:,:2]*s.resolution+[s.origin_x,s.origin_y]
+            keys=tuple(ordered) if unique else None
+        retained=old is not None and old['members']==members
+        if retained:tiles=old['tiles']
+        elif reuse_membership and old is not None:
+            tiles=old['tiles'] | {(k[1]//s.block_size,k[2]//s.block_size) for k in members-old['members']}
+            for tile in {(k[1]//s.block_size,k[2]//s.block_size) for k in old['members']-members}:
+                if not members.intersection(self.components.cells.get((self.layer,*tile),())):tiles.discard(tile)
+        else:tiles={(key[1]//s.block_size,key[2]//s.block_size) for key in members}
+        unchanged=cached and xyz is old.geometry_xyz
+        if unchanged:
+            frontier,cell,display=old['frontier'],old['cell'],old['display']
+        else:
+            at=int(np.argmin(np.linalg.norm(xyz-np.median(xyz,axis=0),axis=1)))
+            frontier=xyz[at].tolist()
+            cell=list(map(int,keys[at][1:3])) if keys is not None else data[at,:2].astype(int).tolist()
+            display=xyz[np.linspace(0,len(xyz)-1,min(len(xyz),256),dtype=int)].tolist()
+        cluster=FrontierCluster(self._catalog(),id=cid,members=old['members'] if retained else set(members),
+            tiles=tiles,revision=self.revision,frontier=frontier,cell=cell,gain=len(xyz)*s.resolution,
+            cells=len(xyz),display=display)
+        cluster.geometry_keys=keys;cluster.geometry_xyz=xyz;cluster.geometry_transform=transform
         self.clusters[cid]=cluster
-        for key in members:self.membership[key]=cid
+        # The generic merge/split path has dropped its old memberships. The
+        # metadata/delta paths retain them and only write newly owned members.
+        for key in members-old['members'] if reuse_membership else members:
+            self.membership[key]=cid
         self.changed_clusters.add(cid)
+        return 0 if unchanged else len(xyz)
 
     def update(self, changed_columns, boundary_kernel=None, force_columns=()):
         self.changed_clusters=set()
@@ -324,13 +419,14 @@ class SliceFrontiers:
                   (set(self.neighbours(key)) if key in self.nodes else None)}
         self.components.replace(removed,added)
         membership_ms=1000*(time.monotonic()-began)
-        work=self.components.update(topology,old_edges)
+        work=self.components.update(topology,old_edges,geometry)
         # Heights can change without altering any edge. Refresh metadata only;
         # no component traversal or observer search is needed in that case.
         metadata_clusters=old_clusters|{self.membership[k] for k in geometry if k in self.membership}
         for cid in metadata_clusters:
             if cid in self.clusters and self.clusters[cid]['revision']!=self.revision:
-                old=self._drop_cluster(cid);self._refresh(cid,old['members'],old)
+                old=self.clusters[cid]
+                work['cluster_metadata_members']+=self._refresh(cid,old['members'],old,geometry,True)
         return work,changed,topology,membership_ms
 
 class FragmentLookup:
@@ -375,9 +471,9 @@ class FrontierIndex:
 
     source_states = SliceFrontiers.source_states
 
-    def __init__(self, mapping, observation_radius=2.):
+    def __init__(self, mapping, observation_radius=None):
         self._owner=weakref.ref(mapping)
-        self.radius=observation_radius
+        self.radius=mapping.settings.observation_search_radius if observation_radius is None else observation_radius
         self._next_namespace=1
         self.reset_geometry()
         from .pct_observation import ObservationModel
@@ -388,10 +484,17 @@ class FrontierIndex:
         self.completion_revision=0
         self.floor_failures={}
         self.floor_local_failures={}
+        # Physical boundary -> failed station disks. Component IDs and new
+        # comparison cycles never reopen an unchanged failed station.
+        self.floor_failed_views={}
         self.floor_blacklist={}
         self.floor_review_timeouts={}
         self.floor_failed_small={}
         self.floor_known_barriers={}
+        self.floor_retired_routes={}
+        self.floor_route_retirements={}
+        self.floor_retirement_tiles=defaultdict(set)
+        self._next_retirement=1
         self.floor_disconnected={}
         self.floor_retry_tiles=defaultdict(set)
         self.floor_retry_dependencies={}
@@ -413,6 +516,7 @@ class FrontierIndex:
         self.floor_query_local=False
         self.floor_pending=None
         self.floor_view_searches={}
+        self.floor_deferred_searches={}
         self.finished_floor_searches={}
         self.floor_view_slice=0
         self.query_scope=None
@@ -483,11 +587,12 @@ class FrontierIndex:
                     if not self.by_column[xy]:
                         del self.by_column[xy]
             for cid in index.changed_clusters:
-                self.clusters.pop(cid,None)
+                previous=self.clusters.pop(cid,None)
                 cluster=index.clusters.get(cid)
                 if cluster:
                     self.clusters[cid]=cluster
-                    for key in cluster['members']:
+                    reassigned=cluster['members'] if previous is None else cluster['members']-previous['members']
+                    for key in reassigned:
                         if self.membership.get(key)!=cid:
                             changed_columns.add(key[1:3])
                         self.membership[key]=cid
@@ -503,6 +608,9 @@ class FrontierIndex:
         s=self.map.settings
         self._forget_completed(observer_heights,s.robot_radius+s.safety_margin+s.resolution)
         self.observer_cache.invalidate_surfaces(observer_changes)
+        if self.floor_route_retirements:
+            retirement_changes=observer_changes | {(k,x,y,0.) for k,x,y in self.map.geometry_changed}
+            self._reopen_retired_routes(retirement_changes)
         self._reopen_floor_failures(observer_changes)
         self.known_count=sum(index.known_count for index in self.slices.values())
         self.safe_count=sum(index.safe_count for index in self.slices.values())
@@ -564,7 +672,7 @@ class FrontierIndex:
             if not any(math.hypot(x-xy[0],y-xy[1])*s.resolution<=radius and
                        abs(height-boundary.height)<=s.step_max+1e-7 for x,y,height in points):
                 continue
-            for table in (self.floor_failures,self.floor_local_failures,self.floor_blacklist,
+            for table in (self.floor_failures,self.floor_local_failures,self.floor_failed_views,self.floor_blacklist,
                           self.floor_review_timeouts,self.floor_failed_small):
                 records=table.get(xy)
                 if records is None:continue
@@ -652,10 +760,13 @@ class FrontierIndex:
         if not local or cluster is None or self.floor_query is None:return None
         floor,belongs,fast,failures,max_attempts,bounded_review=self.floor_query
         candidates=local if self.floor_query_local else cluster['members']
+        probe=getattr(self,'floor_query_probe',False)
         members={key:self.nodes[key] for key in candidates if belongs(key) and
                  not self._disconnected_on_floor(floor,key) and
-                 not self._floor_records(self.floor_blacklist,floor,key) and
-                 self._failure_count(floor,key)==failures}
+                 (probe or not self._floor_records(self.floor_blacklist,floor,key)) and
+                 (probe or self._failure_count(floor,key)==failures)}
+        if probe and members:
+            failures=self.probe_failure_count(members,floor,max_attempts)
         small_limit=self.map.settings.floor_failed_small_cluster_max_cells
         small=bounded_review and failures>0 and small_limit and self._small_floor_members(
             cluster['members'],belongs,small_limit)
@@ -665,7 +776,8 @@ class FrontierIndex:
         resume=tuple(p for p in (search.direction_poses or ()) if p not in tested) if search is not None else ()
         return FloorAttempt(cid,floor,members,local,fast,failures,max_attempts,bounded_review,
                             bool(small),tested,resume,self.floor_query_local,
-                            frozenset(search.rejected) if search is not None else frozenset())
+                            frozenset(search.rejected) if search is not None else frozenset(),
+                            xy_tolerance=getattr(self,'floor_query_tolerance',.15))
 
     def reject_floor_view(self, cid, pose, timed_out, blockers, elapsed=0.):
         search=self.floor_view_searches.get(cid)
@@ -679,8 +791,75 @@ class FrontierIndex:
         search.blockers=self.map.merge_unknown_blockers(search.blockers+list(blockers),pose)
         return True
 
+    def reject_floor_route(self, cid, ground, origin):
+        """Remember one failed destination, never retire its whole frontier.
+
+        Reuse physical boundary/station history so relabeling and comparison
+        resets cannot restart it. Changed local geometry reopens the station.
+        """
+        model=self.observation_model
+        attempts=[a for key,a in model.preview_attempts.items() if key[1]==cid]
+        attempt=next((a for a in reversed(attempts) if a.members),None)
+        if attempt is None:attempt=self.begin_floor_attempt(cid)
+        if attempt is None:return False
+        members=self.remaining_floor_members(attempt.members)
+        if not members:return True
+        s=self.map.settings
+        ground=tuple(map(float,ground))
+        # Track actual relevant columns, not map versions or hit timestamps.
+        columns={key[1:3] for key in members}
+        count=max(1,math.ceil(math.dist(origin[:2],ground[:2])/s.resolution))
+        radius=math.ceil((s.robot_radius+s.safety_margin+attempt.xy_tolerance)/s.resolution)
+        for i in range(count+1):
+            p=np.asarray(origin[:2])+(np.asarray(ground[:2])-origin[:2])*(i/count)
+            x,y=map(int,self.map.indices(p))
+            columns.add((x,y))
+        x,y=map(int,self.map.indices(ground))
+        columns.update((x+dx,y+dy) for dx in range(-radius,radius+1)
+                       for dy in range(-radius,radius+1))
+        dependencies={xy:model.ray_evidence(xy) for xy in columns}
+        station=(*ground,float(attempt.xy_tolerance))
+        for key in members:
+            records=self.floor_failed_views.setdefault(key[1:3],{})
+            records.setdefault((attempt.floor,self.nodes[key]),{})[station]=dependencies
+            self._watch_floor_failure(attempt.floor,key)
+        self.reject_floor_view(cid,ground,False,())
+        return True
+
+    def floor_observer_evidence(self, search):
+        """Local geometry witness; new unrelated frames cannot undo deferral."""
+        s=self.map.settings;b=s.block_size
+        halo=math.ceil((self.radius+s.robot_radius+s.safety_margin)/s.resolution/b)+1
+        tiles={(key[0],key[1]//b,key[2]//b) for key in search.members}
+        dependencies={(cut,bx,by) for k,x,y in tiles
+            for cut in range(k-1,k+2)
+            for bx in range(x-halo,x+halo+1)
+            for by in range(y-halo,y+halo+1)}
+        versions=self.map.planning_block_versions
+        rays={key for result in search.direction_results.values() for key in result[2]}
+        return (frozenset(search.members.items()),
+                tuple((key,versions.get(key,0)) for key in sorted(dependencies)),
+                tuple((key,self.observation_model.ray_evidence(key)) for key in sorted(rays,key=repr)))
+
+    def deferred_floor_observer(self, search, base):
+        if not search.deferred_until:return False
+        moved=(base is not None and search.deferred_base is not None and
+               math.dist(base[:2],search.deferred_base[:2])>=search.tolerance)
+        changed=search.deferred_evidence!=self.floor_observer_evidence(search)
+        if moved or changed:
+            search.deferred_until=0.;search.no_progress_slices=0
+            search.progress_signature=None;search.elapsed=0.
+            return False
+        if time.monotonic()<search.deferred_until:return True
+        # One bounded retry after cooldown. Without new internal progress it
+        # defers again, rather than regaining a whole unlimited search budget.
+        search.deferred_until=0.;search.elapsed=0.
+        return False
+
     def clear_floor_view_search(self, cid):
         self.floor_view_searches.pop(cid,None)
+        for key in [key for key,value in self.floor_deferred_searches.items() if value.cluster==cid]:
+            self.floor_deferred_searches.pop(key,None)
         self.finished_floor_searches.pop(cid,None)
 
     def _same_boundary(self, first, second):
@@ -697,7 +876,91 @@ class FrontierIndex:
         return [identity for identity in records.get(key[1:3],())
                 if self._same_boundary(node,identity[1])]
 
+    def route_retired(self, floor, key):
+        return bool(self._floor_records(self.floor_retired_routes,floor,key))
+
+    def retire_floor_route(self, cid, reason):
+        """Retire a physical task, without marking its unknown cells explored."""
+        allowed={'pct_partial_goal_known_obstacle','pct_partial_known_barrier',
+                 'pct_partial_without_unknown_evidence','pct_partial_unknown_gap_insufficient'}
+        if reason not in allowed:return 0
+        cluster=self.task_cluster(cid)
+        if cluster is None:
+            preview=self.observation_model.preview_scopes.get(cid)
+            old=preview[2] if preview is not None else None
+            members=self.remaining_floor_members(old.members) if old is not None else set()
+        else:members=cluster['members']
+        floor=self.floor_query[0] if self.floor_query is not None else None
+        # IDs and comparison windows can change; boundary evidence is the key.
+        owned={key:self.nodes[key] for key in members if key in self.nodes}
+        if not owned:return 0
+        if all(self.route_retired(floor,key) for key in owned):return len(owned)
+        token=self._next_retirement;self._next_retirement+=1
+        s=self.map.settings;b=s.block_size
+        pad=math.ceil((self.radius+s.robot_radius+s.safety_margin)/s.resolution)
+        bounds=(min(k[1] for k in owned)-pad,max(k[1] for k in owned)+pad,
+                min(k[2] for k in owned)-pad,max(k[2] for k in owned)+pad)
+        tiles={(x,y) for x in range(bounds[0]//b,bounds[1]//b+1)
+                       for y in range(bounds[2]//b,bounds[3]//b+1)}
+        safe={}
+        for tile in tiles:
+            for xy in self.map._support_tiles.get(tile,()):
+                if not (bounds[0]<=xy[0]<=bounds[1] and bounds[2]<=xy[1]<=bounds[3]):continue
+                for h,k in self.map._support_columns.get(xy,()):
+                    row=self.map.observed_cell((k,*xy))
+                    if row is not None and 0<=self.map.planning_cost((k,*xy))<=20:
+                        safe[k,*xy,round(float(h),5)]=(float(row['C']),int(row['c_surface_id']))
+        self.floor_route_retirements[token]=dict(members=owned,floor=floor,reason=reason,
+                                               bounds=bounds,tiles=tiles,safe=safe)
+        for tile in tiles:self.floor_retirement_tiles[tile].add(token)
+        for key,boundary in owned.items():
+            self.floor_retired_routes.setdefault(key[1:3],{})[floor,boundary]=token
+        self.clear_floor_view_search(cid)
+        self.floor_query_members.pop(cid,None)
+        self.floor_pending=None
+        self.query_visited.pop(cid,None)
+        self.observation_model.preview_scopes.pop(cid,None)
+        for key,attempt in list(self.observation_model.preview_attempts.items()):
+            if attempt.cluster==cid or set(attempt.members) & owned.keys():
+                self.observation_model.preview_attempts.pop(key,None)
+        return len(owned)
+
+    def _reopen_retired_routes(self, changes):
+        # Only a newly safe, locally relevant physical support can reopen a
+        # retired task. Frame counters, repeated hits and distant changes do not.
+        s=self.map.settings;b=s.block_size;reopen=set()
+        for k,x,y,_ in changes:
+            tokens=self.floor_retirement_tiles.get((x//b,y//b),())
+            if not tokens:continue
+            row=self.map.observed_cell((k,x,y))
+            if (row is None or row['unknown'] or not math.isfinite(row['G']) or
+                not self.map.surface_observation.is_ground_source((x,y),int(row['g_surface_id'])) or
+                not 0<=self.map.planning_cost((k,x,y))<=20):continue
+            ground=float(row['G']);evidence=(k,x,y,round(ground,5))
+            for token in tokens:
+                record=self.floor_route_retirements[token];lo,hi,bottom,top=record['bounds']
+                if not (lo<=x<=hi and bottom<=y<=top):continue
+                before=record['safe'].get(evidence)
+                if before is not None and not (float(row['C'])>before[0]+s.surface_noise_tolerance or
+                                               before[1]==0 and int(row['c_surface_id'])!=0):continue
+                if any(abs(ground-boundary.height)<=s.step_max+1e-7 and
+                       math.hypot(x-key[1],y-key[2])*s.resolution<=self.radius+s.robot_radius+s.safety_margin
+                       for key,boundary in record['members'].items()):reopen.add(token)
+        for token in reopen:
+            record=self.floor_route_retirements.pop(token)
+            for key,boundary in record['members'].items():
+                records=self.floor_retired_routes.get(key[1:3],{})
+                if records.get((record['floor'],boundary))==token:records.pop((record['floor'],boundary))
+                if not records:self.floor_retired_routes.pop(key[1:3],None)
+            for tile in record['tiles']:
+                self.floor_retirement_tiles[tile].discard(token)
+                if not self.floor_retirement_tiles[tile]:del self.floor_retirement_tiles[tile]
+            for key in self.remaining_floor_members(record['members']):
+                cid=self.task_id(key);self.clear_floor_view_search(cid);self.query_visited.pop(cid,None)
+        self.last_work['reopened_route_retirements']=len(reopen)
+
     def _disconnected_on_floor(self, floor, key):
+        if self.route_retired(floor,key):return True
         if any(record[0]==floor for record in self._floor_records(self.floor_known_barriers,floor,key)):
             return True
         height=self.nodes[key].height
@@ -720,9 +983,67 @@ class FrontierIndex:
         return {key for old,boundary in members.items() for key in self.by_column.get(old[1:3],())
                 if self._same_boundary(self.nodes[key],boundary)}
 
+    def retry_after_approach(self, cid):
+        """A verified new physical stance can retry this task's observations.
+
+        Never changes occupancy, support, completed views or other tasks.
+        The caller proves actual motion and safe arrival before using this.
+        """
+        cluster=self.task_cluster(cid)
+        if cluster is None:return 0
+        removed=0
+        for key in cluster['members']:
+            for table in (self.floor_failures,self.floor_local_failures,self.floor_blacklist,
+                          self.floor_review_timeouts,self.floor_failed_small,self.floor_known_barriers):
+                records=table.get(key[1:3])
+                if records is None:continue
+                for identity in self._floor_records(table,None,key):
+                    if isinstance(records,dict):del records[identity]
+                    else:records.discard(identity)
+                    removed+=1
+                if not records:table.pop(key[1:3],None)
+        self.clear_floor_view_search(cid)
+        return removed
+
     def _failure_count(self, scope, key):
         records=self.floor_failures.get(key[1:3],{})
         return max((records[r][0] for r in self._floor_records(self.floor_failures,scope,key)),default=0)
+
+    def probe_failure_count(self, members, floor, limit):
+        return max((max(self._failure_count(floor,key),limit if self._floor_records(
+            self.floor_blacklist,floor,key) else 0) for key in members),default=0)
+
+    def failed_floor_stations(self, members):
+        """Only suppress a pose already failed for every requested member.
+
+        A larger global task can legitimately observe new members from the
+        same stance. Independent heights/boundaries never share this history.
+        """
+        common=None;validated={};evidence={}
+        for key in members:
+            records=self.floor_failed_views.get(key[1:3],{})
+            stations=set()
+            for r in self._floor_records(self.floor_failed_views,None,key):
+                for station,dependencies in records[r].items():
+                    # Reconsider only when this view's physical ray evidence
+                    # changes, never for an unrelated map/version update.
+                    identity=id(dependencies)
+                    if identity not in validated:
+                        valid=True
+                        for xy,old in dependencies.items():
+                            if xy not in evidence:evidence[xy]=self.observation_model.ray_evidence(xy)
+                            if evidence[xy]!=old:valid=False;break
+                        validated[identity]=valid
+                    if not validated[identity]:continue
+                    stations.add(station)
+            common=stations if common is None else common & stations
+            if not common:return ()
+        return tuple(sorted(common or ()))
+
+    def failed_floor_stance(self, members, pose, stations=None):
+        stations=self.failed_floor_stations(members) if stations is None else stations
+        return any(math.dist(pose[:2],p[:2])<=p[3]+1e-7 and
+                   abs(pose[2]-p[2])<=self.map.settings.surface_noise_tolerance+1e-7 for p in stations)
 
     def retry_completion(self, cid, floor, members=None):
         cluster=self.task_cluster(cid)
@@ -745,6 +1066,14 @@ class FrontierIndex:
         # can change while the robot is travelling to the observation.
         remaining=self.remaining_floor_members(attempt.members)
         if not remaining:return 'progress' if sufficient_progress else 'cluster_changed'
+        if count_failure and not sufficient_progress and completed_view is not None:
+            poses=[completed_view]+([attempt.planned_pose] if attempt.planned_pose is not None else [])
+            dependencies=(self.observation_model.current_view_dependencies
+                if failure_reason not in ('frontier_outside_lidar_view','frontier_outside_observation_range') else {})
+            for key in remaining:
+                records=self.floor_failed_views.setdefault(key[1:3],{})
+                stations=records.setdefault((attempt.floor,self.nodes[key]),{})
+                for p in poses:stations[(*map(float,p[:3]),float(attempt.xy_tolerance))]=dependencies
         if attempt.local_search and not sufficient_progress and failure_reason!='floor_low_progress':
             cluster=self.task_cluster(attempt.cluster)
             if cluster is not None:
@@ -775,14 +1104,21 @@ class FrontierIndex:
             for key in remaining:
                 self.floor_review_timeouts.setdefault(key[1:3],set()).add((attempt.floor,self.nodes[key]))
             return 'review_timed_out'
-        if attempt.review:
+        if sufficient_progress:
             for key in remaining:
                 xy=key[1:3]
                 records=self.floor_failures.get(xy,{})
                 for identity in self._floor_records(self.floor_failures,attempt.floor,key):
                     del records[identity]
                 if not records:self.floor_failures.pop(xy,None)
-        if sufficient_progress:return 'progress'
+                for table in (self.floor_blacklist,self.floor_review_timeouts,self.floor_failed_small,self.floor_failed_views):
+                    rows=table.get(xy)
+                    if rows is None:continue
+                    for identity in self._floor_records(table,attempt.floor,key):
+                        if isinstance(rows,dict):del rows[identity]
+                        else:rows.discard(identity)
+                    if not rows:table.pop(xy,None)
+            return 'progress'
         failures=attempt.failures+1
         exhausted=(failures>=attempt.max_attempts or failure_reason=='floor_known_barrier' or
                    (failure_reason=='floor_no_observation' and not attempt.local_search))
@@ -795,9 +1131,10 @@ class FrontierIndex:
             if exhausted:
                 self.floor_blacklist.setdefault(xy,set()).add(record)
                 if attempt.failed_small:self.floor_failed_small.setdefault(xy,set()).add(record)
-            else:
-                self.floor_failures.setdefault(xy,{})[record]=(failures,completed_view,failure_reason,
-                                                              attempt.tested_poses,attempt.resume_poses)
+            # Exhaustion must retain its count; a near-review is allowed to
+            # search for a new view, not to turn failure #2 back into #1.
+            self.floor_failures.setdefault(xy,{})[record]=(max(failures,self._failure_count(attempt.floor,key)),
+                completed_view,failure_reason,attempt.tested_poses,attempt.resume_poses,attempt.rejected_poses)
         if not exhausted:
             return 'first_no_progress' if failures==1 else 'deferred'
         if failure_reason=='floor_disconnected':
@@ -970,7 +1307,7 @@ class FrontierIndex:
     def query(self, base=None, minimum_distance=0., window_size=None, query_budget=0., continuation=None,
               floor=None, stairs=(), evaluate_observers=True, fast=False, prune_disconnected=False,
               floor_selection=None, attempt_scope=None, max_attempts=2, ascent_limits=None,
-              ordinary_floor=True, review_remaining=None, selection_layer=None, excluded_clusters=()):
+              ordinary_floor=True, review_remaining=None, selection_layer=None, excluded_clusters=(),nearby_review=False):
         began=time.monotonic()
         if getattr(self.map,'radar_frontier_layer',None) is not None:
             selection_layer=self.map.radar_frontier_layer
@@ -981,8 +1318,10 @@ class FrontierIndex:
         bounded_floor=evaluate_observers and (managed_cross or (floor is not None and continuation is None))
         ordinary_floor=ordinary_floor and bounded_floor and not managed_cross
         local_first=ordinary_floor and window_size is not None
+        if nearby_review and (not local_first or floor_selection is None or query_budget<=0.):
+            raise ValueError('nearby_review_requires_bounded_floor_query')
         self.finished_floor_searches.clear()
-        review_enabled=not ordinary_floor or s.floor_global_review_enabled
+        review_enabled=nearby_review or not ordinary_floor or s.floor_global_review_enabled
         small_limit=s.floor_failed_small_cluster_max_cells if ordinary_floor else 0
         bounded_review=ordinary_floor and review_enabled and review_remaining is not None
         connectivity_deadline=began+.08
@@ -1083,22 +1422,23 @@ class FrontierIndex:
                     window[0][2]-1e-8<=self.nodes[key].height<=window[1][2]+1e-8}
             if floor_members is not None:
                 members={key for key in members if floor_members(key)}
+            members={key for key in members if not self.route_retired(task_scope,key)}
             if not members:continue
             local_only=(local_first and not self._small_floor_members(
                 cluster['members'],floor_members,max(3,s.fast_min_visible_cells)-1))
             if local_only:local_only_clusters.add(cid)
             if bounded_floor:
-                if local_first:
+                if local_first and not nearby_review:
                     local_failed={key for key in members if
                         self._floor_records(self.floor_local_failures,task_scope,key)}
                     if local_failed:
                         deferred_members.update(local_failed);deferred_clusters.add(cid)
                         members=members-local_failed
-                if prune_disconnected:
+                if prune_disconnected or nearby_review:
                     retired={key for key in members if self._disconnected_on_floor(task_scope,key)}
                     disconnected_members.update(retired)
                     members=members-retired
-                blocked={key for key in members if self._floor_records(self.floor_blacklist,task_scope,key)}
+                blocked=set() if nearby_review else {key for key in members if self._floor_records(self.floor_blacklist,task_scope,key)}
                 if blocked:
                     deferred_members.update(blocked)
                     deferred_clusters.add(cid)
@@ -1112,6 +1452,9 @@ class FrontierIndex:
                 tasks={}
                 for key in members:
                     failures=self._failure_count(task_scope,key)
+                    # A bounded probe can revisit scheduling deferrals, but leaves
+                    # history and all physical safety/known-barrier checks intact.
+                    if nearby_review:failures=0
                     if failures<max_attempts:
                         tasks.setdefault(failures,set()).add(key)
                 failed_members={key for failures,keys in tasks.items() if failures for key in keys}
@@ -1186,7 +1529,7 @@ class FrontierIndex:
             if group & represented:continue
             represented.update(group);chosen.append(row)
         prepared=chosen
-        reviewing=failures>0
+        reviewing=failures>0 or nearby_review
         expanded_members=set()
         expanded_clusters=set()
         if ordinary_floor and window is None and not reviewing:
@@ -1195,8 +1538,9 @@ class FrontierIndex:
                     self._floor_records(self.floor_local_failures,task_scope,key)}
                 if expanded:
                     expanded_members.update(expanded);expanded_clusters.add(cid)
-        directional=ordinary_floor and floor_selection is not None and (
-            bounded_review if reviewing else s.floor_four_direction_search)
+        band_search=ordinary_floor and floor_selection is not None and s.floor_observation_band_search
+        directional=ordinary_floor and floor_selection is not None and (band_search or (
+            bounded_review if reviewing else s.floor_four_direction_search))
         entries={}
         # Match suspended searches to current physical members, including
         # components rekeyed by incremental map updates.
@@ -1205,15 +1549,18 @@ class FrontierIndex:
         resumed_slices=0
         if bounded_floor and self.floor_pending is not None:
             old_floor,old_failures,old_members,resumed_ms,resumed_slices=self.floor_pending
-            if old_floor==task_scope and old_failures==failures and self.floor_query_local==local_first:
+            if (old_floor==task_scope and old_failures==failures and self.floor_query_local==local_first and
+                    getattr(self,'floor_query_probe',False)==nearby_review):
                 remaining=self.remaining_floor_members(old_members)
                 resume=next((cid for _,cid,members in prepared if remaining & members),None)
             self.floor_pending=None
-        search_scope=(task_scope,window_size is None,failures, floor is not None,selection_layer)
+        search_scope=(task_scope,window_size is None,failures, floor is not None,selection_layer,nearby_review)
         rotate_local=floor_selection is not None and window is not None and not managed_cross and not reviewing
         if floor_selection is not None:
             active_searches={}
-            for search in sorted(self.floor_view_searches.values(),key=lambda s:-s.elapsed):
+            pool={id(search):search for search in
+                  (*self.floor_view_searches.values(),*self.floor_deferred_searches.values())}
+            for search in sorted(pool.values(),key=lambda s:-s.last_slice):
                 if search.scope!=search_scope:continue
                 remaining=self.remaining_floor_members(search.members)
                 if not remaining:continue
@@ -1230,7 +1577,9 @@ class FrontierIndex:
             elif not rotate_local and active_searches:
                 resume=max(active_searches,key=lambda cid:active_searches[cid].last_slice)
         self.floor_query=(task_scope,floor_members,fast,failures,max_attempts,bounded_review) if bounded_floor else None
+        self.floor_query_tolerance=floor_selection[2] if floor_selection is not None else .15
         self.floor_query_local=local_first
+        self.floor_query_probe=nearby_review
         self.floor_query_members={cid:members for _,cid,members in prepared} if bounded_floor else {}
         scoped_cells=0
         for _,cid,members in prepared:
@@ -1247,14 +1596,21 @@ class FrontierIndex:
                 scoped_cells+=cluster['cells']
                 output.append({name:cluster[name] for name in ('id','revision','frontier','cell','gain','cells','display')}|
                               dict(observations=[],gain=gain))
-            output[-1]['attempt']=failures+1 if bounded_floor else 0
+            output[-1]['attempt']=(self.probe_failure_count(members,task_scope,max_attempts)+1
+                if nearby_review else failures+1) if bounded_floor else 0
             output[-1]['observation_yaws']=[]
             output[-1]['observers_evaluated']=False
             output[-1]['observers_complete']=False
             entries[cid]=output[-1]
+            if ordinary_floor and base is not None:
+                nearest=float(np.linalg.norm(xyz[:,:2]-np.asarray(base)[:2],axis=1).min())
+                # Every generated station lies within radius of a boundary
+                # member. Triangle inequality gives a lower bound even while
+                # parking/visibility search has not produced a station yet.
+                entries[cid]['observer_distance_lower_bound']=max(0.,nearest-self.radius)
         scope=(None if base is None else tuple(np.rint(np.asarray(base)/self.map.settings.resolution).astype(int)),
                None if window_size is None else tuple(window_size),minimum_distance,continuation,task_scope,
-               reviewing,fast,selection_layer)
+               reviewing,fast,selection_layer,nearby_review)
         if evaluate_observers and (self.query_scope!=scope or not query_budget):
             self.query_visited.clear();self.query_scope=scope
         slice_budget=floor_selection[-1] if floor_selection is not None and reviewing else query_budget
@@ -1266,10 +1622,26 @@ class FrontierIndex:
             deadline=min(deadline if deadline is not None else math.inf,began+review_remaining)
         no_view_clusters=[]
         timed_out_clusters=[]
+        deferred_observer_clusters=[]
+        deferred_skipped=0
+        observer_progress=[]
         skipped=set()
         checked=0;geometry_ms=visibility_ms=0.;phase_ms={}
-        ordered=sorted(prepared,key=lambda row:(row[1]!=resume,row[0],row[1]))
-        if rotate_local:
+        # Do not spend the bounded route-comparison budget on large distant
+        # clusters before offering nearby physical tasks. Size is the second
+        # priority after the controller verifies a short direct connection.
+        def nearby_distance(row):
+            if not ordinary_floor or base is None:return 0.
+            xyz=np.asarray([point for point,_ in physical_entries[row[1],failures]])
+            return float(np.linalg.norm(xyz[:,:2]-base[:2],axis=1).min())
+        ordered=sorted(prepared,key=lambda row:(row[1]!=resume,nearby_distance(row),
+            -entries[row[1]]['cells'] if ordinary_floor else 0,row[0],row[1]))
+        engine=self.observation_model.pose_search
+        # Reuse bounded numeric prefilters only within the same map generation.
+        # Public safety caches retain their exact dependency checks.
+        if engine._observer_stamp!=engine._observer_generation():engine._observer_fields={}
+        engine.observer_batch_stats={}
+        if rotate_local and not ordinary_floor:
             def last_slice(row):
                 search=self.floor_view_searches.get(row[1])
                 return search.last_slice if search is not None else 0
@@ -1295,8 +1667,8 @@ class FrontierIndex:
                     # used for observation and execution failures.
                     whole={key for key in cluster['members'] if floor_members(key) and
                            not self._disconnected_on_floor(floor,key) and
-                           not self._floor_records(self.floor_blacklist,floor,key) and
-                           self._failure_count(task_scope,key)==failures}
+                           (nearby_review or not self._floor_records(self.floor_blacklist,floor,key)) and
+                           (nearby_review or self._failure_count(task_scope,key)==failures)}
                     proven=whole==members or disconnected(whole,connectivity,component,floor)
                     if proven:
                         reason='floor_disconnected'
@@ -1354,20 +1726,35 @@ class FrontierIndex:
                     search=self.floor_view_searches[cid]=FloorViewSearch(cid,search_scope,{})
                 search.cluster=cid
                 search.members={key:self.nodes[key] for key in members}
+                search.band_search=band_search
+                search.tolerance=floor_selection[2]
+                if self.deferred_floor_observer(search,base):
+                    entries[cid].update(observers_complete=False,observer_deferred=True,
+                                        observer_pending_reason='observer_no_progress_cooldown')
+                    deferred_observer_clusters.append(cid)
+                    deferred_skipped+=1
+                    observer_progress.append(dict(cluster=cid,reason='observer_no_progress_cooldown',
+                        work_units=sum(search.progress()),
+                        tested=len(search.tested_poses),resolved=len(search.direction_results),
+                        no_progress_slices=search.no_progress_slices,
+                        retry_after=max(0.,search.deferred_until-time.monotonic())))
+                    continue
                 self.floor_view_slice+=1
                 search.last_slice=self.floor_view_slice
                 admission,arrival_geometry,tolerance,first_budget,review_budget,_=floor_selection
+                search.tolerance=tolerance
                 total_budget=review_budget if reviewing else first_budget
                 if directional:
                     total_budget=min(1.,review_budget) if reviewing else s.floor_direction_search_timeout
                     if search.direction_center is None:
                         search.direction_center=tuple(cluster['frontier'][:2])
                         if reviewing:
-                            records=[self.floor_failures[key[1:3]][record] for key in members
-                                     for record in self._floor_records(self.floor_failures,task_scope,key)]
+                            records=[table[key[1:3]][record] for table in (
+                                     (self.floor_failures,self.floor_local_failures) if nearby_review else (self.floor_failures,))
+                                     for key in members for record in self._floor_records(table,task_scope,key)]
                             search.rejected.update(p for record in records for p in record[3])
                             search.resume_poses=tuple(dict.fromkeys(p for record in records for p in record[4]))
-                            search.pose_limit=2
+                            if not band_search:search.pose_limit=2
                 remaining=max(0.,total_budget-search.elapsed)
                 limit=observer_started+remaining
                 if directional:
@@ -1375,11 +1762,21 @@ class FrontierIndex:
                 if deadline is not None:limit=min(deadline,limit)
                 observer_args=observer_args[:6]+(limit,)
                 observer_options.update(admission=(admission,arrival_geometry,tolerance,remaining>0.),
-                                        rejected=search.rejected | prior_rejected)
-            observations=self._observers(*observer_args,**observer_options)
+                                        rejected=search.rejected | prior_rejected | search.compared_poses)
+            if floor_selection is not None and remaining<=0.:
+                # A direction deadline in the past would otherwise report
+                # pending forever before reaching the no-new-work check.
+                # Exhaust only this bounded station search, not the cluster.
+                observations=[]
+                self.observer_cache.pending=False
+                self.observer_cache.geometry_ms=self.observer_cache.visibility_ms=0.
+                self.observer_cache.phase_ms={};self.observer_cache.last_views={}
+                self.observer_cache.last_unreachable=0;self.observer_cache.unknown_blockers=[]
+            else:observations=self._observers(*observer_args,**observer_options)
             # Prefer a new view. Allow one more look if the first failed
             # sweep's visit mask removes the last available option.
-            if not observations and not self.observer_cache.pending and retry in completed and not (bounded_review and reviewing):
+            if (not observations and not self.observer_cache.pending and retry in completed and
+                    not (bounded_review and reviewing) and (floor_selection is None or remaining>0.)):
                 retry_args=observer_args[:3]+([p for p in completed if p!=retry],)+observer_args[4:]
                 observations=self._observers(*retry_args,**observer_options)
             checked+=1
@@ -1389,6 +1786,8 @@ class FrontierIndex:
                 phase_ms[phase]=phase_ms.get(phase,0.)+elapsed
             complete=not self.observer_cache.pending
             unreachable+=self.observer_cache.last_unreachable
+            failed_stations=self.failed_floor_stations(members)
+            observations=[p for p in observations if not self.failed_floor_stance(members,p,failed_stations)]
             views=[self.observer_cache.last_views[tuple(p)] for p in observations]
             # A cluster's geometric representative may be hidden even when
             # another part is visible. Dispatch an actually visible member,
@@ -1406,6 +1805,10 @@ class FrontierIndex:
                                 observation_gains=[v['gain'] for v in views])
             if directional:
                 entries[cid]['direction_limited']=True
+            if band_search and observations and all(tuple(p) in search.band_scores for p in observations):
+                entries[cid]['band_search']=True
+                entries[cid]['observation_band_scores']=[list(search.band_scores[tuple(p)]) for p in observations]
+                entries[cid]['observation_bands']=search.band_diagnostics
             if bounded_floor:
                 elapsed_ms=1000*(time.monotonic()-observer_started)+(resumed_ms if cid==resume else 0.)
                 if floor_selection is not None:
@@ -1415,13 +1818,48 @@ class FrontierIndex:
                         search.blockers+self.observer_cache.unknown_blockers,base)
                     if observations:
                         break
+                    if complete and search.compared_poses:
+                        # Feasible retained routes were omitted only for this
+                        # comparison. Exhausting the remaining stations is not
+                        # an observation or route failure for the physical task.
+                        entries[cid]['comparison_exhausted']=True
+                        continue
+                    if band_search and not complete:
+                        # A scheduling slice is not evidence that the entire
+                        # cluster is blocked. Keep tested poses/caches and let
+                        # the next callback continue with a fresh work window.
+                        entries[cid]['observer_pending_reason']='observation_band_budget'
+                        now=time.monotonic();progress=search.progress()
+                        if progress!=search.progress_signature:
+                            search.progress_signature=progress;search.progress_at=now;search.no_progress_slices=0
+                        else:search.no_progress_slices+=1
+                        observer_progress.append(dict(cluster=cid,reason='observation_band_budget',
+                            work_units=sum(progress),
+                            tested=len(search.tested_poses),resolved=len(search.direction_results),
+                            no_progress_slices=search.no_progress_slices,
+                            no_progress_seconds=max(0.,now-search.progress_at)))
+                        if (search.no_progress_slices>=s.floor_observer_no_progress_slices and
+                                now-search.progress_at>=s.floor_observer_no_progress_seconds):
+                            search.deferred_until=now+s.floor_observer_retry_seconds
+                            search.deferred_evidence=self.floor_observer_evidence(search)
+                            search.deferred_base=None if base is None else tuple(base)
+                            entries[cid].update(observer_deferred=True,
+                                observer_pending_reason='observer_no_progress_deferred')
+                            observer_progress[-1]['reason']='observer_no_progress_deferred'
+                            deferred_observer_clusters.append(cid)
+                            self.floor_deferred_searches[search.scope,cid]=search
+                            while len(self.floor_deferred_searches)>64:
+                                self.floor_deferred_searches.pop(next(iter(self.floor_deferred_searches)))
+                            continue
+                        if search.elapsed>=total_budget:search.elapsed=0.
+                        break
                     if not complete and search.elapsed<total_budget:
                         if rotate_local:continue
                         break
                     entries[cid]['floor_failure']=(
                         'floor_route_timeout' if search.route_timeout else
                         'floor_observer_timeout' if not complete else
-                        'floor_known_barrier' if search.tested_poses and
+                        'floor_view_occluded' if search.tested_poses and
                             search.tested_poses<=search.occluded_poses else
                         'floor_no_route' if search.rejected else
                         'floor_missing_observation' if search.blockers else 'floor_no_observation')
@@ -1451,8 +1889,9 @@ class FrontierIndex:
                 self.query_visited[cid]=(revision,members,not observations)
         if bounded_floor:
             pending=(self.floor_pending is not None or
-                     (floor_selection is not None and any(cid not in excluded for cid in self.floor_view_searches)) or
-                     checked<len(prepared))
+                     (floor_selection is not None and any(cid not in excluded and cid not in deferred_observer_clusters
+                         for cid in self.floor_view_searches)) or
+                     checked+deferred_skipped<len(prepared))
         else:
             pending=bool(evaluate_observers and query_budget and any(
                 self.query_visited.get(cid,(None,None))[:2]!=(clusters[cid]['revision'],members)
@@ -1461,6 +1900,10 @@ class FrontierIndex:
         deferred_count=len(self.physical_targets(deferred_members))
         disconnected_count=len(self.physical_targets(disconnected_members))
         output=[row for row in output if row['id'] not in skipped]
+        unresolved=[row.get('observer_distance_lower_bound',0.) for row in output
+                    if not row.get('observations') and not row.get('floor_failure') and
+                    not row.get('observer_deferred') and
+                    not row.get('observers_complete',False)]
         if evaluate_observers and not pending:self.query_visited.clear()
         return dict(frontier_cells=sum(c['cells'] for c in clusters.values()),frontier_layer_cells=len(self.nodes),
             selection_layer=selection_layer,
@@ -1480,8 +1923,13 @@ class FrontierIndex:
             deferred_review_clusters=len(review_deferred),missing_connection_clusters=len(missing_connection),
             timed_out_clusters=timed_out_clusters,scoped_frontier_cells=scoped_cells,
             query_pending=pending,query_checked_clusters=checked,observer_prepare_ms=preparation_ms,
+            deferred_observer_clusters=deferred_observer_clusters,
+            observer_progress=observer_progress[:32],
+            pending_observer_lower_bound=min(unresolved) if unresolved else None,
+            unresolved_observer_clusters=len(unresolved),
             observer_geometry_ms=geometry_ms,observer_visibility_ms=visibility_ms,
             observer_phase_ms=phase_ms,
+            observer_batch=dict(engine.observer_batch_stats) if band_search and s.floor_observer_batch_enabled else {},
             clusters=output,known_surface_cells=self.known_count,safe_cells=self.safe_count,
             no_observation_clusters=sum(c['observers_evaluated'] and not c['observations'] for c in output),
             unreachable_observers=unreachable,
@@ -1491,7 +1939,7 @@ class FrontierIndex:
             index_work=dict(self.last_work),index_revision=self.revision)
 
 
-def rebuild_frontiers(mapping, observation_radius=2.):
+def rebuild_frontiers(mapping, observation_radius=None):
     """Full rebuild oracle for regression tests, never called by production."""
     index=FrontierIndex(mapping,observation_radius)
     columns=set(mapping.column_layers)

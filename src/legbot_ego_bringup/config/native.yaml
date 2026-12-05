@@ -1,0 +1,60 @@
+# EGO entry with opt-in robot-envelope collision checks and soft clearance.
+native:
+  max_vel: 1.0                  # m/s; independent of the SCAN paper entry
+  max_vy: 1.0                   # Independent GO2 lateral command cap, m/s
+  max_yaw_rate: 1.0             # Independent GO2 angular command cap, rad/s
+  max_acc: 0.5                  # original EGO launch default
+  planning_horizon: 2.5        # original EGO launch default
+  collision_clearance: 0.15     # rebound preference OUTSIDE the hard body envelope
+  body_aware_collision: true  # shared robot_radius + waypoint_safety_margin, counted once
+  preferred_clearance: 0.15   # soft preference; cannot prohibit a hard-safe narrow corridor
+  map_size_x: 50.0
+  map_size_y: 50.0
+  map_size_z: 50.0
+  robot_clearance_x: 0.25
+  robot_clearance_y: 0.25
+  robot_clearance_z: 0.15
+  frame_id: map
+  odom_topic: /slam/global_odometry_base
+  cloud_topic: /slam/global_cloud_registered
+  reference_topic: /ego/reference_path
+  goal_topic: /goal_pose
+  goal_use_message_z: false    # 2D RViz goal inherits current body Z
+  odom_timeout: 0.5
+  require_ready: true
+demo:
+  world: BuildingCrossLayerTest.sdf
+  x: -6.75
+  y: 9.60
+  z: 0.50
+  yaw: -1.5707963
+  control_start_delay: 12.0
+  gazebo_gui: true
+  rviz: true
+
+gateway:
+  require_activation: true
+  cloud_topic: /slam/global_cloud_registered
+  # Native resolution/inflation and physical envelope are read from existing
+  # ego.yaml / robot_geometry.yaml by the launch; no duplicated geometry knobs.
+  sensor_timeout: 0.5
+  # 执行阶段不设总时限：有实测运动进展则继续；无进展单独限时。
+  navigation_planning_timeout: 15.0  # 规划单独限时，尚未获准执行时不累计运动无进展。
+  execution_progress_timeout: 8.0  # 实测位姿无进展时提前反馈，不以重复样条刷新等待时间。
+  observation_yaw_speed: 0.50  # rad/s；提高巡航转速，保留原有加速度与jerk参数。
+  observation_yaw_acceleration: 0.5
+  observation_yaw_jerk: 2.0
+  observation_yaw_response_gain: 0.5  # 基于实测偏航的受限补偿，避免末段小指令长期无响应；0可关闭。
+  observation_heading_tolerance: 0.06
+  observation_hold_speed: 0.15
+  observation_hold_acceleration: 0.2
+  observation_hold_jerk: 1.0
+  observation_rotation_radius: 0.45
+  observation_half_height: 0.15
+  arrival_z_tolerance: 0.25
+  recovery_speed: 0.25
+  recovery_acceleration: 0.3
+  recovery_jerk: 1.0
+  recovery_timeout: 12.0
+  handoff_timeout: 8.0
+  state_velocity_window: 0.15

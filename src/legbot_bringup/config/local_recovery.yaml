@@ -1,0 +1,14 @@
+local_recovery_owner:
+  ros__parameters:
+    # Initial native B-spline attempt, then at most 3 locally admitted exits;
+    # each successful exit is followed by another native goal-planning attempt.
+    max_rounds: 3
+    plan_timeout: 8.0
+    navigation_timeout: 45.0
+    action_timeout: 15.0
+    stop_timeout: 8.0
+    service_timeout: 2.0
+    sensor_timeout: 0.5
+    total_timeout: 180.0
+    handoff_grace: 0.25 # executor release/cooldown only; never substitutes fresh stopped feedback
+    exit_distances: [0.35, 0.5, 0.2]

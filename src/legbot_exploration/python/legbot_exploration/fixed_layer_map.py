@@ -26,8 +26,11 @@ class MapSettings:
     compute_backend: str = 'auto'  # One calculation contract: cpu / cuda / auto.
     gpu_min_cost_cells: int = 4096
     gpu_min_query_items: int = 32768
+    gpu_min_observer_pairs: int = 32768
+    gpu_min_observer_ray_pairs: int = 4096
     gpu_min_stop_items: int = 524288
     gpu_min_points: int = 32768
+    gpu_min_ray_points: int = 8192
     gpu_memory_mb: int = 512
     mapping_mode: str = 'static'
     allow_open_ceiling: bool = True  # Interval mode requires actual ray clearance for top passages.
@@ -43,6 +46,7 @@ class MapSettings:
     inflation_update_threshold: float = .25
     planning_budget_seconds: float = 1.5
     observation_revisit_radius: float = 1.0
+    observation_search_radius: float = 2.0
     floor_min_resolved_frontier_cells: int = 5
     fast_exploration: bool = False
     fast_min_visible_cells: int = 3
@@ -50,6 +54,22 @@ class MapSettings:
     floor_global_review_enabled: bool = True
     floor_four_direction_search: bool = False
     floor_direction_search_timeout: float = 1.5
+    floor_observer_no_progress_slices: int = 3
+    floor_observer_no_progress_seconds: float = 1.5
+    floor_observer_retry_seconds: float = 5.
+    floor_observation_band_search: bool = False
+    continuous_stances: bool = False
+    floor_band_section_length: float = 3.0
+    floor_band_turn_angle: float = math.pi/3
+    floor_band_count: int = 3
+    floor_band_min_distance: float = .5
+    floor_band_sample_spacing: float = .3
+    floor_band_view_batch: int = 3  # Return up to this many; do not wait to fill a batch.
+    floor_preview_cache_size: int = 8192  # References to shared per-cluster attempts, not map snapshots.
+    floor_observer_batch_enabled: bool = False
+    floor_observer_batch_clusters: int = 4
+    floor_observer_batch_poses: int = 16
+    floor_observer_batch_budget_fraction: float = .25
     ascent_lookahead_slices: int = 3
     landing_min_area: float = 1.50
     # Shared with the actual auxiliary sensor's xacro configuration.
@@ -77,7 +97,7 @@ class MapSettings:
     def __post_init__(self):
         if self.compute_backend not in ('auto', 'cpu', 'cuda'):
             raise ValueError('pct_invalid_compute_backend')
-        for name in ('gpu_min_cost_cells','gpu_min_query_items','gpu_min_stop_items','gpu_min_points','gpu_memory_mb'):
+        for name in ('gpu_min_cost_cells','gpu_min_query_items','gpu_min_observer_pairs','gpu_min_observer_ray_pairs','gpu_min_stop_items','gpu_min_points','gpu_min_ray_points','gpu_memory_mb'):
             if int(getattr(self,name))!=getattr(self,name) or getattr(self,name)<1:
                 raise ValueError('pct_invalid_gpu_setting:'+name)
         for f in fields(self):
@@ -108,11 +128,32 @@ class MapSettings:
             raise ValueError('pct_invalid_update_workers')
         if self.planning_budget_seconds <= 0:
             raise ValueError('pct_invalid_planning_budget')
+        if self.observation_search_radius <= 0:
+            raise ValueError('pct_invalid_observation_search_radius')
         if (not 0<=self.floor_failed_small_cluster_max_cells or
                 int(self.floor_failed_small_cluster_max_cells)!=self.floor_failed_small_cluster_max_cells):
             raise ValueError('pct_invalid_floor_failed_small_cluster_max_cells')
         if not math.isfinite(self.floor_direction_search_timeout) or self.floor_direction_search_timeout<=0:
             raise ValueError('pct_invalid_floor_direction_search_timeout')
+        if (isinstance(self.floor_observer_no_progress_slices,bool) or
+                int(self.floor_observer_no_progress_slices)!=self.floor_observer_no_progress_slices or
+                self.floor_observer_no_progress_slices<1 or
+                any(not math.isfinite(v) or v<=0 for v in
+                    (self.floor_observer_no_progress_seconds,self.floor_observer_retry_seconds))):
+            raise ValueError('pct_invalid_floor_observer_progress_limits')
+        if (self.floor_band_section_length <= 0 or self.floor_band_min_distance < 0 or
+                self.floor_band_sample_spacing <= 0 or not 0 < self.floor_band_turn_angle <= math.pi or
+                int(self.floor_band_count) != self.floor_band_count or not 2 <= self.floor_band_count <= 5 or
+                int(self.floor_band_view_batch) != self.floor_band_view_batch or not 1 <= self.floor_band_view_batch <= 32):
+            raise ValueError('pct_invalid_observation_bands')
+        if int(self.floor_preview_cache_size)!=self.floor_preview_cache_size or not 1<=self.floor_preview_cache_size<=8192:
+            raise ValueError('pct_invalid_floor_preview_cache_size')
+        if (not 0<self.floor_observer_batch_budget_fraction<=.5 or
+                int(self.floor_observer_batch_clusters)!=self.floor_observer_batch_clusters or
+                not 1<=self.floor_observer_batch_clusters<=8 or
+                int(self.floor_observer_batch_poses)!=self.floor_observer_batch_poses or
+                not 1<=self.floor_observer_batch_poses<=128):
+            raise ValueError('pct_invalid_observer_batch')
         if int(self.ascent_lookahead_slices)!=self.ascent_lookahead_slices or not 1<=self.ascent_lookahead_slices<=5:
             raise ValueError('pct_invalid_ascent_lookahead_slices')
         if self.landing_min_area <= 0:
@@ -232,6 +273,7 @@ class FixedLayerMap:
         self._floor_connectivity=None
         self.planning_block_versions={}
         self._seam_costs={}
+        self._support_extent_cache={}
         s = self.settings
         self._footprint_offsets = tuple((x,y) for x,y,_ in self.footprint_cells(
             (s.origin_x,s.origin_y),s.robot_radius+s.safety_margin))
@@ -251,7 +293,7 @@ class FixedLayerMap:
     def observed_cell(self, key, ground_height=None):
         """Read known G/C space or a persistent same-XY blocked interval.
 
-        Return a committed reference or temporary max-G/min-C view. Querying
+        Return the requested slice's committed evidence. Querying
         never allocates a neighbor or mutates geometry. A blocked interval is
         known even without G/C; it never manufactures a support height.
         """
@@ -260,49 +302,20 @@ class FixedLayerMap:
         return self.observed_at_height((x,y),cut,ground_height,layer_hint=k)
 
     def observed_at_height(self, xy, cut, ground_height=None, *, layer_hint=None):
-        """Query an exact world Z without rounding it to a storage address."""
+        """Read only this slice's G/C, never another slice's interval."""
         x,y=xy
-        own=self._effective_row(self.cell((layer_hint,x,y))) if layer_hint is not None else None
+        k=(math.floor((cut-self.settings.origin_z)/self.settings.slice_dh+1e-7)
+           if layer_hint is None else layer_hint)
+        own=self._effective_row(self.cell((k,x,y)))
         column=self.columns.get((x,y))
+        if self._covers_cut(own,cut,ground_height):
+            blocked=self.body_obstacle((x,y),float(own['G'])) is not None
+            return self._obstacle_view(own) if blocked else own
         blocked=column is not None and column.obstacle_at(cut) is not None
-        ground = ceiling = own if self._covers_cut(own, cut, ground_height) else None
-        indexed = self._column_intervals.get((x, y))
-        if indexed is not None:
-            grounds, upper, entries = indexed
-            at = bisect_left(grounds, cut-1e-7)-1
-            # The usual case is one interval covering this cut, even in a
-            # column with several independent rooms. Keep that query cheap.
-            if (ground is not None and at>=0 and
-                    (float(ground['G']),float(ground['C']))==entries[at][:2] and
-                    (at==0 or upper[at-1]<=cut+1e-7)):
-                return self._obstacle_view(ground) if blocked else ground
-            # Only intervals containing this cut participate. In particular,
-            # endpoints from independent rooms can never bridge their gap.
-            while at >= 0 and upper[at] > cut+1e-7:
-                for layer in entries[at][2]:
-                    origin = self._effective_row(self.cell((layer,x,y)))
-                    if not self._covers_cut(origin, cut, ground_height):continue
-                    if ground is None or origin['G']>ground['G']:ground=origin
-                    if ceiling is None or origin['C']<ceiling['C']:ceiling=origin
-                at -= 1
-        if ground is None:return self._blocked_cell if blocked else None
-        if ceiling['C']==ground['C']:return self._obstacle_view(ground) if blocked else ground
-        # A temporary reference result, never a materialized map cell. Keep
-        # the original G identity and recheck the tighter measured clearance.
-        row=ground.copy()
-        for field in ('C','c_surface_id','c_mature'):row[field]=ceiling[field]
-        clearance=float(row['C']-row['G'])
-        passage=50. if clearance<self.settings.minimum_clearance else max(0.,20.*(self.settings.desired_clearance-clearance))
-        row['passage_cost']=passage
-        row['terrain_cost']=passage+row['relief_cost'] if row['relief_cost']>=0 else (50. if passage>=50 else -1.)
-        row['inflated_terrain_cost']=max(row['inflated_terrain_cost'],row['terrain_cost'])
-        row['solid']=row['terrain_cost']>=50
-        row['solid_hard'] |= row['solid']
-        row['hard'] |= row['solid']
-        return self._obstacle_view(row) if blocked else row
+        return self._blocked_cell if blocked else None
 
     def _obstacle_view(self, row):
-        # Preserve actual/borrowed G/C without mutating the original work cell.
+        # Preserve this slice's G/C without mutating the original work cell.
         if row['solid'] and min(row[f] for f in ('passage_cost','terrain_cost','inflated_terrain_cost'))>=50:
             return row
         row=row.copy()
@@ -314,29 +327,42 @@ class FixedLayerMap:
     def _effective_row(self, row):
         return row
 
+    def body_obstacle(self, xy, ground):
+        """Physical body band above G; never sample at a storage address."""
+        column=self.columns.get(tuple(xy))
+        if column is None or not math.isfinite(ground):return None
+        low=ground+max(self.settings.step_max,self.settings.surface_noise_tolerance)
+        high=ground+self.settings.minimum_clearance
+        spans=column.obstacle_intervals
+        at=bisect_left(spans,(high-1e-7,))-1
+        return spans[at] if at>=0 and spans[at][1]>low+1e-7 else None
+
     def obstacle_at(self, key):
-        k,x,y=key
+        k,x,y=key;row=self.cell(key)
+        if row is not None and math.isfinite(row['G']):
+            return self.body_obstacle((x,y),float(row['G']))
         column=self.columns.get((int(x),int(y)))
         return column.obstacle_at(self.settings.origin_z+k*self.settings.slice_dh) if column else None
 
     def obstacle_footprint(self, key):
-        """Cached robot-disk exclusion using only nearby obstacle columns."""
         if key in self._obstacle_costs:return self._obstacle_costs[key]
-        k,x,y=key;s=self.settings;b=s.block_size
-        reference=None
-        reach=math.ceil((s.robot_radius+s.safety_margin)/s.resolution+.5)
-        for bx in range((x-reach)//b,(x+reach)//b+1):
-            for by in range((y-reach)//b,(y+reach)//b+1):
-                for ox,oy in self._obstacle_tiles.get((k,bx,by),()):
-                    if (ox-x,oy-y) in self._footprint_offset_set:
-                        if reference is None:
-                            center=self.observed_cell(key)
-                            reference=float(center['G']) if center is not None else math.nan
-                        row=self.observed_cell((k,ox,oy))
-                        if (math.isfinite(reference) and row is not None and
-                                self.tread_above_riser(k,ox,oy,row,reference) is not None):continue
-                        return self._cache_auxiliary(self._obstacle_costs,key,True)
-        return self._cache_auxiliary(self._obstacle_costs,key,False)
+        k,x,y=key;row=self.cell(key)
+        blocked=row is not None and math.isfinite(row['G']) and any(
+            self.body_obstacle((x+dx,y+dy),float(row['G'])) is not None
+            for dx,dy in self._footprint_offsets)
+        return self._cache_auxiliary(self._obstacle_costs,key,bool(blocked))
+
+    def comparison_ground(self, layer, x, y, reference):
+        """Compare neighboring nodes; do not alias a G into the caller's cut."""
+        s=self.settings;best=math.nan;distance=2*s.step_max+s.surface_noise_tolerance+1e-7
+        for k in (layer,layer-1,layer+1):
+            row=self.cell((k,x,y))
+            if row is None or not math.isfinite(row['G']):continue
+            g=float(row['G']);upper=float(row['C_clear'] if row['interval_node'] and math.isnan(row['C']) else row['C'])
+            gap=abs(g-reference)
+            if upper-max(g,reference)+1e-7>=s.minimum_clearance and gap<=distance:
+                best=g;distance=gap
+        return best
 
     def _covers_cut(self, row, cut, ground_height=None):
         if row is None or row['unknown']:return False
@@ -369,7 +395,7 @@ class FixedLayerMap:
         for xy in columns:yield xy,self._index_column_intervals(xy)
 
     def _index_column_intervals(self, xy, records=None):
-        """Refresh only a changed column; deduplicate intervals across cuts."""
+        """Refresh the owning addresses of a changed column."""
         previous=self._column_known_intervals.get(xy,())
         if records is not None:
             records=tuple(records)
@@ -379,9 +405,7 @@ class FixedLayerMap:
                 # Online physical intervals already have unique, ordered
                 # owners. A single record needs no grouping dictionaries.
                 k,g,c,identity=records[0];s=self.settings
-                lo=math.floor((g-s.origin_z+1e-7)/s.slice_dh)+1
-                hi=(math.ceil((c-s.origin_z-1e-7)/s.slice_dh)-1 if math.isfinite(c) else
-                    math.floor((g+s.open_ceiling_share_height-s.origin_z+1e-7)/s.slice_dh))
+                lo=hi=k
                 current=((g,c,identity,lo,hi),)
                 limit=c if math.isfinite(c) else g+s.open_ceiling_share_height+2e-7
                 self._column_intervals[xy]=((g,),(limit,),((g,c,(k,)),))
@@ -401,9 +425,7 @@ class FixedLayerMap:
             pair = (g,c)
             support_entries.append((pair[0],k))
             signature.append((k,*pair,identity))
-            lo=math.floor((pair[0]-s.origin_z+1e-7)/s.slice_dh)+1
-            hi=(math.ceil((pair[1]-s.origin_z-1e-7)/s.slice_dh)-1 if math.isfinite(pair[1]) else
-                math.floor((pair[0]+s.open_ceiling_share_height-s.origin_z+1e-7)/s.slice_dh))
+            lo=hi=k
             known.setdefault((*pair,identity,lo,hi),None)
             intervals.setdefault(pair,[]).append(k)
         if intervals:
@@ -510,76 +532,53 @@ class FixedLayerMap:
                 self._planning_states.pop(key,None);self._planning_records.pop(key,None)
 
     def ground_band_obstacle(self, xy, height):
-        """Measured occupancy above a support, independent of cut aliases.
-
-        Return bands occupy space; a room's free (G,C) interval does not.
-        A lower floor's ceiling below this ground cannot block it. Treads
-        within the step capability remain usable supports.
-        """
-        column=self.columns.get(tuple(xy))
-        if column is None:return False
-        low=float(height)+min(.16,self.settings.step_max)
-        high=float(height)+self.settings.minimum_clearance
-        spans=column.obstacle_intervals
-        at=bisect_left(spans,(high-1e-7,))-1
-        return at>=0 and spans[at][1]>low+1e-7
+        return self.body_obstacle(xy,float(height)) is not None
 
     def frontier_height_compatible(self, layer, target, source, height, identity):
-        """Auxiliary frontier filter only; inferred heights never become G.
-
-        S contains known cuts of the source ground, including bounded open
-        aliases. Open records of another ground never supply an auxiliary
-        height. No evidence in S leaves the normal unknown boundary.
-        """
-        # Compatibility maps deduplicate an already measured ground across
-        # cuts. The live radar-height view instead requires an actual interval
-        # hit at z_q; a same-G record outside that range cannot settle it.
+        """Only own-slice support or physical occupancy constrains a frontier."""
         if self.ground_band_obstacle(target,height):return False
-        records=self._column_known_intervals.get(target,())
-        if getattr(self,'frontier_query_height',None) is None and any(abs(g-height)<=self.settings.surface_noise_tolerance+1e-7
-               for g,_,_,_,_ in records):
-            return False
-        groups=self._column_ground_intervals.get(source,{})
-        spans=groups.get((identity,height if not identity else 0.),())
-        if not spans:return True
-        cut=getattr(self,'frontier_query_height',None)
-        if cut is None:cut=self.settings.origin_z+layer*self.settings.slice_dh
-        else:layer=math.floor((cut-self.settings.origin_z)/self.settings.slice_dh)
-        grounds=[];ceilings=[]
-        for g,c,_,lo,hi in records:
-            # Missing C does not establish a different target surface.
-            if not math.isfinite(c):continue
-            contacts=[(max(lo,a),min(hi,b)) for a,b in spans if max(lo,a)<=min(hi,b)]
-            if not contacts:continue
-            if c<cut-1e-7 and any(a<layer for a,_ in contacts):ceilings.append(c)
-            else:grounds.append(g)
-        auxiliary=max(ceilings) if ceilings else max(grounds,default=None)
-        return auxiliary is None or abs(auxiliary-height)<=min(.16,self.settings.step_max)+1e-7
+        own=self.observed_cell((layer,*target))
+        if own is None or own['unknown']:return True
+        return math.isfinite(own['G']) and abs(float(own['G'])-height)<=self.settings.step_max+1e-7
+
+    def frontier_step_observed(self, layer, xy, height):
+        """Match a real tread for this source only; never fill an empty cut."""
+        row=self.physical_step_support(layer,*xy,height)
+        if row is None:return False
+        upper=float(row['C_clear'] if row['interval_node'] and math.isnan(row['C']) else row['C'])
+        return (upper-max(float(row['G']),height)+1e-7>=self.settings.minimum_clearance and
+                not self.ground_band_obstacle(xy,height))
+
+    def known_support_drop(self, key):
+        from .support_extent import known_support_drop
+        return known_support_drop(self,key)
+
+    def _refresh_support_extents(self, frontiers, columns):
+        checked=set()
+        for x,y in columns:
+            for dx,dy in self._footprint_offset_set:
+                xy=x+dx,y+dy
+                for k in self.column_layers.get(xy,()):
+                    key=(k,*xy)
+                    if key in checked or key not in self._support_extent_cache:continue
+                    checked.add(key);before=self._support_extent_cache[key][1]
+                    if self.known_support_drop(key)!=before:
+                        frontiers[k].add(xy)
 
     def frontier_selection_layer(self, ground):
-        """One cut for scheduling, with a valid measured-interval fallback."""
+        """Schedule at the slice owning the measured support, not LiDAR Z."""
         s=self.settings
-        preferred=math.floor((float(ground[2])+.16-s.origin_z+1e-7)/s.slice_dh)+1
+        k=math.floor((float(ground[2])-s.origin_z+1e-7)/s.slice_dh)+1
         xy=tuple(map(int,self.indices(ground)))
-        choices=[]
-        for g,c,_,lo,hi in self._column_known_intervals.get(xy,()):
-            if abs(g-ground[2])>s.surface_noise_tolerance+1e-7:continue
-            selected=min(hi,max(lo,preferred))
-            choices.append((abs(selected-preferred),abs(g-ground[2]),selected,c))
-        if not choices:
-            return preferred,dict(preferred=preferred,selected=preferred,
-                height=s.origin_z+preferred*s.slice_dh,reason='ground_cut_unobserved')
-        _,_,selected,ceiling=min(choices)
-        return selected,dict(preferred=preferred,selected=selected,
-            height=s.origin_z+selected*s.slice_dh,
-            reason='preferred' if selected==preferred else
-                   'ceiling_limited' if math.isfinite(ceiling) else 'observed_open_ground_cut')
+        row=self.observed_cell((k,*xy),float(ground[2]))
+        return k,dict(preferred=k,selected=k,height=s.origin_z+k*s.slice_dh,
+                      reason='own_ground_slice' if row is not None else 'ground_cut_unobserved')
 
     def ground_pending(self, xy, layer):
         return xy in self.columns and self.observed_cell((layer,*xy)) is None
 
     def _ground_at_cut(self, layer, ground, ceiling):
-        if ground is None:
+        if ground is None or ground.orientation!=1:
             return None, None
         cut = self.settings.origin_z + layer*self.settings.slice_dh
         if cut <= ground.height+1e-7:
@@ -666,19 +665,17 @@ class FixedLayerMap:
         s=self.settings
         # Origin-less calls are the explicit offline, prelabelled-surface API.
         # Production range-filtered LiDAR input always supplies its paired pose.
-        orientations=np.ones(len(points),dtype=np.int8)
         started=time.perf_counter()
         if sensor_origin is not None:
             origin=np.asarray(sensor_origin,dtype=float)
             if origin.shape!=(3,) or not np.isfinite(origin).all():
                 raise ValueError('pct_invalid_sensor_origin')
-            # All actual returns participate in the ordered G/C geometry.
-            # Sensor pose remains necessary for measured footprints and scans,
-            # but neither its Z nor fitted normals gate support selection.
-        cell_xy=(points[:,:2]-[s.origin_x,s.origin_y])/s.resolution+.5
+            # All hits remain physical geometry. A return viewed only from
+            # below is ceiling evidence, not support for an upper slice.
         xy,keys,order,boundaries=self.compute.group_points(points,[s.origin_x,s.origin_y],s.resolution)
         footprints=tops=None
         if sensor_origin is not None:
+            cell_xy=(points[:,:2]-[s.origin_x,s.origin_y])/s.resolution+.5
             subcells=np.minimum(3,((cell_xy-xy)*4).astype(np.int64))
             footprints=1 << (subcells[:,0]+4*subcells[:,1])
             tops=np.ceil((points[:,2].astype(float)-1e-7)*100).astype(np.int64)
@@ -705,7 +702,9 @@ class FixedLayerMap:
                 z=points[point_id,2]
                 previous=len(column)
                 accepted+=column.add(float(z),s.surface_noise_tolerance,s.maturity_min_points,
-                                     self.integrated_serial+1,int(orientations[point_id]),
+                                     self.integrated_serial+1,
+                                     (1 if sensor_origin is None or origin[2]>float(z)+1e-7 else
+                                      -1 if origin[2]<float(z)-1e-7 else 0),
                                      int(footprints[point_id]) if footprints is not None else 0,
                                      int(tops[point_id]) if tops is not None else None,
                                      support_hit_z=(float(z) if sensor_origin is not None and
@@ -749,7 +748,7 @@ class FixedLayerMap:
         self.evidence_dirty.update(affected)
         self.surface_observation.refresh_relations(affected)
         observed=self.surface_observation.observe_frame(
-            points,None if sensor_origin is None else origin,self.integrated_serial,orientations)
+            points,None if sensor_origin is None else origin,self.integrated_serial)
         self.evidence_dirty.update(observed)
         self.surface_records=total
         self.dirty.update(changed)
@@ -811,6 +810,7 @@ class FixedLayerMap:
         self._column_frontier_signatures.clear()
         self.planning_block_versions.clear()
         self._seam_costs.clear()
+        self._support_extent_cache.clear()
         self._obstacle_costs.clear()
         self._planning_states.clear();self._planning_records.clear()
         if self._native_record_cache is not None:self._native_record_cache.clear()
@@ -836,7 +836,7 @@ class FixedLayerMap:
             self.frontier_index.commit([])
             return False
         s = self.settings
-        shared_frontiers=getattr(self,'frontier_query_height',None) is not None
+        shared_frontiers=False
         physical_intervals=getattr(self,'_interval_nodes',None) is not None
         started=time.perf_counter()
         evidence_columns=set(self.dirty) | self.evidence_dirty
@@ -855,18 +855,6 @@ class FixedLayerMap:
                 continue
             geometry=column.observed_geometry(s.surface_noise_tolerance)
             cut_surfaces=self._column_cuts(xy,geometry)
-            # Open ground may live just below a grid boundary while its
-            # G+16 cm scheduling cut is above it. Keep a frontier index for
-            # that cut, without allocating/filling any neighbor work cells.
-            for ground,ceiling in (() if physical_intervals else cut_surfaces.values()):
-                if ceiling is not None:continue
-                k=math.floor((ground.height+.16-s.origin_z+1e-7)/s.slice_dh)+1
-                if k not in self.layers:
-                    from .tomographic_slice import TomographicSlice
-                    self.layers[k]=TomographicSlice(self,k)
-                    self.first_layer=min(self.first_layer,k)
-                    self.last_layer=max(self.last_layer,k)
-                if not shared_frontiers:frontiers[k].add(xy)
             self.column_layers[xy]=set(cut_surfaces)
             _,records=geometry
             signature=self._geometry_signature(xy,geometry)
@@ -930,7 +918,15 @@ class FixedLayerMap:
         # Interval-only changes (including C-only columns with no G) are real
         # planning changes. Invalidate only the affected cuts and robot disks.
         for (x,y),old in self._obstacle_changes.items():
+            # A thin/new span can enter a body's band without crossing any
+            # fixed address. Invalidate actual nearby support owners as well.
             spans=set(old)^set(self.columns[x,y].obstacle_intervals)
+            for dx,dy,_,_ in self._seam_footprint:
+                for owner in self.column_layers.get((x+dx,y+dy),()):
+                    row=self.cell((owner,x+dx,y+dy));g=float(row['G'])
+                    low=g+max(s.step_max,s.surface_noise_tolerance);high=g+s.minimum_clearance
+                    if any(a<high-1e-7 and b>low+1e-7 for a,b in spans):
+                        self.geometry_changed.add((owner,x+dx,y+dy))
             cuts={k for lo,hi in spans for k in range(
                 math.ceil((lo-s.origin_z-1e-7)/s.slice_dh),
                 math.floor((hi-s.origin_z+1e-7)/s.slice_dh)+1) if k in self.layers}
@@ -949,13 +945,14 @@ class FixedLayerMap:
                     if not shared_frontiers:frontiers[k].add((x,y))
                     self.geometry_changed.update((k,x+dx,y+dy) for dx,dy in self._footprint_offsets)
         cost_columns={(x,y) for _,x,y in self.geometry_changed}
+        extent_columns=set(self._obstacle_changes)
         for xy,(aliases,changed_interval) in self._index_columns(work):
             if changed_interval:
+                extent_columns.add(xy)
                 for k in aliases:
                     if not shared_frontiers:frontiers[k].add(xy)
                     self.geometry_changed.add((k,*xy))
-        # Neighbor cost/standability changes also affect virtual aliases,
-        # even when no ray hit that column in this batch.
+        # Invalidate each changed support owner, even without a new hit there.
         cost_layers=defaultdict(set)
         for layer,x,y in self.geometry_changed:cost_layers[x,y].add(layer)
         for xy,touched_layers in cost_layers.items():
@@ -967,11 +964,12 @@ class FixedLayerMap:
                         self.geometry_changed.add((k,*xy))
         # Initialize a new cut's logical index once from the column interval
         # catalog. Existing cuts subsequently receive only local changes.
-        for k in (() if getattr(self,"frontier_query_height",None) is not None else self.layers.keys()-previous_slices):
+        for k in self.layers.keys()-previous_slices:
             frontiers[k].update(xy for xy,records in self._column_known_intervals.items()
                                 if any(lo<=k<=hi for _,_,_,lo,hi in records))
         if self.geometry_changed:
             self._invalidate_auxiliary(self.geometry_changed)
+        self._refresh_support_extents(frontiers,extent_columns)
         # A hit can resolve a frontier even if its cut's G/C did not change.
         # Include cuts which have a local dependency on the touched column.
         if not shared_frontiers:
@@ -1180,53 +1178,39 @@ class FixedLayerMap:
             return unknown, solid, count
         return unknown | solid if keys else ((bool(unknown), count), (bool(solid), len(solid)))
 
+    def physical_step_support(self, layer, x, y, reference):
+        """Select an independently observed adjacent step node for a footprint.
+
+        This is an explicit physical connection, not G/C at the requested cut:
+        no alias cell is created, no missing support is inferred from C.
+        """
+        if not math.isfinite(reference):return None
+        candidates=[]
+        for k,raw in self.layers_at(x,y):
+            row=self.observed_cell((k,x,y))
+            if (row is None or row['unknown'] or row['solid'] or
+                    not math.isfinite(row['G']) or
+                    abs(float(row['G'])-reference)>self.settings.step_max+1e-7 or
+                    not self.surface_observation.is_ground_source((x,y),int(row['g_surface_id']))):continue
+            candidates.append(row)
+        return min(candidates,key=lambda row:abs(float(row['G'])-reference),default=None)
+
     def footprint_support(self, layer, x, y, reference):
-        """Read a neighboring cut only for a footprint crossing a cut boundary."""
-        row = self.observed_cell((layer,x,y))
-        s = self.settings
-        if self.obstacle_at((layer,x,y)) is not None:
-            upper=self.tread_above_riser(layer,x,y,row,reference) if math.isfinite(reference) else None
-            return upper if upper is not None else row
-        if row is not None and (not math.isfinite(reference) or
-                                abs(float(row['G'])-reference)<=s.step_max+1e-7):
-            if row['passage_cost']<50 or not math.isfinite(row['C']):
-                return row
-            upper=self.tread_above_riser(layer,x,y,row,reference)
-            return upper if upper is not None else row
-        # The disk can span two successive steps. Individual route edges and
-        # stop checks still enforce their original single-step constraints.
-        candidates = (self.observed_cell((k,x,y)) for k in (layer-1,layer+1))
-        if row is not None and not row['solid'] and abs(float(row['G'])-reference)>2*s.step_max+1e-7:
-            row = None
-        return min((r for r in candidates if r is not None and
-                    abs(float(r['G'])-reference)<=2*s.step_max+1e-7),
-                   key=lambda r:abs(float(r['G'])-reference),default=row)
+        own=self.observed_cell((layer,x,y))
+        if (own is not None and not own['solid'] and
+                (not math.isfinite(reference) or abs(float(own['G'])-reference)<=self.settings.step_max+1e-7)):
+            return own
+        step=self.physical_step_support(layer,x,y,reference)
+        return step if step is not None else own
 
     def tread_above_riser(self, layer, x, y, row, reference):
-        """An observed higher tread can support a step over a measured riser."""
-        if row is None or not np.isfinite(row['G']) or not np.isfinite(row['C']):return None
-        upper=self.observed_cell((layer+1,x,y))
-        if (upper is None or upper['solid'] or upper['unknown'] or
-                not 0<=upper['terrain_cost']<=20 or
-                upper['G']<row['C']-1e-7 or upper['G']<=row['G']+1e-7 or
-                abs(float(upper['G'])-reference)>self.settings.step_max+1e-7):
-            return None
-        column=self.columns.get((x,y))
-        # Preserve a measured underside. A non-underside at or below the
-        # next tread may be the face of that step in the lower cut.
-        if column is None:
-            return None
-        orientations={r.id:r.orientation for r in column.values()}
-        if (orientations.get(int(row['c_surface_id'])) in (-2,0,1) and
-                orientations.get(int(upper['g_surface_id']))==1):
-            return upper
-        return None
+        blocked=self.obstacle_at((layer,x,y))
+        if blocked is None:return None
+        upper=self.physical_step_support(layer,x,y,reference)
+        return upper if upper is not None and upper['G']>=blocked[1]-1e-7 else None
 
     def nearby_cut_height(self, layer, x, y, reference):
-        rows = (self.cell((k,x,y)) for k in (layer-1,layer+1))
-        heights = (float(row['G']) for row in rows if row is not None)
-        return min((h for h in heights if abs(h-reference)<=self.settings.step_max+1e-5),
-                   key=lambda h:abs(h-reference),default=math.nan)
+        return math.nan
 
     def seam_candidate(self, layer, ground):
         s = self.settings
@@ -1254,12 +1238,6 @@ class FixedLayerMap:
                 yield [*self.position((layer,x,y)),reference,int(layer)]
                 continue
             if row is not None and not row['unknown'] and np.isfinite(row['G']):
-                if any(not other['unknown'] and not other['solid'] and
-                       self.surface_observation.is_ground_source((x,y),int(other['g_surface_id'])) and
-                       abs(other['G']-row['G'])<=s.surface_noise_tolerance+1e-7 and
-                       0<=other['inflated_terrain_cost']<=20 and not other['hard']
-                       for _,other in self.layers_at(x,y)):
-                    continue
                 if row['passage_cost']>=50 and np.isfinite(row['C']):
                     if self.surface_relations.fresh_clearance_barrier((x,y),reference) is not None:
                         continue
@@ -1331,66 +1309,44 @@ class FixedLayerMap:
             self._cache_auxiliary(self._planning_states,tuple(key),(cost,reason))
 
     def _compute_planning_state(self, key):
-        row = self.observed_cell(key)
+        row=self.observed_cell(key)
         if row is None or row['unknown']:return (50.,'missing_support')
-        if row['solid']:
-            return (50.,'known_obstacle' if self.obstacle_at(key) is not None else
-                    'insufficient_clearance' if row['passage_cost']>=50 else 'terrain_limit')
-        if row['inflated_terrain_cost']<0:return (50.,'unassessed')
-        if self.obstacle_footprint(key):return (50.,'known_obstacle_footprint')
-        if not row['hard'] and row['inflated_terrain_cost']<=20:
-            return (float(row['inflated_terrain_cost']),'ready')
-        layer,x,y = key
-        if (not (row['unknown_hard'] or row['solid_hard']) or not self.seam_candidate(layer,float(row['G'])) or
-                not 0<=row['terrain_cost']<=20):
-            cost=50. if row['hard'] else float(row['inflated_terrain_cost'])
-            return (cost,'missing_footprint' if row['unknown_hard'] else 'terrain_limit')
-        if key not in self._seam_costs:
-            cost = float(row['terrain_cost'])
-            reason='terrain_limit'
-            for dx,dy,weight,in_footprint in self._seam_footprint:
-                support = self.footprint_support(layer,x+dx,y+dy,float(row['G']))
-                if in_footprint and (support is None or support['unknown'] or support['solid']):
-                    cost = 50.
-                    reason='known_obstacle_footprint' if support is not None and support['solid'] else 'missing_footprint'
-                    break
-                if support is not None:
-                    cost=max(cost,weight*float(support['terrain_cost']))
-            self._cache_auxiliary(self._seam_costs,key,cost)
-            return (cost,'ready' if cost<=20 else reason)
-        cost=self._seam_costs[key]
-        return (cost,'ready' if cost<=20 else
-                'missing_footprint' if row['unknown_hard'] else 'terrain_limit')
+        if row['solid']:return (50.,'known_obstacle' if self.obstacle_at(key) is not None else 'insufficient_clearance')
+        if row['terrain_cost']<0:return (50.,'unassessed')
+        if row['terrain_cost']>20:return (float(row['terrain_cost']),'terrain_limit')
+        layer,x,y=key;ground=float(row['G']);cost=float(row['terrain_cost'])
+        for dx,dy,weight,in_disk in self._seam_footprint:
+            hit=self.body_obstacle((x+dx,y+dy),ground)
+            if hit is not None:
+                if in_disk:return (50.,'known_obstacle_footprint')
+                cost=max(cost,50.*weight)
+            if not in_disk:continue
+            support=self.footprint_support(layer,x+dx,y+dy,ground)
+            if support is None or support['unknown'] or not math.isfinite(support['G']):
+                measured=self.comparison_ground(layer,x+dx,y+dy,ground)
+                return (50.,'terrain_limit' if math.isfinite(measured) and
+                        abs(measured-ground)>self.settings.step_max+1e-7 else 'missing_footprint')
+            if abs(float(support['G'])-ground)>self.settings.step_max+1e-7:return (50.,'terrain_limit')
+            if support['solid'] or support['C']+1e-7<ground+self.settings.minimum_clearance:
+                return (50.,'insufficient_clearance')
+            if support['terrain_cost']<0:return (50.,'unassessed')
+            if support['terrain_cost']>20:return (float(support['terrain_cost']),'terrain_limit')
+        return (cost,'ready' if cost<=20 else 'known_obstacle_footprint')
 
     def traversable_block(self, key, block, floor=None):
-        """Use the same footprint support for selecting and routing to poses."""
-        k,bx,by=key
         native=self._interval_query_backend
         if native is not None and hasattr(native,'traversable_mask'):
-            mask=native.traversable_mask(k,bx,by,block,floor)
+            mask=native.traversable_mask(*key,block,floor)
             if mask is not None:return mask
-        s=self.settings
-        cut=s.origin_z+k*s.slice_dh
-        upper=np.where(block['interval_node'] & np.isnan(block['C']),block['C_clear'],block['C'])
-        eligible = (block['measured'] & ~block['unknown'] & ~block['solid'] &
-                    np.isfinite(block['G']) & ~np.isnan(upper) &
-                    (block['G']+1e-7<cut) & (cut<upper-1e-7) &
-                    (block['inflated_terrain_cost']>=0))
-        if floor is not None:
-            eligible &= abs(block['G']-floor[0])<=floor[1]+1e-7
-        traversable=eligible & ~block['hard'] & (block['inflated_terrain_cost']<=20)
-        for i,j in zip(*np.nonzero(traversable)):
-            if self.obstacle_footprint((k,bx*s.block_size+int(i),by*s.block_size+int(j))):
-                traversable[i,j]=False
-        if k-1 in self.layers or k+1 in self.layers:
-            gap=np.minimum(abs(block['G']-cut),abs(block['G']-cut+s.slice_dh))
-            seam=(eligible & (block['unknown_hard'] | block['solid_hard']) &
-                  (block['terrain_cost']>=0) & (block['terrain_cost']<=20) & (gap<=2*s.step_max+1e-7))
-            seam_keys=[(k,bx*s.block_size+int(i),by*s.block_size+int(j)) for i,j in zip(*np.nonzero(seam))]
-            self.prime_planning_states(seam_keys)
-            for i,j in zip(*np.nonzero(seam)):
-                traversable[i,j]=self.planning_cost((k,bx*s.block_size+int(i),by*s.block_size+int(j)))<=20
-        return traversable
+        k,bx,by=key;b=self.settings.block_size
+        eligible=np.isfinite(block['G']) & ~block['unknown'] & ~block['solid']
+        if floor is not None:eligible &= abs(block['G']-floor[0])<=floor[1]+1e-7
+        result=np.zeros_like(eligible)
+        keys=[(k,bx*b+int(i),by*b+int(j)) for i,j in zip(*np.nonzero(eligible))]
+        self.prime_planning_states(keys)
+        for i,j in zip(*np.nonzero(eligible)):
+            result[i,j]=self.planning_cost((k,bx*b+int(i),by*b+int(j)))<=20
+        return result
 
     def clearance_at(self, xyz, layer):
         s = self.settings

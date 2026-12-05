@@ -174,13 +174,12 @@ def main():
             pubs['ack'].publish(pose(2))
             pubs['complete'].publish(Bool(data=False))
             pump(.2)
-        pump(until=lambda: any(t >= second and mode == 2 for t,mode in modes))
-        stood = next(t for t,mode in modes if t >= second and mode == 2)
-        assert stood-second > 5., stood-second
-        pump(.2)
+        pump(1.8)
+        no_stand(second)
+        assert states[-1]['walking_active'] and states[-1]['idle_policy']=='keep_rl'
         already_standing = time.monotonic()
         goal(3)
-        ack(3)  # Goal already in the arrival circle: stay standing.
+        ack(3)  # Already inside the arrival circle: keep the current RL session.
         pump(1.65)
         assert not any(t >= already_standing for t,_ in modes), 'unnecessary stand/walk toggle'
         pubs['action'].publish(String(data='4000000000|accepted'))
@@ -209,9 +208,11 @@ def main():
         assert states[-1]['stand_gate'] == 'exploration_active', states[-1]
         ended = time.monotonic()
         pubs['task'].publish(Bool(data=False))
-        pump(until=lambda: any(t >= failed and mode == 2 for t,mode in modes))
-        assert next(t for t,mode in modes if t >= failed and mode == 2)-ended >= 1.45
-        print('PASS: stamped results/preemption, actual linear/angular pose motion, tilt, stale/replayed poses, nonzero/stale commands, exploration hold and stable task-end stand')
+        pump(1.8)
+        no_stand(ended)
+        assert states[-1]['walking_active'] and states[-1]['idle_policy']=='keep_rl'
+        print('PASS: stamped results/preemption, feedback diagnostics, exclusive action handoff, task idle retains RL without mode pulses')
+
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGINT)

@@ -1,37 +1,13 @@
-"""Record current FAST-LIO odometry as a reusable multi-floor SCAN route."""
+"""Forward to the canonical legbot_scan_bringup launch entry."""
 import os
-
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
-from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution
-from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue
+from launch.actions import IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 
 
 def generate_launch_description():
-    default_output = PathJoinSubstitution([
-        EnvironmentVariable('LEGBOT_DATA_DIR', default_value='/tmp/legbot_data'),
-        'routes', 'scan_keypoints.yaml',
-    ])
     return LaunchDescription([
-        DeclareLaunchArgument('use_sim_time', default_value='true', choices=['true', 'false']),
-        DeclareLaunchArgument('odom_topic', default_value='/fast_lio/odometry_base'),
-        DeclareLaunchArgument('output', default_value=default_output),
-        DeclareLaunchArgument('route_topic', default_value='/scan/recorded_keypoints'),
-        DeclareLaunchArgument('autosave', default_value='true', choices=['true', 'false']),
-        DeclareLaunchArgument('load_existing', default_value='false', choices=['true', 'false']),
-        Node(
-            package='scan_planner', executable='scan_keypoint_recorder',
-            name='scan_keypoint_recorder', output='screen', emulate_tty=True,
-            arguments=[
-                '--odom-topic', LaunchConfiguration('odom_topic'),
-                '--output', LaunchConfiguration('output'),
-                '--route-topic', LaunchConfiguration('route_topic'),
-                '--autosave', LaunchConfiguration('autosave'),
-                '--load-existing', LaunchConfiguration('load_existing'),
-            ],
-            parameters=[{
-                'use_sim_time': ParameterValue(LaunchConfiguration('use_sim_time'), value_type=bool),
-            }],
-        ),
+        IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(
+            get_package_share_directory('legbot_scan_bringup'), 'launch', 'scan_keypoint_recorder.launch.py'))),
     ])

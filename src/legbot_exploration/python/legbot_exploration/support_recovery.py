@@ -15,15 +15,20 @@ class SupportRecovery:
         self.index=defaultdict(set)
         self.serial=0
 
-    def requirement(self, body):
+    def known_drop(self, body):
+        a=self._backend();height=float(body[2])-a.reference_height;s=self.map.settings
+        layer=math.floor((height-s.origin_z)/s.slice_dh+1e-7)+1
+        return self.map.known_support_drop((layer,*map(int,self.map.indices(body))))
+
+    def requirement(self, body, tolerance=.15):
         """Inspect the entire stopping disk even if centre admission failed early.
 
         Missing evidence must never mask a measured wall in another disk cell.
         Keep uncapped physical gaps here; the wire review list may be capped.
         """
         a=self._backend();m=self.map;s=m.settings
-        radius,_,stamp=a._arrival_geometry(body,.15)
-        key=tuple(body),stamp
+        radius,_,stamp=a._arrival_geometry(body,tolerance)
+        key=tuple(body),tolerance,stamp
         if key in self._parking:return self._parking[key]
         height=float(body[2])-a.reference_height
         layer=math.floor((height-s.origin_z)/s.slice_dh)+1
@@ -132,13 +137,14 @@ class SupportRecovery:
         # invalidate a different, safe intermediate stop. Candidate admission
         # and subsequent target retirement still reject the bad final stance.
         ground=(*start[:2],start[2]-a.reference_height)
+        known_drop=self.known_drop(body)
         moved=math.dist(ground[:2],end[:2])>=.10
         advances=(math.dist(ground[:2],target[:2])-math.dist(end[:2],target[:2])>=.10 or
                   end[2]-ground[2]>=.05)
         # The caller already validated the entire partial route and stop.
         # Without progress, use the existing safe-view recovery search instead.
-        allowed=moved and advances and end[2]>=ground[2]-.05-1e-7
-        return dict(ready=allowed,reason='support_safe_progress' if allowed else
+        allowed=not known_drop and moved and advances and end[2]>=ground[2]-.05-1e-7
+        return dict(ready=allowed,reason='support_known_drop' if known_drop else 'support_safe_progress' if allowed else
                     'support_requires_verified_observer',
                     target_parking_conflict=bool(check['unsafe']),
                     target_gap_exhausted=not self.available(points))

@@ -399,6 +399,51 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /exploration/selected_routes/recovery
       Value: true
+    - Class: rviz_common/Group
+      Name: SCAN occlusion prediction
+      Enabled: true
+      Displays:
+        - Class: rviz_default_plugins/PointCloud2
+          Name: Predicted occlusion voxels
+          Enabled: true
+          Topic:
+            Value: /local_planner/grid_map/occlusion
+            Depth: 2
+            Reliability Policy: Reliable
+            Durability Policy: Volatile
+            History Policy: Keep Last
+          Position Transformer: XYZ
+          Color Transformer: FlatColor
+          Color: 200; 80; 220
+          Alpha: 0.45
+          Size (m): 0.1
+          Style: Boxes
+          Decay Time: 0
+        - Class: rviz_default_plugins/PointCloud2
+          Name: Predicted inflation
+          Enabled: false
+          Topic:
+            Value: /local_planner/grid_map/occlusion_inflate
+            Depth: 2
+            Reliability Policy: Reliable
+            Durability Policy: Volatile
+            History Policy: Keep Last
+          Position Transformer: XYZ
+          Color Transformer: FlatColor
+          Color: 255; 160; 40
+          Alpha: 0.25
+          Size (m): 0.1
+          Style: Boxes
+          Decay Time: 0
+        - Class: rviz_default_plugins/Marker
+          Name: Prediction source links
+          Enabled: false
+          Topic:
+            Value: /local_planner/grid_map/occlusion_sources
+            Depth: 2
+            Reliability Policy: Reliable
+            Durability Policy: Volatile
+            History Policy: Keep Last
   Enabled: true
   Global Options:
     Background Color: 38; 38; 38

@@ -17,6 +17,14 @@
 #include <shared_mutex>
 #include <sstream>
 #include <utility>
+#include <condition_variable>
+#include <cstring>
+#include <thread>
+#ifdef __linux__
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 namespace le=legbot_exploration;
 namespace {
@@ -50,6 +58,20 @@ class OnlineLayerMapNode : public rclcpp::Node {
     std::size_t surface_records=0;
     double commit_ms=0,inspection_ms=0,locked_ms=0;
     bool ready=false,full=false,from_writer=false;
+    builtin_interfaces::msg::Time stamp;
+    double captured_wall=0.,algorithm_ms=0.,algorithm_total_ms=0.,algorithm_max_ms=0.,preprocess_ms=0.;
+    std::uint64_t algorithm_updates=0;
+  };
+  struct Visualization {
+    std::shared_ptr<const le::PctInspectionSnapshot> snapshot;
+    std_msgs::msg::Header header;
+    std::uint64_t version=0;
+    le::Point base{};
+    double captured_wall=0.;
+  };
+  struct VisualizationStats {
+    std::uint64_t sequence=0,version=0,replaced=0,errors=0;
+    double render_ms=0,publish_ms=0,age_ms=0;
   };
   struct CloudInput {
     std::string topic,pose_topic;
@@ -69,6 +91,7 @@ class OnlineLayerMapNode : public rclcpp::Node {
     const auto records=declare_parameter<int>("pct_max_surface_records",2000000);
     const auto cells=declare_parameter<int>("pct_max_map_cells",20000000);
     const double height=declare_parameter<double>("robot_reference_height",.32);
+    reference_height_=height;
     std::ostringstream settings;
     settings<<'{';bool first=true;
     settings<<"\"compute_backend\":"<<std::quoted(declare_parameter<std::string>("pct_compute_backend","auto"));first=false;
@@ -100,12 +123,16 @@ class OnlineLayerMapNode : public rclcpp::Node {
     number("new_height_threshold","pct_new_height_threshold",.10);
     integer("gpu_min_cost_cells","pct_gpu_min_cost_cells",4096);
     integer("gpu_min_query_items","pct_gpu_min_query_items",32768);
+    integer("gpu_min_observer_pairs","pct_gpu_min_observer_pairs",32768);
+    integer("gpu_min_observer_ray_pairs","pct_gpu_min_observer_ray_pairs",4096);
     integer("gpu_min_stop_items","pct_gpu_min_stop_items",524288);
     integer("gpu_min_points","pct_gpu_min_points",32768);
+    integer("gpu_min_ray_points","pct_gpu_min_ray_points",8192);
     integer("gpu_memory_mb","pct_gpu_memory_mb",512);
     number("landing_min_area","pct_landing_min_area",1.5);
     number("planning_budget_seconds","pct_planning_budget_seconds",1.5);
     number("observation_revisit_radius","pct_observation_revisit_radius",1.0);
+    number("observation_search_radius","pct_observation_search_radius",2.0);
     integer("floor_min_resolved_frontier_cells","pct_floor_min_resolved_frontier_cells",5);
     settings<<",\"fast_exploration\":"<<(declare_parameter<bool>("pct_fast_exploration",false)?"true":"false");
     integer("fast_min_visible_cells","pct_fast_min_visible_cells",3);
@@ -115,6 +142,25 @@ class OnlineLayerMapNode : public rclcpp::Node {
     settings<<",\"floor_four_direction_search\":"
         <<(declare_parameter<bool>("pct_floor_four_direction_search",false)?"true":"false");
     number("floor_direction_search_timeout","pct_floor_direction_search_timeout_seconds",1.5);
+    integer("floor_observer_no_progress_slices","pct_floor_observer_no_progress_slices",3);
+    number("floor_observer_no_progress_seconds","pct_floor_observer_no_progress_seconds",1.5);
+    number("floor_observer_retry_seconds","pct_floor_observer_retry_seconds",5.);
+    settings<<",\"floor_observation_band_search\":"
+        <<(declare_parameter<bool>("pct_floor_observation_band_search",false)?"true":"false");
+    settings<<",\"continuous_stances\":"
+        <<(declare_parameter<bool>("pct_continuous_stances",false)?"true":"false");
+    number("floor_band_section_length","pct_floor_band_section_length",3.0);
+    number("floor_band_turn_angle","pct_floor_band_turn_angle",1.0471975511965976);
+    integer("floor_band_count","pct_floor_band_count",3);
+    number("floor_band_min_distance","pct_floor_band_min_distance",.5);
+    number("floor_band_sample_spacing","pct_floor_band_sample_spacing",.3);
+    integer("floor_band_view_batch","pct_floor_band_view_batch",6);
+    integer("floor_preview_cache_size","pct_floor_preview_cache_size",8192);
+    settings<<",\"floor_observer_batch_enabled\":"
+        <<(declare_parameter<bool>("pct_floor_observer_batch_enabled",false)?"true":"false");
+    integer("floor_observer_batch_clusters","pct_floor_observer_batch_clusters",4);
+    integer("floor_observer_batch_poses","pct_floor_observer_batch_poses",16);
+    number("floor_observer_batch_budget_fraction","pct_floor_observer_batch_budget_fraction",.25);
     number("ground_lidar_x","ground_lidar_x",.35);
     number("ground_lidar_z","ground_lidar_z",.20);
     number("ground_lidar_pitch","ground_lidar_pitch",.6108652381980153);
@@ -144,6 +190,7 @@ class OnlineLayerMapNode : public rclcpp::Node {
     const auto base=declare_parameter<std::string>("base_odom_topic","/slam/global_odometry_base");
     const auto period=declare_parameter<double>("publish_period",1.);
     full_period_=declare_parameter<double>("full_snapshot_period",5.);
+    visualization_period_=declare_parameter<double>("visualization_period",full_period_);
     show_=declare_parameter<bool>("publish_map_topics",true);
     max_display_=declare_parameter<int>("max_display_surfaces",120000);
     preview_=declare_parameter<bool>("graph_preview_enabled",false);
@@ -151,7 +198,7 @@ class OnlineLayerMapNode : public rclcpp::Node {
     graph_gain_=declare_parameter<double>("graph_min_height_gain",.07);
     graph_candidates_=declare_parameter<int>("graph_max_preview_candidates",8);
     graph_nodes_=declare_parameter<int>("graph_max_preview_nodes",4000);
-    if(!std::isfinite(full_period_)||full_period_<=0||!std::isfinite(period)||period<=0||max_display_<1||!std::isfinite(graph_radius_)||graph_radius_<=0||
+    if(!std::isfinite(full_period_)||full_period_<=0||!std::isfinite(visualization_period_)||visualization_period_<=0||!std::isfinite(period)||period<=0||max_display_<1||!std::isfinite(graph_radius_)||graph_radius_<=0||
        !std::isfinite(graph_gain_)||graph_gain_<=0||graph_candidates_<1||graph_nodes_<1)
       throw std::invalid_argument("invalid PCT publication/preview settings");
     auto qos=rclcpp::QoS(1).transient_local().reliable();
@@ -192,7 +239,16 @@ class OnlineLayerMapNode : public rclcpp::Node {
         pending_publish_since_=0.;next_publish_due_=wall_now()+publish_period_;
       } else ++capture_retries_;
     });
+    if(show_)visualization_thread_=std::thread([this]{visualization_loop();});
     RCLCPP_INFO(get_logger(),"Online PCT map: %zu LiDAR inputs, registered XYZ only",inputs_.size());
+  }
+  ~OnlineLayerMapNode() override {
+    {
+      std::lock_guard<std::mutex> lock(visualization_mutex_);
+      visualization_stopping_=true;pending_visualization_.reset();
+    }
+    visualization_cv_.notify_one();
+    if(visualization_thread_.joinable())visualization_thread_.join();
   }
  private:
   static std::int64_t stamp(const builtin_interfaces::msg::Time &t) {
@@ -245,6 +301,7 @@ class OnlineLayerMapNode : public rclcpp::Node {
   }
   void on_cloud(const sensor_msgs::msg::PointCloud2 &msg,CloudInput &input,const std::optional<le::Point> &origin) {
     if(wall_now()<shared_->reader_yield_until.load()) {++shared_->dropped_planning;return;}
+    const double preprocessing_started=wall_now();
     std::vector<le::LayerPoint> points,free_rays;points.reserve(static_cast<std::size_t>(msg.width)*msg.height);
     try {
       sensor_msgs::PointCloud2ConstIterator<float> x(msg,"x"),y(msg,"y"),z(msg,"z");
@@ -256,9 +313,9 @@ class OnlineLayerMapNode : public rclcpp::Node {
       }
     }catch(const std::runtime_error &e){++invalid_cloud_;RCLCPP_WARN(get_logger(),"Invalid registered XYZ: %s",e.what());return;}
     if(points.empty()&&free_rays.empty())return;
+    const double preprocessing_ms=1000*(wall_now()-preprocessing_started);
     shared_->last_sensor_wall_seconds.store(wall_now());
     if(shared_->planning_active.load()){++shared_->dropped_planning;return;}
-    const auto start=wall_now();
     std::unique_lock<std::shared_mutex> lock(shared_->mutex,std::try_to_lock);
     if(!lock.owns_lock()||shared_->planning_active.load() || wall_now()<shared_->reader_yield_until.load()) {
       ++shared_->dropped_planning;return;
@@ -283,16 +340,26 @@ class OnlineLayerMapNode : public rclcpp::Node {
     ++input.integrated;
     ++received_;integrated_+=points.size();last_raw_=points.size();
     shared_->last_integration_wall_seconds.store(wall_now());
+    // Algorithm timing ends at the coherent commit, before publication work.
+    const double algorithm_ms=preprocessing_ms+1000*(wall_now()-acquired);
+    preprocess_ms_=preprocessing_ms;
+    integration_ms_=algorithm_ms;
+    algorithm_total_ms_.store(algorithm_total_ms_.load()+algorithm_ms);
+    algorithm_max_ms_.store(std::max(algorithm_max_ms_.load(),algorithm_ms));
     // Fulfil a pending export while this writer already owns the coherent
     // committed map. Continually arriving frames cannot starve publication.
     capture_publication_locked(acquired,true);
-    integration_ms_=1000*(wall_now()-start);
     shared_->writer_finished();
   }
   void capture_publication_locked(double acquired,bool from_writer) {
     if(!export_requested_.exchange(false))return;
     auto result=std::make_shared<CapturedPublication>();
     result->version=shared_->current_version.load();
+    result->stamp=now();
+    result->captured_wall=wall_now();result->algorithm_ms=integration_ms_.load();
+    result->preprocess_ms=preprocess_ms_.load();
+    result->algorithm_updates=received_.load();result->algorithm_total_ms=algorithm_total_ms_.load();
+    result->algorithm_max_ms=algorithm_max_ms_.load();
     result->full=full_requested_.load();result->from_writer=from_writer;
     result->surface_records=shared_->pct->point_count();
     const double began=wall_now();
@@ -301,8 +368,10 @@ class OnlineLayerMapNode : public rclcpp::Node {
       if(result->ready)shared_->committed_version.store(result->version);
     }
     const double committed=wall_now();result->commit_ms=1000*(committed-began);
-    if(result->ready && show_) {
-      result->snapshot=shared_->pct->capture_inspection(result->version,result->full);
+    if(result->ready) {
+      // Coverage is independent of RViz. Capture changed buffers only; never
+      // walk the historical display cache while holding the planning lock.
+      result->snapshot=shared_->pct->capture_inspection(result->version,false,true);
       if(!result->snapshot) {
         RCLCPP_WARN_THROTTLE(get_logger(),*get_clock(),5000,"PCT export failed: %s",shared_->pct->last_error().c_str());
         export_requested_.store(true);return;
@@ -317,6 +386,64 @@ class OnlineLayerMapNode : public rclcpp::Node {
   std::shared_ptr<CapturedPublication> take_publication() {
     std::lock_guard<std::mutex> handoff(publication_mutex_);
     return std::exchange(captured_publication_,{});
+  }
+  void queue_visualization(Visualization job) {
+    {
+      std::lock_guard<std::mutex> lock(visualization_mutex_);
+      if(pending_visualization_)++visualization_stats_.replaced;
+      pending_visualization_=std::move(job);
+    }
+    visualization_cv_.notify_one();
+  }
+  void snapshot_preview(le::PctInspection &data,const le::Point &base) const {
+    // Display existing snapshot geometry only. Live A* diagnostics belong to
+    // offline inspection, never a rendering callback competing with planning.
+    data.preview_state="snapshot_geometry_only_unvalidated";
+    for(std::size_t at=0;at+64<=data.surfaces.size();at+=64) {
+      float xyz[3],cost;std::uint32_t flags;
+      std::memcpy(xyz,data.surfaces.data()+at,12);
+      std::memcpy(&cost,data.surfaces.data()+at+16,4);
+      std::memcpy(&flags,data.surfaces.data()+at+32,4);
+      if(cost<0 || cost>20 || ((flags>>8)&255)!=0 || std::hypot(xyz[0]-base[0],xyz[1]-base[1])>graph_radius_)continue;
+      const le::Point p{xyz[0],xyz[1],xyz[2]};
+      if(data.preview_nodes.size()<static_cast<std::size_t>(graph_nodes_))data.preview_nodes.push_back(p);
+      if(xyz[2]>=base[2]-reference_height_+graph_gain_ && data.preview_candidates.size()<static_cast<std::size_t>(graph_candidates_))
+        data.preview_candidates.push_back(p);
+    }
+  }
+  void visualization_loop() {
+#ifdef __linux__
+    // Lower this worker's scheduling priority only, not the map/control threads.
+    setpriority(PRIO_PROCESS,static_cast<id_t>(syscall(SYS_gettid)),10);
+#endif
+    for(;;) {
+      Visualization job;
+      {
+        std::unique_lock<std::mutex> lock(visualization_mutex_);
+        visualization_cv_.wait(lock,[this]{return visualization_stopping_ || pending_visualization_.has_value();});
+        if(visualization_stopping_)return;
+        job=std::move(*pending_visualization_);pending_visualization_.reset();
+      }
+      try {
+        const auto began=wall_now();
+        auto data=le::PctBackend::render_inspection(*job.snapshot,max_display_,true);
+        if(preview_)snapshot_preview(data,job.base);
+        const auto rendered=wall_now();
+        surface_pub_->publish(cloud_message(std::move(data.display),job.header,true));
+        planning_pub_->publish(cloud_message(std::move(data.surfaces),job.header,true));
+        returns_pub_->publish(cloud_message(std::move(data.returns),job.header,false));
+        ceilings_pub_->publish(cloud_message(std::move(data.ceilings),job.header,false));
+        if(preview_)publish_preview(data,job.header);
+        const auto ended=wall_now();
+        std::lock_guard<std::mutex> lock(visualization_mutex_);
+        ++visualization_stats_.sequence;visualization_stats_.version=job.version;
+        visualization_stats_.render_ms=1000*(rendered-began);visualization_stats_.publish_ms=1000*(ended-rendered);
+        visualization_stats_.age_ms=1000*(ended-job.captured_wall);
+      } catch(const std::exception &e) {
+        std::lock_guard<std::mutex> lock(visualization_mutex_);++visualization_stats_.errors;
+        RCLCPP_WARN(get_logger(),"RViz snapshot publication failed: %s",e.what());
+      }
+    }
   }
   bool publish_map() {
     const auto started=wall_now();
@@ -340,33 +467,34 @@ class OnlineLayerMapNode : public rclcpp::Node {
     const double commit_ms=captured->commit_ms,inspection_ms=captured->inspection_ms;
     const double locked_ms=captured->locked_ms,lock_wait_ms=1000*(started-pending_publish_since_);
     le::PctInspection inspection;std::string metadata=captured->metadata;
-    // Optional graph diagnostics are independent of normal map export.
-    if(preview_ && full && base_wall_>0 && wall_now()-base_wall_<2.) {
-      std::unique_lock<std::shared_mutex> lock(shared_->mutex,std::try_to_lock);
-      if(lock.owns_lock())inspection=shared_->pct->inspect(shared_->current_version.load(),base_,true,
-          max_display_,true,graph_radius_,graph_gain_,graph_candidates_,graph_nodes_);
-    }
+    bool first_visual=false;
+    {std::lock_guard<std::mutex> lock(visualization_mutex_);first_visual=visualization_stats_.sequence==0;}
+    const bool visual_subscribers=surface_pub_->get_subscription_count() || planning_pub_->get_subscription_count() ||
+        returns_pub_->get_subscription_count() || ceilings_pub_->get_subscription_count() ||
+        (preview_ && (graph_pub_->get_subscription_count() || path_pub_->get_subscription_count()));
+    // Seed retained topics once; thereafter don't assemble unused display maps.
+    const bool visual_due=show_ && started>=next_visualization_due_ && (first_visual || visual_subscribers);
     std::string coverage_update;
     const double render_began=wall_now();
     if(snapshot) {
-      auto preview=std::move(inspection);
-      inspection=le::PctBackend::render_inspection(*snapshot,max_display_,full,&coverage_update);
-      if(preview_){inspection.preview_nodes=std::move(preview.preview_nodes);
-        inspection.preview_candidates=std::move(preview.preview_candidates);
-        inspection.path=std::move(preview.path);inspection.preview_state=std::move(preview.preview_state);}
+      // Consume every coverage delta in order. Only the disposable visual job
+      // may be replaced; dropping a coverage delta would invalidate the metric.
+      auto view=publication_cache_.apply(*snapshot,full || visual_due);
+      // A periodic coverage reset needs all rows, but no display sorting/clouds.
+      inspection=le::PctBackend::render_inspection(*view,max_display_,false,&coverage_update,full);
+      if(preview_)inspection.preview_state="snapshot_geometry_only_unvalidated";
       metadata=inspection.metadata;
       coverage_pub_->publish(std_msgs::msg::String().set__data(coverage_update));
       if(full){last_full_=started;full_version_=version;}
+      if(visual_due) {
+        std_msgs::msg::Header header;header.frame_id=frame_;header.stamp=captured->stamp;
+        queue_visualization({view,header,version,base_,captured->captured_wall});
+        next_visualization_due_=started+visualization_period_;
+      }
     }
     const double render_ms=1000*(wall_now()-render_began);
-    std_msgs::msg::Header header;header.frame_id=frame_;header.stamp=now();
-    if(show_ && full && inspection.valid) {
-      surface_pub_->publish(cloud_message(std::move(inspection.display),header,true));
-      planning_pub_->publish(cloud_message(std::move(inspection.surfaces),header,true));
-      returns_pub_->publish(cloud_message(std::move(inspection.returns),header,false));
-      ceilings_pub_->publish(cloud_message(std::move(inspection.ceilings),header,false));
-    }
-    if(show_ && preview_ && full)publish_preview(inspection,header);
+    VisualizationStats visual;
+    {std::lock_guard<std::mutex> lock(visualization_mutex_);visual=visualization_stats_;}
     std::ostringstream json;
     json<<"{\"backend\":\"project_pct_interval_online\",\"version\":"<<version
       <<",\"reliable_observation_range\":"<<reliable_range_
@@ -379,7 +507,12 @@ class OnlineLayerMapNode : public rclcpp::Node {
       <<",\"last_sensor_age\":"<<(shared_->last_sensor_wall_seconds.load()>0?wall_now()-shared_->last_sensor_wall_seconds.load():-1.)
       <<",\"last_integration_age\":"<<(shared_->last_integration_wall_seconds.load()>0?wall_now()-shared_->last_integration_wall_seconds.load():-1.)
       <<",\"committed_input_version\":"<<shared_->committed_version.load()
-      <<",\"last_raw_cloud_points\":"<<last_raw_<<",\"integration_ms\":"<<integration_ms_
+      <<",\"last_raw_cloud_points\":"<<last_raw_<<",\"integration_ms\":"<<captured->algorithm_ms
+      <<",\"algorithm_update_ms\":"<<captured->algorithm_ms
+      <<",\"algorithm_preprocess_ms\":"<<captured->preprocess_ms
+      <<",\"algorithm_updates\":"<<captured->algorithm_updates
+      <<",\"algorithm_update_total_ms\":"<<captured->algorithm_total_ms
+      <<",\"algorithm_update_max_ms\":"<<captured->algorithm_max_ms
       <<",\"pct_map\":"<<metadata<<",\"graph_state\":\""<<inspection.preview_state
       <<"\",\"graph_path_points\":"<<inspection.path.size()
       <<",\"inspection_valid\":"<<(inspection.valid?"true":"false")
@@ -388,6 +521,13 @@ class OnlineLayerMapNode : public rclcpp::Node {
       <<",\"capture_from_writer\":"<<(captured->from_writer?"true":"false")
       <<",\"inspection_ms\":"<<inspection_ms<<",\"lock_held_ms\":"<<locked_ms
       <<",\"render_outside_lock_ms\":"<<render_ms
+      <<",\"export_capture_ms\":"<<inspection_ms<<",\"coverage_publish_ms\":"<<render_ms
+      <<",\"timing_schema\":2,\"visualization_period\":"<<visualization_period_
+      <<",\"visualization_enabled\":"<<(show_?"true":"false")
+      <<",\"visualization_sequence\":"<<visual.sequence<<",\"visualization_version\":"<<visual.version
+      <<",\"visualization_render_ms\":"<<visual.render_ms<<",\"visualization_publish_ms\":"<<visual.publish_ms
+      <<",\"visualization_age_ms\":"<<visual.age_ms<<",\"visualization_replaced\":"<<visual.replaced
+      <<",\"visualization_errors\":"<<visual.errors
       <<",\"exported_version\":"<<(snapshot?version:0)
       <<",\"full_snapshot_version\":"<<full_version_
       <<",\"full_snapshot_period\":"<<full_period_
@@ -428,12 +568,21 @@ class OnlineLayerMapNode : public rclcpp::Node {
   std::vector<std::unique_ptr<CloudInput>> inputs_;
   le::Point base_{};double base_wall_=0,graph_radius_=7,graph_gain_=.07,reliable_range_=5.;
   std::atomic<double> body_height_{std::numeric_limits<double>::quiet_NaN()},body_wall_{0.};
-  std::atomic<double> integration_ms_{0};
+  std::atomic<double> integration_ms_{0},preprocess_ms_{0};
+  std::atomic<double> algorithm_total_ms_{0},algorithm_max_ms_{0};
   double full_period_=5.,last_full_=0.,publish_period_=1.,next_publish_due_=0.,pending_publish_since_=0.;
+  double visualization_period_=5.,next_visualization_due_=0.,reference_height_=.32;
   std::uint64_t full_version_=0,capture_retries_=0;
   std::atomic<bool> export_requested_{false},full_requested_{true};
   std::mutex publication_mutex_;
   std::shared_ptr<CapturedPublication> captured_publication_;
+  le::PctInspectionCache publication_cache_;
+  std::mutex visualization_mutex_;
+  std::condition_variable visualization_cv_;
+  std::optional<Visualization> pending_visualization_;
+  VisualizationStats visualization_stats_;
+  bool visualization_stopping_=false;
+  std::thread visualization_thread_;
   int max_display_=120000,graph_candidates_=8,graph_nodes_=4000;
   bool show_=true,preview_=true;std::string frame_;
   std::atomic<std::uint64_t> seen_{0},received_{0},rejected_{0},integrated_{0},wrong_frame_{0},invalid_cloud_{0};

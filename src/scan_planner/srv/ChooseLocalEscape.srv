@@ -1,0 +1,10 @@
+# Optional short candidates; empty asks SCAN to generate local exits itself.
+# terrain_version is legacy diagnostic metadata, not motion authorization.
+geometry_msgs/PoseStamped origin
+uint64 terrain_version
+float64 xy_tolerance
+geometry_msgs/Point[] candidates
+---
+bool success
+geometry_msgs/Point target
+string reason

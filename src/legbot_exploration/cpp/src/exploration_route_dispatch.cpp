@@ -1,5 +1,8 @@
 #include "exploration_controller.hpp"
 #include "exploration_controller_util.hpp"
+#include "legbot_exploration/ascent_task_lifecycle.hpp"
+#include "legbot_exploration/reference_path.hpp"
+#include "legbot_exploration/frontier_approach.hpp"
 
 namespace legbot_exploration {
 
@@ -68,7 +71,10 @@ void ExplorationController::publish_target(const XY &xy, const std::string &deta
     std_msgs::msg::String action;action.data=dispatch->action_payload;
     if(active_->turn) output_.recovery_turn(action);
     else {
-      output_.recovery_reverse(action);
+      if(path_processor_.source()=="recovery_scan_escape") {
+        if(!output_.recovery_escape) {active_.reset();return;}
+        output_.recovery_escape(action);
+      } else output_.recovery_reverse(action);
     }
   } else {
     scan_planner::msg::GoalRequest request;
@@ -76,11 +82,15 @@ void ExplorationController::publish_target(const XY &xy, const std::string &deta
     request.waypoint_index=static_cast<std::uint32_t>(active_->stage_index);
     request.has_xy_tolerance=dispatch->xy_tolerance.has_value();
     request.xy_tolerance=dispatch->xy_tolerance.value_or(0.0);
+    request.preprocess_reference=options_.local_reference_preprocessing_;
     for(const auto &p:dispatch->reference_points) {
       geometry_msgs::msg::Point point;point.x=p[0];point.y=p[1];point.z=p[2];
       request.reference_points.push_back(point);
     }
-    output_.waypoint(request);
+    if(path_processor_.source()=="recovery_local_goal") {
+      active_->identified_request=true;bind_scan_goal(active_->input_stamp);
+      request.reference_points.clear();output_.recovery_goal(request);
+    } else output_.waypoint(request);
   }
   if(route_stage_reached_wall_) {
     RCLCPP_INFO(logger_,"Route handoff goal=%llu stage=%zu handoff_ms=%.3f",
@@ -157,6 +167,7 @@ void ExplorationController::reset_planned_route() {
   route_selection_target_.reset();
   selected_pct_.reset();
   selected_pct_observation_.reset();
+  selected_pct_role_="none";
   selected_platform_frontier_=false;
   selected_fast_floor_=false;
   selected_floor_attempt_=0;
@@ -238,8 +249,43 @@ RoutePlanner::Plans RoutePlanner::plan(const PlanningGoal &goal, const PlanningS
   return {std::move(candidates), index};
 }
 
-bool ExplorationController::stage_route(const PlannerResult &chosen,const RouteSelection &selection,
+bool ExplorationController::stage_route(const PlannerResult &raw,const RouteSelection &selection,
     const PlanningSnapshot &snapshot,std::string *failure) {
+  PlannerResult chosen=raw;
+  if(chosen.partial && navigation_goal_ &&
+     navigation_goal_->target_segments>=static_cast<unsigned>(options_.navigation_segment_limit_)) {
+    const std::vector<PctUnknownBlocker> origin{{*base_,0,chosen.goal.layer_version}};
+    if(selection.frontier && selection.frontier->attempt)shared_layer_->pct->observation_task(
+        chosen.goal.layer_version,"floor_reject_route",selection.frontier->id,*chosen.goal.observation_xyz,0.,0.,&origin);
+    *failure="target_segment_budget_exhausted";return false;
+  }
+
+  if((chosen.kind==PlannerKind::layer || chosen.kind==PlannerKind::recovery_layer) && !raw.xyz.empty()) {
+    try {chosen.xyz=prepare_reference_path(raw.xyz,options_.reference_duplicate_epsilon_);}
+    catch(const std::invalid_argument &) {*failure="invalid_pct_reference";return false;}
+    if(options_.reference_adaptive_sparsification_ && shared_layer_ && shared_layer_->pct && chosen.xyz.size()>2) {
+      auto &shared=*shared_layer_;LayerMapReadPhase read(shared,true);
+      if(read.ready()) {
+        std::string diagnostic;
+        chosen.xyz=shared.pct->prepare_reference(shared.current_version.load(),snapshot.base,chosen.xyz,
+            chosen.goal.pct_floor,options_.reference_preparation_,&diagnostic);
+        RCLCPP_INFO(logger_,"PCT adaptive reference: %s",diagnostic.c_str());
+      } else RCLCPP_INFO(logger_,"PCT reference: retain dense points; committed map read unavailable");
+    }
+    if(options_.reference_geometry_optimization_ && shared_layer_ && shared_layer_->pct && chosen.xyz.size()>2) {
+      auto &shared=*shared_layer_;LayerMapReadPhase read(shared,true);
+      if(read.ready()) {
+        std::string diagnostic;
+        chosen.xyz=shared.pct->optimize_reference(shared.current_version.load(),snapshot.base,chosen.xyz,
+            chosen.goal.pct_floor,options_.reference_geometry_,&diagnostic);
+        RCLCPP_INFO(logger_,"PCT reference geometry: %s",diagnostic.c_str());
+      } else RCLCPP_INFO(logger_,"PCT reference geometry: original fallback; map read unavailable");
+    }
+    chosen.route.points.clear();chosen.waypoints.clear();
+    for(const auto &p:chosen.xyz){chosen.route.points.push_back({p[0],p[1]});chosen.waypoints.push_back({p[0],p[1]});}
+    RCLCPP_INFO(logger_,"PCT reference prepared: input=%zu output=%zu backend_preprocess=%s",
+        raw.xyz.size(),chosen.xyz.size(),options_.local_reference_preprocessing_?"true":"false");
+  }
   const double minimum_travel=selection.detail=="pct_return_home"?options_.observation_goal_xy_tolerance_:
       (selection.stair_segment || selection.stair_climb || selection.detail=="pct_floor_ascent_frontier")?
       cross_layer_minimum_travel():options_.observation_min_distance_;
@@ -301,14 +347,26 @@ bool ExplorationController::stage_route(const PlannerResult &chosen,const RouteS
 }
 
 bool ExplorationController::dispatch_floor_route(const FloorRoute &route) {
+  if(route.plan.partial)return false; // Cluster comparison owns complete routes only.
   static const std::unordered_map<Cell,int,CellHash> no_grid;
   static const std::vector<XY> no_obstacles;
   const RouteSelection selection{&route.frontier,route.detail,nullptr,route.started,false,
       false,false,(route.detail=="pct_frontier_fast" || (route.detail=="pct_frontier_review" && policy_.pct_frontiers_.fast_floor)),route.frontier.attempt,route.platform,std::nullopt};
   auto snapshot=planning_snapshot(no_grid,no_obstacles);
-  if(!route.plan.xyz.empty() &&
-     !shared_layer_->pct->route_ready(shared_layer_->current_version.load(),*base_,route.plan.xyz,
-        route.plan.goal.pct_floor,route.plan.goal.xy_tolerance.value_or(options_.observation_goal_xy_tolerance_))) {
+  auto plan=route.plan;
+  // A cached ordinary approach still belongs to its original measured floor.
+  // Recheck every vertex/edge in that band before handing it to SCAN/EGO.
+  if(route.frontier.attempt && ordinary_frontier_policy(route.detail)) {
+    plan.goal.pct_floor=XY{policy_.floor_height_.value_or(route.frontier.frontier[2]),
+                            options_.floor_height_tolerance_};
+    if(std::abs(route.frontier.frontier[2]-(*plan.goal.pct_floor)[0])>(*plan.goal.pct_floor)[1]+1e-7) {
+      RCLCPP_INFO(logger_,"Floor comparison route rejected: frontier no longer belongs to current task floor");
+      return false;
+    }
+  }
+  if(!plan.xyz.empty() &&
+     !shared_layer_->pct->route_ready(shared_layer_->current_version.load(),*base_,plan.xyz,
+        plan.goal.pct_floor,plan.goal.xy_tolerance.value_or(options_.observation_goal_xy_tolerance_))) {
     RCLCPP_INFO(logger_,"Floor comparison route rejected by current geometry revalidation: %s",
         shared_layer_->pct->last_error().c_str());
     return false;
@@ -316,10 +374,18 @@ bool ExplorationController::dispatch_floor_route(const FloorRoute &route) {
   if(route.platform)snapshot.base[2]=(*route.platform)[0]+options_.layer_body_height_;
   std::string failure;
   const auto scope=policy_.pct_frontiers_.scope;
+  const auto valid=policy_.pct_frontiers_.valid;
+  const auto version=policy_.pct_frontiers_.version;
+  // A route from the comparison's valid global query must not be reported
+  // as the preceding empty/invalid local query, including at goal_sent.
   policy_.pct_frontiers_.scope=route.scope;
-  const bool accepted=stage_route(route.plan,selection,snapshot,&failure);
-  policy_.pct_frontiers_.scope=scope;
+  policy_.pct_frontiers_.valid=true;
+  policy_.pct_frontiers_.version=shared_layer_->current_version.load();
+  const bool accepted=stage_route(plan,selection,snapshot,&failure);
   if(accepted)return true;
+  policy_.pct_frontiers_.scope=scope;
+  policy_.pct_frontiers_.valid=valid;
+  policy_.pct_frontiers_.version=version;
   report("pct_floor_selection_pending",failure);return false;
 }
 
@@ -335,7 +401,8 @@ bool ExplorationController::prepare_route(const XY &target,
     std::string *selection_failure,
     std::vector<PctUnknownBlocker> *unknown_blockers,
     PctFrontier *blocked_goal,
-    std::vector<FloorRoute> *floor_routes) {
+    std::vector<FloorRoute> *floor_routes,
+    std::vector<FloorComparison::Target> *goal_targets) {
   SelectionPhaseTimer route_timer(selection_timings_,"route_ms");
   std::optional<PctFrontier> comparison_frontier;
   if(floor_routes && pct_candidate) {
@@ -426,17 +493,23 @@ bool ExplorationController::prepare_route(const XY &target,
   const bool fast_floor=pct_candidate && pct_candidate->id &&
       (detail=="pct_frontier_fast" || (detail=="pct_frontier_review" && policy_.pct_frontiers_.fast_floor));
   const int floor_attempt=pct_candidate && !recovery?pct_candidate->attempt:0;
-  const bool ordinary_floor=floor_attempt &&
-      (detail=="pct_frontier" || detail=="pct_frontier_fast" || detail=="pct_frontier_review");
+  const bool ordinary_floor=floor_attempt && ordinary_frontier_policy(detail);
   const bool floor_search=floor_attempt && !recovery_.blocker_recovery_;
   const bool bounded_review=floor_attempt>1 && policy_.floor_review_started_ &&
       !policy_.cross_task_.engaged() && detail!="pct_floor_ascent_frontier";
   const double planning_started=wall_now();
   const auto reject_view=[&](std::size_t i,bool timeout=false,
                              const std::vector<PctUnknownBlocker> *blockers=nullptr) {
+    if(pct_candidate && pct_candidate->route_band_single_pose && timeout)return;
     if(floor_search)shared_layer_->pct->observation_task(layer_version_,
         timeout?"floor_reject_view_timeout":"floor_reject_view",pct_candidate->id,
         pct_candidate->observations[i],0.,bounded_review?wall_now()-planning_started:0.,blockers);
+    if(ordinary_floor && !timeout) {
+      auto stance=pct_candidate->observations[i];stance[2]+=options_.layer_body_height_;
+      const std::vector<PctUnknownBlocker> origin{{*base_,0,layer_version_}};
+      shared_layer_->pct->observation_task(layer_version_,"floor_reject_route",pct_candidate->id,
+          stance,0.,0.,&origin);
+    }
   };
   PctObservationProgress *progress=nullptr;
   if(pct_candidate && !floor_attempt && detail!="pct_return_home" &&
@@ -482,7 +555,8 @@ bool ExplorationController::prepare_route(const XY &target,
     reject_view(i);incompatible_failure=true;return false;
   };
   const auto collected_before=floor_routes?floor_routes->size():0;
-  for (std::size_t i = first_viewpoint; i < viewpoints.size() && attempted_viewpoints<(floor_attempt?3u:12u); ++i) {
+  const auto view_limit=pct_candidate && pct_candidate->band_search?32u:(floor_attempt?3u:12u);
+  for (std::size_t i = first_viewpoint; i < viewpoints.size() && attempted_viewpoints<view_limit; ++i) {
     if(pct_candidate && pct_round_deadline_>0. && wall_now()>=pct_round_deadline_) {
       if(selection_failure)*selection_failure="planning_budget_exhausted";
       pct_round_exhausted_=true;
@@ -513,9 +587,14 @@ bool ExplorationController::prepare_route(const XY &target,
     goal.mode=stair_short_action?ExplorationMode::recovery:ordinary_floor?ExplorationMode::flat:
         stair_climb?ExplorationMode::cross_layer:control_mode_;
     if(platform_floor) goal.pct_floor=platform_floor;
-    if(bounded_review)goal.pct_planning_deadline=pct_round_deadline_;
+    if(ordinary_floor)
+      goal.pct_floor=XY{policy_.floor_height_.value_or(pct_candidate->frontier[2]),
+                          options_.floor_height_tolerance_};
+    if(bounded_review || (pct_candidate && pct_candidate->route_band_single_pose))
+      goal.pct_planning_deadline=pct_round_deadline_;
     goal.request_occupancy=false;
     goal.request_layer=true;
+    goal.allow_partial=floor_routes==nullptr;
     goal.recovery_request=recovery?request:RecoveryRequest::position;
     goal.collect_unknown_blockers=unknown_blockers!=nullptr;
     goal.stair_segment=stair_segment;
@@ -572,6 +651,15 @@ bool ExplorationController::prepare_route(const XY &target,
       if(i<pct_candidate->observation_yaws.size())goal.observation_yaw=pct_candidate->observation_yaws[i];
       (*goal.observation_xyz)[2]+=options_.layer_body_height_;
     }
+    if(ordinary_floor) {
+      const auto available=shared_layer_->pct->observation_task(goal.layer_version,"floor_view_available",
+          pct_candidate->id,*goal.observation_xyz,goal.observation_yaw.value_or(0.));
+      if(!available.ready) {
+        failure=available.reason;
+        if(failure!="floor_candidate_context_missing")reject_view(i);
+        continue;
+      }
+    }
     if(fast_floor) {
       const auto check=shared_layer_->pct->observation_task(goal.layer_version,"validate_fast_view",
           pct_candidate->id,*goal.observation_xyz,goal.observation_yaw.value_or(0.));
@@ -604,6 +692,7 @@ bool ExplorationController::prepare_route(const XY &target,
           << ",\"candidate_map_version\":" << goal.candidate.map_version
           << ",\"selection_policy\":" << json_string(detail)
           << ",\"observation_required\":" << (goal.require_observation?"true":"false")
+          << ",\"allow_partial\":" << (goal.allow_partial?"true":"false")
           << ",\"floor_frontier_attempt\":" << floor_attempt
           << ",\"frontier_cluster_id\":" << (pct_candidate?pct_candidate->id:0)
           << ",\"selection_scope\":\"" << (pct_candidate?policy_.pct_frontiers_.scope:"recovery_or_occupancy") << "\""
@@ -664,6 +753,13 @@ bool ExplorationController::prepare_route(const XY &target,
           << ",\"reason\":\"" << result.reason << "\""
           << ",\"failure_class\":\""
           << planner_failure_name(result.failure_class) << "\"";
+      // Measurement-only geometry, serialized after the planning timer stops.
+      out << ",\"route_xyz\":[";
+      for(std::size_t i=0;i<result.xyz.size();++i) {
+        if(i)out << ',';
+        out << '[' << result.xyz[i][0] << ',' << result.xyz[i][1] << ',' << result.xyz[i][2] << ']';
+      }
+      out << ']';
       if (recovery) {
         out << ",\"target_distance\":" << recovery_.recovery_last_target_distance_;
       }
@@ -692,6 +788,26 @@ bool ExplorationController::prepare_route(const XY &target,
     }
     const auto *chosen = plans.selected();
     if (!chosen) {
+      bool retained_target=false;
+      if(goal_targets && ordinary_floor && !unsafe_start_failure && !search_timed_out &&
+         (failure=="pct_route_disconnected" || !rejected_blockers.empty())) {
+        auto destination=*pct_candidate;
+        destination.observations={pct_candidate->observations[i]};
+        destination.observation_yaws=goal.observation_yaw?
+            std::vector<double>{*goal.observation_yaw}:std::vector<double>{};
+        destination.observation_gains=i<pct_candidate->observation_gains.size()?
+            std::vector<double>{pct_candidate->observation_gains[i]}:std::vector<double>{};
+        destination.observation_band_scores=i<pct_candidate->observation_band_scores.size()?
+            std::vector<std::array<double,2>>{pct_candidate->observation_band_scores[i]}:
+            std::vector<std::array<double,2>>{};
+        destination.unknown_blockers=rejected_blockers;
+        shared_layer_->pct->observation_task(goal.layer_version,"floor_preview_attempt",pct_candidate->id,
+            *goal.observation_xyz,goal.observation_yaw.value_or(0.));
+        goal_targets->push_back({std::move(destination),detail,platform_floor});
+        shared_layer_->pct->observation_task(goal.layer_version,"floor_compare_exclude",pct_candidate->id,
+            *goal.observation_xyz);
+        retained_target=true;failure="target_navigation_required";
+      }
       if(floor_search) {
         const auto endpoint=std::find_if(results.begin(),results.end(),[](const auto &result) {
           return result.kind==PlannerKind::layer;
@@ -700,13 +816,14 @@ bool ExplorationController::prepare_route(const XY &target,
            endpoint->failure_class==PlannerFailureClass::unavailable)break;
         // A compute deadline does not refute this observation stance. Keep
         // its physical target for a bounded warm retry, without task failure.
-        if(endpoint->failure_class!=PlannerFailureClass::timeout || !rejected_blockers.empty())
+        if(!retained_target && (endpoint->failure_class!=PlannerFailureClass::timeout || !rejected_blockers.empty()))
           reject_view(i,endpoint->failure_class==PlannerFailureClass::timeout,&rejected_blockers);
       }
       if (!recovery && unsafe_start_failure && !incompatible_failure) break;
       continue;
     }
     if(chosen->partial) {
+      if(floor_routes) {failure="candidate_prefix_not_a_complete_route";continue;}
       partial_fallbacks.emplace_back(*chosen,i);
       continue; // Try the other complete routes before any advance.
     }
@@ -717,11 +834,15 @@ bool ExplorationController::prepare_route(const XY &target,
           pct_candidate->gain/cfg_.resolution;
       floor_routes->push_back({*chosen,*pct_candidate,detail,policy_.pct_frontiers_.scope,
                                planning_started,gain,platform_floor});
-      const auto effort=route_effort(*chosen,current_xy,pct_candidate->gain,
-                                    options_.pct_detour_ratio_,options_.pct_detour_excess_);
-      if(!effort.detour)return true;
-      if(comparison_frontier && pct_candidate->direction_limited && i+1==viewpoints.size() &&
-         attempted_viewpoints<3 && wall_now()<pct_round_deadline_) {
+      floor_routes->back().direct=direct_floor_route(*chosen);
+      if(i<pct_candidate->observation_band_scores.size())
+        floor_routes->back().band_score=pct_candidate->observation_band_scores[i];
+      // Band poses are already ordered by section and center distance. The
+      // first complete non-detouring route wins inside this physical task.
+      if(pct_candidate->band_search?!route_effort(*chosen,current_xy,gain,options_.pct_detour_excess_).detour:
+          floor_routes->back().direct)return true;
+      if(comparison_frontier && pct_candidate->direction_limited && !pct_candidate->route_band_single_pose && i+1==viewpoints.size() &&
+         attempted_viewpoints<view_limit && wall_now()<pct_round_deadline_) {
         std::vector<PctUnknownBlocker> compared{{pct_candidate->frontier,0,goal.layer_version}};
         for(const auto &pose:pct_candidate->observations)compared.push_back({pose,0,goal.layer_version});
         const auto alternative=shared_layer_->pct->observation_task(goal.layer_version,"floor_compare_view",
@@ -733,6 +854,7 @@ bool ExplorationController::prepare_route(const XY &target,
           extended.observations.push_back(*alternative.region);
           extended.observation_yaws.push_back(alternative.yaw);
           extended.observation_gains.push_back(alternative.gain);
+          if(alternative.band_score)extended.observation_band_scores.push_back(*alternative.band_score);
           viewpoints.push_back({(*alternative.region)[0],(*alternative.region)[1]});
         }
       }
@@ -744,12 +866,6 @@ bool ExplorationController::prepare_route(const XY &target,
   // No provisional segment is executed while a complete route is available.
   if(floor_routes && ordinary_floor) {
     if(floor_routes->size()>collected_before)return true;
-    for(const auto &[partial,index]:partial_fallbacks)
-      floor_routes->push_back({partial,*pct_candidate,detail,policy_.pct_frontiers_.scope,
-                               planning_started,index<pct_candidate->observation_gains.size()?
-                                 pct_candidate->observation_gains[index]:pct_candidate->gain/cfg_.resolution,
-                               platform_floor});
-    if(!partial_fallbacks.empty())return true;
   } else for(const auto &[partial,index]:partial_fallbacks)
     if(dispatch_plan(partial,index))return true;
   if (!recovery && !floor_attempt && !recovery_.blocker_recovery_ &&
@@ -776,6 +892,7 @@ bool ExplorationController::accept_route(
   if(selected_pct_ && (selected_pct_->id==0 || selection.stair_segment) && goal.observation_yaw)
     selected_pct_->observation_yaws={*goal.observation_yaw};
   selected_pct_observation_=selection.frontier?goal.observation_xyz:std::nullopt;
+  selected_pct_role_=selection.frontier?pct_target_role(selection.detail,chosen.partial):"none";
   selected_platform_frontier_=selection.platform_floor && selection.frontier && selection.frontier->id;
   selected_fast_floor_=selection.fast_floor;
   selected_floor_attempt_=selection.floor_attempt;
@@ -795,6 +912,7 @@ bool ExplorationController::accept_route(
       final_target.observation_yaws=goal.observation_yaw?std::vector<double>{*goal.observation_yaw}:std::vector<double>{};
       navigation_goal_=NavigationGoal{final_target,selection.detail,selection.platform_floor,chosen.unknown_blockers,0.};
     } else navigation_goal_->blockers=chosen.unknown_blockers;
+    ++navigation_goal_->target_segments;
     navigation_goal_->compute_retries=0;
     navigation_goal_->segment_start=base_;
     if(chosen.start_ground_z)navigation_goal_->segment_ground=std::max(
@@ -814,8 +932,12 @@ bool ExplorationController::accept_route(
     policy_.pct_timeout_pending_.erase(selection.frontier->id);
   }
   if (selection.floor_attempt && !chosen.partial) {
-    shared_layer_->pct->observation_task(goal.layer_version,"floor_attempt",
+    const auto recorded=shared_layer_->pct->observation_task(goal.layer_version,"floor_attempt",
         selection.frontier->id,*goal.observation_xyz,goal.observation_yaw.value_or(0.));
+    if(!recorded.ready) {
+      RCLCPP_INFO(logger_,"Floor route no longer admits observation station: %s",recorded.reason.c_str());
+      return false;
+    }
     RCLCPP_INFO(logger_,"Floor %zu h=%.3f frontier %llu attempt=%d scope=%s map=%llu observer_ms=%.1f planning_ms=%.1f: route_ready",
         policy_.floor_number_,*policy_.floor_height_,static_cast<unsigned long long>(selection.frontier->id),
         selection.floor_attempt,policy_.pct_frontiers_.scope.c_str(),

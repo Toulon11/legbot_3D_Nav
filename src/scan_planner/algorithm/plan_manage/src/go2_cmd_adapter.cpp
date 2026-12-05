@@ -6,6 +6,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <chrono>
 
 #include <Eigen/Eigen>
 #include <geometry_msgs/msg/pose_stamped.hpp>
@@ -19,13 +20,24 @@
 
 #include "bspline_opt/uniform_bspline.h"
 #include <scan_planner/msg/bspline.hpp>
+#include <scan_planner/msg/execution_state.hpp>
 #include <plan_manage/goal_tolerance.h>
+#include <plan_manage/task_position_tolerance.h>
 #include <plan_manage/unified_motion.h>
 #include <plan_manage/route_progress.h>
 #include <plan_manage/normal_stop.h>
 
 namespace
 {
+std::uint64_t task_observation_lease=0,task_observation_parent=0,task_retired_observation=0;
+std::int64_t task_queued_navigation_stamp=0;
+bool task_pause_pending=false,task_paused=false;
+legbot::Time task_observation_heartbeat;
+builtin_interfaces::msg::Time task_pose_stamp;
+std::string task_odom_frame;
+legbot::Publisher task_state_pub,task_observation_ack,task_suspended_pub,task_resume_pub,task_resumed_pub;
+legbot::Subscriber task_observation_sub;
+
 using scan_planner::UniformBspline;
 
 legbot::Publisher cmd_vel_pub;
@@ -88,6 +100,7 @@ legbot::Time progress_started, trajectory_not_before, motion_status_time;
 Eigen::Vector2d progress_last_position=Eigen::Vector2d::Zero();
 bool progress_initialized=false, resume_after_stop=false;
 void failNavigation(const std::string &reason);
+void resetTaskNavigationActivation();
 void publishNormalStopStatus(const char *state);
 legbot::Time last_motion_cmd_time;
 bool rotate_only=false;
@@ -117,7 +130,11 @@ legbot::Time reverse_started_at;
 legbot::Time reverse_progress_at;
 double reverse_speed = 0.12;
 double shift_speed = 0.22;
-constexpr double shift_stop_lead = 0.07;
+double task_xy_tolerance=std::numeric_limits<double>::quiet_NaN();
+ double action_xy_tolerance=std::numeric_limits<double>::quiet_NaN();
+ rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr task_tolerance_sub;
+ struct ActionStop {std::string reason;bool success;};
+ std::optional<ActionStop> action_stop;
 // One owner of cmd_vel. Navigation retains ownership through normal stopping.
 bool navigation_released = true;
 std::uint64_t navigation_terminal_stamp=0, action_parent_stamp=0;
@@ -319,6 +336,11 @@ void publishSmooth(const geometry_msgs::msg::Twist &target, bool = false)
   }
   geometry_msgs::msg::Twist cmd;
   cmd.linear.x=motion.velocity[0];cmd.linear.y=motion.velocity[1];cmd.angular.z=motion.velocity[2];
+  // Normalize only numerical residue after the continuous generator reached
+  // zero velocity AND acceleration. A terminal receipt requires an actual
+  // all-zero published Twist, not just a small-speed comparison.
+  if(target.linear.x==0. && target.linear.y==0. && target.angular.z==0. && motion.stopped())
+    cmd=geometry_msgs::msg::Twist();
   cmd_vel_pub.publish(cmd);last_motion_cmd=cmd;last_motion_cmd_time=now;
   if((now-motion_status_time).toSec()>=.05) {
     motion_status_time=now;std::ostringstream p;
@@ -387,10 +409,10 @@ void beginActionRelease(std::uint64_t stamp,bool turn,const std::string &reason,
   publishActionState(stamp,"await_release");
 }
 void finishTurn(const std::string &reason,bool success) {
-  if(turn_active)beginActionRelease(turn_stamp,true,reason,success);
+  if(turn_active && (!action_stop || (action_stop->success && !success)))action_stop=ActionStop{reason,success};
 }
 void finishReverse(const std::string &reason,bool success) {
-  if(reverse_active)beginActionRelease(reverse_stamp,false,reason,success);
+  if(reverse_active && (!action_stop || (action_stop->success && !success)))action_stop=ActionStop{reason,success};
 }
 void actionReleaseCallback(const std_msgs::msg::String::ConstSharedPtr &msg) {
   if(!msg || !releasing_action || msg->data!=(std::to_string(releasing_action->stamp)+(action_parent_stamp?"|"+std::to_string(action_parent_stamp):"")))return;
@@ -420,7 +442,10 @@ void navigationFailureCallback(const std_msgs::msg::String::ConstSharedPtr &msg)
 void reverseRequestCallback(const std_msgs::msg::String::ConstSharedPtr &msg)
 {
   if (!msg) return;
-  std::istringstream input(msg->data);
+  std::string payload=msg->data;
+  const double tolerance=scan_planner::takeTaskPositionTolerance(payload,task_xy_tolerance);
+  if(!scan_planner::validTaskPositionTolerance(tolerance))return;
+  std::istringstream input(payload);
   std::uint64_t stamp = 0;
   double sx = 0.0, sy = 0.0, tx = 0.0, ty = 0.0, yaw = 0.0;
   char a = 0, b = 0, c = 0, d = 0, e = 0;
@@ -448,14 +473,14 @@ void reverseRequestCallback(const std_msgs::msg::String::ConstSharedPtr &msg)
   last_action_stamp = stamp;
   if (reverse_active) finishReverse("reverse_preempted", false);
   if (turn_active) finishTurn("turn_preempted", false);
-  reverse_stamp = stamp;
+  reverse_stamp = stamp;action_xy_tolerance=tolerance;action_stop.reset();
   const Eigen::Vector2d start(sx, sy), target(tx, ty);
   const Eigen::Vector2d rear(-std::cos(yaw), -std::sin(yaw));
   const Eigen::Vector2d displacement = target - start;
   const double planned_distance = shift?displacement.norm():displacement.dot(rear);
   const legbot::Time now = legbot::Time::now();
   if (!have_odom || (now - last_odom_time).toSec() > odom_timeout ||
-      (odom_pos.head<2>() - start).norm() > (shift?.04:.15) ||
+      (odom_pos.head<2>() - start).norm() > tolerance ||
       std::abs(normalizeAngle(odom_yaw - yaw)) > 0.25 ||
       planned_distance < 0.20-1e-6 || planned_distance > 0.60+1e-6 ||
       (!shift && (displacement - planned_distance * rear).norm() > 0.05)) {
@@ -490,7 +515,10 @@ void reverseRequestCallback(const std_msgs::msg::String::ConstSharedPtr &msg)
 void turnRequestCallback(const std_msgs::msg::String::ConstSharedPtr &msg)
 {
   if (!msg) return;
-  std::istringstream input(msg->data);
+  std::string payload=msg->data;
+  const double tolerance=scan_planner::takeTaskPositionTolerance(payload,task_xy_tolerance);
+  if(!scan_planner::validTaskPositionTolerance(tolerance))return;
+  std::istringstream input(payload);
   std::uint64_t stamp = 0;
   char separator = 0;
   double angle = 0.0;
@@ -506,7 +534,7 @@ void turnRequestCallback(const std_msgs::msg::String::ConstSharedPtr &msg)
   last_action_stamp = stamp;
   if (reverse_active) finishReverse("reverse_preempted", false);
   if (turn_active) finishTurn("turn_preempted", false);
-  turn_stamp = stamp;
+  turn_stamp = stamp;action_xy_tolerance=tolerance;action_stop.reset();
   turn_active = true;
   receive_traj = false;
   execution_failure_sent = true;
@@ -550,9 +578,9 @@ void actionCancelCallback(const std_msgs::msg::String::ConstSharedPtr &msg)
   };
   cancelQueued(queued_turn,"turn_cancelled");cancelQueued(queued_reverse,"reverse_cancelled");
 
-  if (turn_active && msg->data == std::to_string(turn_stamp))
+  if (turn_active && msg->data.substr(0,msg->data.find('|')) == std::to_string(turn_stamp))
     finishTurn("turn_cancelled", false);
-  if (reverse_active && msg->data == std::to_string(reverse_stamp))
+  if (reverse_active && msg->data.substr(0,msg->data.find('|')) == std::to_string(reverse_stamp))
     finishReverse("reverse_cancelled", false);
 }
 
@@ -587,10 +615,22 @@ bool recoveryEnabled()
 
 void acceptGoal(const scan_planner::msg::GoalRequest &request)
 {
+  if(task_observation_lease){
+    const auto stamp=legbot::Time(request.target.header.stamp).value.nanoseconds();
+    if(stamp>0 && (!have_goal_time || stamp>latest_goal_time.value.nanoseconds()) &&
+       stamp>static_cast<std::int64_t>(last_action_stamp) && stamp>task_queued_navigation_stamp) {
+      queued_navigation=request;task_queued_navigation_stamp=stamp;
+    }
+    return;
+  }
   const auto msg=std::make_shared<geometry_msgs::msg::PoseStamped>(request.target);
   const legbot::Time incoming(msg->header.stamp);
   if(have_goal_time && !incoming.isZero() && incoming.value.nanoseconds() <= latest_goal_time.value.nanoseconds())return;
-  if (!incoming.isZero() && incoming.value.nanoseconds() <= static_cast<std::int64_t>(last_action_stamp)) return;
+  // A goal queued during the observation lease predates its later child turns.
+  // It was checked when received; only this exact queued identity may cross that fence.
+  if (!incoming.isZero() && incoming.value.nanoseconds() <= static_cast<std::int64_t>(last_action_stamp) &&
+      incoming.value.nanoseconds()!=task_queued_navigation_stamp) return;
+  if(incoming.value.nanoseconds()==task_queued_navigation_stamp)task_queued_navigation_stamp=0;
   if(turn_active || reverse_active || releasing_action || queued_turn || queued_reverse ||
      (goal_stop_latched && !navigation_released)) {
     if(!queued_navigation || incoming.value.nanoseconds()>legbot::Time(queued_navigation->target.header.stamp).value.nanoseconds())queued_navigation=request;
@@ -605,6 +645,7 @@ void acceptGoal(const scan_planner::msg::GoalRequest &request)
   have_goal_position = latest_goal_pos.allFinite();
   execution_failure_sent = false;
   navigation_released=false;goal_stop_latched=goal_ack_sent=false;rotate_only=false;rotate_direction=0;
+  resetTaskNavigationActivation();
   stop_motion.resetDwell();
   progress_retries=0;progress_initialized=false;resume_after_stop=false;
   trajectory_not_before=latest_goal_time;
@@ -625,6 +666,7 @@ void acceptGoal(const scan_planner::msg::GoalRequest &request)
     return;
   }
   finish_dist=request.has_xy_tolerance?request.xy_tolerance:default_finish_dist;
+  if(request.has_xy_tolerance)task_xy_tolerance=request.xy_tolerance;
   // Normalize admission once: the planner receives this same effective radius,
   // even when its configured fallback differs. Omitted tolerances reset per task.
   current_goal_request.has_xy_tolerance=true;
@@ -675,6 +717,7 @@ void bsplineCallback(const scan_planner::msg::Bspline::ConstSharedPtr &msg)
     return;
   }
 
+  if(task_observation_lease)return;
   const legbot::Time candidate_start(msg->start_time);
   if(execution_failure_sent || navigation_released || goal_stop_latched || turn_active || reverse_active || releasing_action)return;
   if (have_goal_time && (candidate_start.isZero() || candidate_start < trajectory_not_before))
@@ -738,6 +781,7 @@ void odomCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &msg)
     ROS_WARN_THROTTLE(1.0, "[scan_go2_cmd_adapter] Reject invalid odometry sample.");
     return;
   }
+  task_pose_stamp=msg->header.stamp;task_odom_frame=msg->header.frame_id;
   actual_body_pose=msg->pose.pose;
   stop_motion.observe(legbot::Time(msg->header.stamp).toSec(), legbot::Time::now().toSec(),
       msg->header.frame_id, Eigen::Vector3d(p.x,p.y,p.z),
@@ -783,6 +827,7 @@ void beginNormalStop(bool resume)
 
 void resumeNavigation()
 {
+  resetTaskNavigationActivation();
   if(progress_retries>=progress_max_retries) {
     publishNormalStopStatus("progress_exhausted");
     failNavigation(resume_after_stop?"execution_no_progress":"normal_stop_outside_tolerance");return;
@@ -828,8 +873,11 @@ bool safeToBrake(double)
   return forecastFits(measured,{},1.0);
 }
 
+#include "baseline_executor_tasks.inc"
 void cmdCallback(const legbot::TimerEvent &)
 {
+  publishTaskState();
+  if(tickTaskObservation())return;
   if(releasing_action) {
     publishStop();publishActionState(releasing_action->stamp,"await_release");
     if(!release_timeout_reported && (legbot::Time::now()-release_requested_at).toSec()>handoff_timeout) {
@@ -842,19 +890,32 @@ void cmdCallback(const legbot::TimerEvent &)
     }
     return; // timeout reports failure; it never bypasses the release barrier
   }
-  if(navigation_released && !turn_active && !reverse_active) {
+  if(navigation_released && !task_observation_lease && !turn_active && !reverse_active) {
     if(queued_turn) {auto m=std::make_shared<std_msgs::msg::String>(*queued_turn);queued_turn.reset();turnRequestCallback(m);}
     else if(queued_reverse) {auto m=std::make_shared<std_msgs::msg::String>(*queued_reverse);queued_reverse.reset();reverseRequestCallback(m);}
     else if(queued_navigation) {auto m=*queued_navigation;queued_navigation.reset();acceptGoal(m);}
   }
 
+  if(action_stop && (turn_active || reverse_active)) {
+    geometry_msgs::msg::Twist zero;publishSmooth(zero);
+    const auto now=legbot::Time::now();
+    const bool command_zero=last_motion_cmd.linear.x==0. && last_motion_cmd.linear.y==0. && last_motion_cmd.angular.z==0.;
+    if(have_odom && (now-last_odom_time).toSec()<=odom_timeout && command_zero && motion.stopped() &&
+        stop_motion.linear_speed<.06 && stop_motion.angular_speed<.12) {
+      auto terminal=*action_stop;action_stop.reset();
+      if(terminal.success && reverse_active && (odom_pos.head<2>()-(reverse_start+reverse_distance*reverse_direction)).norm()>action_xy_tolerance)
+        terminal={"recovery_stop_outside_tolerance",false};
+      beginActionRelease(turn_active?turn_stamp:reverse_stamp,turn_active,terminal.reason,terminal.success);
+    }
+    return;
+  }
   if ((turn_active || reverse_active) && !recoveryEnabled()) return;
   if (turn_active) {
     const auto now = legbot::Time::now();
     if (!have_odom || (now-last_odom_time).toSec()>odom_timeout) {
       finishTurn("turn_odometry_stale", false); return;
     }
-    if ((odom_pos.head<2>()-turn_start).norm()>0.25) {
+    if ((odom_pos.head<2>()-turn_start).norm()>action_xy_tolerance) {
       finishTurn("turn_position_deviation", false); return;
     }
     if (std::copysign(1.0,turn_angle)*turn_progress >= std::abs(turn_angle)-std::min(0.02,0.1*std::abs(turn_angle))) {
@@ -866,7 +927,7 @@ void cmdCallback(const legbot::TimerEvent &)
     geometry_msgs::msg::Twist cmd;
     cmd.angular.z = std::copysign(std::min(max_vyaw,turn_speed),turn_angle);
     publishExecutionFrozen(true);
-    publishCommand(cmd);
+    publishSmooth(cmd);
     return;
   }
   if (reverse_active)
@@ -881,13 +942,13 @@ void cmdCallback(const legbot::TimerEvent &)
     const double progress = travelled.dot(reverse_direction);
     const Eigen::Vector2d lateral_error=travelled-progress*reverse_direction;
     const double yaw_error = normalizeAngle(reverse_yaw - odom_yaw);
-    if (lateral_error.norm() > (recovery_shift?.06:.15) || std::abs(yaw_error) > 0.30 ||
+    if (lateral_error.norm() > action_xy_tolerance || std::abs(yaw_error) > 0.30 ||
         progress < (recovery_shift?-.03:-.08))
     {
       finishReverse(recovery_shift?"shift_pose_deviation":"reverse_pose_deviation", false);
       return;
     }
-    if (progress >= reverse_distance - (recovery_shift?shift_stop_lead:.04))
+    if ((odom_pos.head<2>()-(reverse_start+reverse_distance*reverse_direction)).norm()<=action_xy_tolerance)
     {
       finishReverse("succeeded",true);return;
     }
@@ -911,7 +972,7 @@ void cmdCallback(const legbot::TimerEvent &)
     } else cmd.linear.x = -std::min(max_vx, reverse_speed);
     cmd.angular.z = clamp(kp_yaw * yaw_error, -0.20, 0.20);
     publishExecutionFrozen(false);
-    publishCommand(cmd);
+    publishSmooth(cmd);
     return;
   }
   if (execution_failure_sent)
@@ -959,19 +1020,26 @@ void cmdCallback(const legbot::TimerEvent &)
       publishExecutionFrozen(false);
       geometry_msgs::msg::Twist zero;
       publishSmooth(zero, true);
+      if(execution_failure_sent)return;
       const auto now = legbot::Time::now();
       if ((now - normal_stop_started).toSec() > normal_stop_timeout) {
         publishNormalStopStatus("timeout");
         failNavigation("normal_stop_timeout");
         return;
       }
-      const bool command_zero=motion.stopped();
-      if (!goal_ack_sent && stop_motion.settled(now.toSec(), command_zero, odom_timeout,
-              normal_stop_linear_speed, normal_stop_angular_speed, normal_stop_stable_seconds))
+      const bool command_zero=motion.stopped() &&
+          last_motion_cmd.linear.x==0. && last_motion_cmd.linear.y==0. && last_motion_cmd.linear.z==0. &&
+          last_motion_cmd.angular.x==0. && last_motion_cmd.angular.y==0. && last_motion_cmd.angular.z==0.;
+      const bool settled=stop_motion.settled(now.toSec(), command_zero, odom_timeout,
+              normal_stop_linear_speed, normal_stop_angular_speed, normal_stop_stable_seconds);
+      // Final arrival is the task tolerance plus a published zero command.
+      // Measured settling remains a recovery/replan handoff condition only.
+      if (!goal_ack_sent && (resume_after_stop?settled:command_zero))
       {
         if(resume_after_stop || goal_xy_distance>finish_dist ||
            (use_goal_z && std::abs(latest_goal_pos.z()-odom_pos.z())>finish_dist_z)) {
-          resumeNavigation();return;
+          if(settled)resumeNavigation();
+          return;
         }
         goal_ack_sent = true;
         geometry_msgs::msg::PoseStamped ack = latest_goal_msg;
@@ -991,7 +1059,7 @@ void cmdCallback(const legbot::TimerEvent &)
   }
 
   // A goal clicked inside the arrival circle needs no new B-spline, but it
-  // still needs the stop acknowledgment above so the RL mode can end.
+  // still needs a zero-command acknowledgment; the RL mode remains active.
   if (!receive_traj)
   {
     publishExecutionFrozen(false);
@@ -1000,6 +1068,9 @@ void cmdCallback(const legbot::TimerEvent &)
     return;
   }
 
+  if(!taskNavigationActivated()) {
+    publishExecutionFrozen(false);geometry_msgs::msg::Twist zero;publishSmooth(zero);return;
+  }
   const double t_near = findNearestTime(traj[0], odom_pos, last_nearest_time, traj_duration);
   last_nearest_time = std::max(last_nearest_time, t_near);
   const double ref_dt=last_motion_cmd_time.isZero()?0.01:
@@ -1133,6 +1204,16 @@ int main(int argc, char **argv)
   legbot::NodeHandle nh("~");
 
   loadParams(nh);
+  initializeTaskNavigationActivation(node,nh);
+  nh.param("execution_state_period",task_state_period,.05);
+  if(!std::isfinite(task_state_period) || task_state_period<=0. || task_state_period>.25)
+    throw std::invalid_argument("execution_state_period must be in (0, 0.25] seconds");
+  task_state_pub=node.advertise<scan_planner::msg::ExecutionState>("/scan/execution_state",10);
+  task_observation_ack=node.advertise<std_msgs::msg::String>("/scan/observation/control_ack",10);
+  task_suspended_pub=node.advertise<std_msgs::msg::String>("/scan/navigation_suspended",10);
+  task_resume_pub=node.advertise<std_msgs::msg::String>("/scan/navigation_resume",10);
+  task_resumed_pub=node.advertise<std_msgs::msg::String>("/scan/navigation_resumed",10);
+  task_observation_sub=node.subscribe("/scan/observation/control",10,taskObservationControl);
 
   native_completed_sub=node.subscribe("/scan/goal_completed",10,nativeCompletedCallback);
   navigation_failure_sub=node.subscribe("/scan/goal_plan_failed",10,navigationFailureCallback);
@@ -1175,6 +1256,8 @@ int main(int argc, char **argv)
       "/scan/recovery_turn_result", 10);
   recovery_state_pub = node.advertise<std_msgs::msg::String>(
       "/scan/recovery_action_state", 10);
+  task_tolerance_sub=legbot::node()->create_subscription<std_msgs::msg::Float64>("/scan/task_xy_tolerance",rclcpp::QoS(1).transient_local(),
+      [](std_msgs::msg::Float64::ConstSharedPtr m){if(scan_planner::validTaskPositionTolerance(m->data))task_xy_tolerance=m->data;});
   cmd_timer = node.createTimer(legbot::Duration(0.01), cmdCallback);
 
   ROS_INFO("[scan_go2_cmd_adapter] ready. bspline=/scan/planning/bspline odom=%s",
@@ -1186,6 +1269,13 @@ int main(int argc, char **argv)
   // otherwise outlive the function-local node during process static teardown.
   cmd_timer.stop();
   cmd_timer.handle.reset();
+  task_observation_sub.shutdown();
+  task_navigation_activation_sub.shutdown();
+  task_state_pub.shutdown();
+  task_observation_ack.shutdown();
+  task_suspended_pub.shutdown();
+  task_resume_pub.shutdown();
+  task_resumed_pub.shutdown();
   bspline_sub.shutdown();
   path_request_sub.shutdown();
   goal_sub.shutdown();

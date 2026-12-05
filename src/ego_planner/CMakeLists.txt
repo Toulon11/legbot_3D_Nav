@@ -20,7 +20,9 @@ find_package(cv_bridge REQUIRED)
 find_package(pcl_conversions REQUIRED)
 find_package(pcl_ros REQUIRED)
 find_package(legbot_runtime REQUIRED)
-rosidl_generate_interfaces(${PROJECT_NAME} "msg/Bspline.msg" "msg/DataDisp.msg" DEPENDENCIES std_msgs geometry_msgs builtin_interfaces)
+rosidl_generate_interfaces(${PROJECT_NAME} "msg/Bspline.msg" "msg/DataDisp.msg"
+  "msg/TaskRequest.msg" "msg/TaskEvent.msg"
+  DEPENDENCIES std_msgs geometry_msgs builtin_interfaces nav_msgs)
 rosidl_get_typesupport_target(typesupport ${PROJECT_NAME} rosidl_typesupport_cpp)
 include_directories(algorithm/plan_manage/include algorithm/plan_env/include algorithm/path_searching/include algorithm/bspline_opt/include algorithm/traj_utils/include ${EIGEN3_INCLUDE_DIRS} ${PCL_INCLUDE_DIRS} ${OpenCV_INCLUDE_DIRS})
 add_executable(ego_planner_node algorithm/plan_manage/src/ego_planner_node.cpp algorithm/plan_manage/src/ego_replan_fsm.cpp algorithm/plan_manage/src/planner_manager.cpp algorithm/plan_env/src/grid_map.cpp algorithm/plan_env/src/raycast.cpp algorithm/path_searching/src/dyn_a_star.cpp algorithm/bspline_opt/src/uniform_bspline.cpp algorithm/bspline_opt/src/bspline_optimizer.cpp algorithm/bspline_opt/src/gradient_descent_optimizer.cpp algorithm/traj_utils/src/planning_visualization.cpp algorithm/traj_utils/src/polynomial_traj.cpp)
@@ -30,4 +32,22 @@ add_executable(traj_server algorithm/plan_manage/src/traj_server.cpp algorithm/b
 ament_target_dependencies(traj_server rclcpp std_msgs geometry_msgs nav_msgs sensor_msgs visualization_msgs tf2 tf2_ros tf2_geometry_msgs message_filters cv_bridge pcl_conversions pcl_ros legbot_runtime)
 target_link_libraries(traj_server "${typesupport}" ${PCL_LIBRARIES} ${OpenCV_LIBRARIES})
 install(TARGETS ego_planner_node traj_server DESTINATION lib/${PROJECT_NAME})
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(ego_body_collision_test test_body_collision.cpp
+    algorithm/plan_env/src/grid_map.cpp algorithm/plan_env/src/raycast.cpp
+    algorithm/bspline_opt/src/uniform_bspline.cpp algorithm/bspline_opt/src/bspline_optimizer.cpp
+    algorithm/path_searching/src/dyn_a_star.cpp)
+  target_compile_options(ego_body_collision_test PRIVATE -UNDEBUG)
+  ament_target_dependencies(ego_body_collision_test rclcpp std_msgs geometry_msgs nav_msgs sensor_msgs visualization_msgs tf2 tf2_ros tf2_geometry_msgs message_filters cv_bridge pcl_conversions pcl_ros legbot_runtime)
+  target_link_libraries(ego_body_collision_test ${PCL_LIBRARIES} ${OpenCV_LIBRARIES})
+  add_test(NAME ego_body_collision COMMAND ego_body_collision_test)
+  set_tests_properties(ego_body_collision PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+  add_executable(ego_reference_entry_test test_reference_entry.cpp algorithm/traj_utils/src/polynomial_traj.cpp)
+  target_compile_options(ego_reference_entry_test PRIVATE -UNDEBUG)
+  add_test(NAME ego_reference_entry COMMAND ego_reference_entry_test)
+  add_executable(ego_sparse_reference_test test_sparse_reference.cpp algorithm/traj_utils/src/polynomial_traj.cpp)
+  target_compile_options(ego_sparse_reference_test PRIVATE -UNDEBUG)
+  add_test(NAME ego_sparse_reference COMMAND ego_sparse_reference_test)
+endif()
 ament_package()

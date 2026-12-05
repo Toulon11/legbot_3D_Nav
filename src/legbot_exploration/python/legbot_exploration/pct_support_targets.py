@@ -79,7 +79,7 @@ class SupportTargets:
                 d=math.hypot(px-base[0],py-base[1])
                 if d<minimum_distance or (radius is not None and d>radius):continue
                 for k,h,sid,cost in rows:
-                    if low<=h<=high:
+                    if low<=h<=high and not self.map.known_support_drop((k,x,y)):
                         choices.append((d,cost,-h,(float(px),float(py),h),k))
         if not prefer_ascent:return sorted(choices)[:limit]
         # Dense high rails/risers must not consume the entire bounded pool.

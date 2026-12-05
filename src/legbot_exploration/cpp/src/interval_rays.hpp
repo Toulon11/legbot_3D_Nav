@@ -5,8 +5,47 @@
 #include <set>
 #include <limits>
 #include <cmath>
+#include <cstdint>
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
+
+// Sorted indices downloaded from a bounded CUDA workspace. Only immutable
+// per-frame evidence is compressed here, outside Python's per-voxel loops.
+inline std::map<std::pair<int,int>,std::vector<std::pair<int,int>>> compress_free_voxels(
+    pybind11::array_t<std::int64_t,pybind11::array::c_style|pybind11::array::forcecast> indices,
+    std::array<int,3> low,std::array<int,3> shape,std::size_t max_voxels) {
+  if(indices.ndim()!=1 || !max_voxels || shape[0]<1 || shape[1]<1 || shape[2]<1)
+    throw std::invalid_argument("pct_invalid_ray_configuration");
+  if(static_cast<std::size_t>(indices.size())>max_voxels)throw std::invalid_argument("pct_free_voxel_limit");
+  std::int64_t size=1;
+  for(int i=0;i<3;++i) {
+    if(size>std::numeric_limits<std::int64_t>::max()/shape[i] ||
+       static_cast<std::int64_t>(low[i])+shape[i]-1>std::numeric_limits<int>::max())
+      throw std::invalid_argument("pct_ray_coordinate_limit");
+    size*=shape[i];
+  }
+  auto values=indices.unchecked<1>();
+  std::map<std::pair<int,int>,std::vector<std::pair<int,int>>> result;
+  pybind11::gil_scoped_release release;
+  std::int64_t previous=-1;
+  auto column=result.end();
+  for(pybind11::ssize_t i=0;i<indices.size();++i) {
+    const auto id=values(i);
+    if(id<=previous || id<0 || id>=size)throw std::invalid_argument("pct_invalid_ray_indices");
+    previous=id;
+    const auto xy=id/shape[2];
+    const int z=low[2]+id%shape[2];
+    const std::pair<int,int> key{low[0]+static_cast<int>(xy/shape[1]),low[1]+static_cast<int>(xy%shape[1])};
+    // Linear indices are ordered by XY then Z. Look up/insert once per column,
+    // not once for every free voxel downloaded from the device.
+    if(column==result.end() || column->first!=key)
+      column=result.emplace_hint(result.end(),key,std::vector<std::pair<int,int>>{});
+    auto &spans=column->second;
+    if(!spans.empty() && z==spans.back().second+1)spans.back().second=z;
+    else spans.emplace_back(z,z);
+  }
+  return result;
+}
 
 // Free evidence is traced from an actual, timestamp-matched sensor origin.
 // A range cap truncates evidence; it does not create an unobserved ceiling.

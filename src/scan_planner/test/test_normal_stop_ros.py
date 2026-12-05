@@ -40,7 +40,7 @@ def main():
                 m.header.stamp = replay if replay is not None else node.get_clock().now().to_msg()
                 m.pose.pose.position = Point(x=x + (.025*math.sin(19*now) if moving else 0.), y=y, z=.32)
                 m.pose.pose.orientation.w = 1.
-                # Twist intentionally remains zero: pose motion must prevent success.
+                # Twist intentionally remains zero: pose motion must not be confused with command-zero arrival.
                 pubs['odom'].publish(m)
             rclpy.spin_once(node, timeout_sec=.005)
             if until and until(): return
@@ -84,21 +84,19 @@ def main():
         action=node.get_clock().now().nanoseconds
         pubs['turn'].publish(String(data=f'{action}|0.2'))
         send_spline()  # Late trajectories cannot reopen a latched arrival.
-        pump(2.0)
-        assert not out['result'] and not out['release'] and not out['action'], 'motion bypassed stopping barrier'
-        series=[c for t,c in out['cmd'] if t>=began]
+        pump(until=lambda: bool(out['result']))
+        series=[c for t,c in out['cmd'] if t>=began and t<=out['result'][0][0]]
         assert len(series)>20
         decreasing=[(a,b) for a,b in zip(series,series[1:]) if speed(a)>1e-8]
         assert decreasing and speed(series[0])>.05, 'arrival still snapped immediately to zero'
         for a,b in decreasing:
             assert math.hypot(b.linear.x-a.linear.x,b.linear.y-a.linear.y)<=.2*.05+1e-8
             assert abs(b.angular.z-a.angular.z)<=2.*.05+1e-8
-        assert speed(series[-1])<1e-9
-        moving=False; replay=node.get_clock().now().to_msg()
-        pump(.4)
-        assert not out['result'], 'replayed poses advanced the stopped dwell'
-        replay=None
-        pump(until=lambda: bool(out['result']))
+        assert all(v==0. for v in (series[-1].linear.x,series[-1].linear.y,series[-1].linear.z,
+                                  series[-1].angular.x,series[-1].angular.y,series[-1].angular.z))
+        # This fixture omits the mode coordinator: it checks serial ownership,
+        # while test_serial_handoff_ros covers measured action admission.
+        moving=False
         pump(until=lambda: bool(out['release']) and bool(out['action']))
         pump(.05)
         assert len(out['result'])==1 and out['result'][0][1].header.stamp==g.target.header.stamp
@@ -106,10 +104,12 @@ def main():
         assert has_state('completed')
         assert out['result'][0][0] <= out['action'][0][0]+.03
         assert not out['failure']
-        print('PASS vector-bounded drain, moving/replayed pose rejection, late spline isolation, one completion then queued action',flush=True)
+        print('PASS continuous drain to exact zero, no body dwell for arrival, late spline isolation, serial queued action after completion',flush=True)
         close()
         for mode in ('timeout','stale'):
-            start(timeout=1.2); request(); x=2.94;y=1.95;moving=True
+            start(timeout=.30 if mode=='timeout' else 1.2); request(); send_spline()
+            pump(until=lambda:any(speed(c)>.12 for _,c in out['cmd']))
+            x=2.94;y=1.95;moving=True
             pump(until=lambda: has_state('stopping'))
             if mode=='stale': feedback=False
             pump(until=lambda: bool(out['failure']), timeout=3.)

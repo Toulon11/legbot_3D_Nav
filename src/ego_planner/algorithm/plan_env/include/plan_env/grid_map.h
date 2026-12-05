@@ -3,6 +3,7 @@
 
 #include <Eigen/Eigen>
 #include <Eigen/StdVector>
+#include <plan_env/body_collision.h>
 #include <cv_bridge/cv_bridge.hpp>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <iostream>
@@ -56,6 +57,8 @@ struct MappingParameters {
   Eigen::Vector3d robot_clearance_;
   double resolution_, resolution_inv_;
   double obstacles_inflation_;
+  bool body_aware_collision_ = false;
+  double body_radius_ = 0., preferred_clearance_ = 0.;
   string frame_id_;
   int pose_type_;
 
@@ -159,6 +162,15 @@ public:
   inline int getOccupancy(Eigen::Vector3d pos);
   inline int getOccupancy(Eigen::Vector3i id);
   inline int getInflateOccupancy(Eigen::Vector3d pos);
+  double bodyClearanceXY(const Eigen::Vector3d& pos, double extra,
+                         Eigen::Vector3d& gradient);
+  double preferredClearance() const { return mp_.preferred_clearance_; }
+  bool bodyAware() const { return mp_.body_aware_collision_; }
+  bool observationFresh(double limit) const {
+    if (map_stamp_.sec == 0 && map_stamp_.nanosec == 0) return false;
+    const double age = (legbot::Time::now()-legbot::Time(map_stamp_)).toSec();
+    return age >= -.05 && age <= limit;
+  }
 
   inline void boundIndex(Eigen::Vector3i& id);
   inline bool isUnknown(const Eigen::Vector3i& id);
@@ -188,6 +200,7 @@ public:
 private:
   MappingParameters mp_;
   MappingData md_;
+  builtin_interfaces::msg::Time map_stamp_;
   legbot_tf::TransformListener tf_listener_;
   // get depth image and camera pose
   void depthPoseCallback(const sensor_msgs::msg::Image::ConstSharedPtr& img,
@@ -323,7 +336,12 @@ inline int GridMap::getOccupancy(Eigen::Vector3d pos) {
 
 inline int GridMap::getInflateOccupancy(Eigen::Vector3d pos) {
   //判断是否在障碍物中
+  if (!pos.allFinite()) return -1;
   if (!isInMap(pos)) return -1;
+  if (mp_.body_aware_collision_) {
+    Eigen::Vector3d gradient;
+    return bodyClearanceXY(pos, 0., gradient) <= 0. ? 1 : 0;
+  }
 
   Eigen::Vector3i id;
   posToIndex(pos, id);

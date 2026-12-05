@@ -54,6 +54,7 @@ class ExplorationPolicy {
   std::optional<Point> cross_deferred_pose_;
   bool cross_deferred_checked_=false,cross_deferred_scan_blocked_=false,cross_deferred_feet_stable_=false;
   bool cross_priority_pending_=false;
+  int cross_priority_rounds_=0;
   bool floor_complete_=false;
   // Explicit ordinary-exploration lifetime, independent of climb state and
   // height-band numbering. Recorder maps its height to an independent floor.
@@ -117,10 +118,25 @@ class RecoveryController {
     double motion_yaw=0., result_at=0.;
     bool cross_layer=false, replan=false,platform_shift=false;
     bool unsafe_start=false, delegation_started=false;
+    int startup_delegate_failures=0;
+    bool scan_stance_blocked=false; // SCAN origin may be blocked even when PCT start is valid.
+    bool scan_managed=false; // Recovery transaction needs no PCT read/admission.
+    bool local_goal_delegated=false; // One backend-owned transaction, no outer retry reset.
+    bool escape_completed=false;
     bool navigation=false; // Preserve a generic final target across recovery actions.
     int floor_attempt=0;
     const char *floor_failure="floor_disconnected";
     std::string selection_policy;
+    std::uint64_t escape_pending=0;
+    Point escape_origin{};
+    double escape_yaw=0.,escape_requested=0.;
+    int escape_attempts=0;
+    bool escape_reply=false;
+    std::optional<Point> escape_target;
+    std::string escape_reason;
+    std::vector<Point> escape_tried;
+    std::optional<std::uint64_t> escape_signature;
+    double escape_retry_at=0.;
   };
 
   void reset();

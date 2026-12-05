@@ -17,6 +17,16 @@ void GridMap::initMap(legbot::NodeHandle &nh)
   node_.param("grid_map/local_update_range_y", mp_.local_update_range_(1), -1.0);
   node_.param("grid_map/local_update_range_z", mp_.local_update_range_(2), -1.0);
   node_.param("grid_map/obstacles_inflation", mp_.obstacles_inflation_, -1.0);
+  node_.param("grid_map/body_aware_collision", mp_.body_aware_collision_, false);
+  double radius, margin;
+  node_.param("robot_radius", radius, .35);
+  node_.param("waypoint_safety_margin", margin, .05);
+  node_.param("grid_map/preferred_clearance", mp_.preferred_clearance_, .15);
+  mp_.body_radius_ = radius + margin;
+  if (!std::isfinite(radius) || !std::isfinite(margin) || radius <= 0. || margin < 0. ||
+      !std::isfinite(mp_.preferred_clearance_) || mp_.preferred_clearance_ < 0.)
+    throw std::invalid_argument("invalid EGO robot collision geometry");
+  if (!mp_.body_aware_collision_) mp_.preferred_clearance_ = 0.;
   node_.param("grid_map/robot_clearance_x", mp_.robot_clearance_(0), 0.0);
   node_.param("grid_map/robot_clearance_y", mp_.robot_clearance_(1), 0.0);
   node_.param("grid_map/robot_clearance_z", mp_.robot_clearance_(2), 0.0);
@@ -177,6 +187,8 @@ void GridMap::resetBuffer(Eigen::Vector3d min_pos, Eigen::Vector3d max_pos)
       for (int z = min_id(2); z <= max_id(2); ++z)
       {
         md_.occupancy_buffer_inflate_[toAddress(x, y, z)] = 0;
+        if (mp_.body_aware_collision_)
+          md_.occupancy_buffer_[toAddress(x, y, z)] = mp_.clamp_min_log_ - mp_.unknown_flag_;
       }
 }
 
@@ -795,6 +807,7 @@ void GridMap::cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr 
     return;
 
   // 根据相机位置和局部更新范围重置缓冲区
+  map_stamp_ = img->header.stamp;
   this->resetBuffer(md_.camera_pos_ - mp_.local_update_range_,
                     md_.camera_pos_ + mp_.local_update_range_);
 
@@ -824,6 +837,12 @@ void GridMap::cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr 
     pt = latest_cloud.points[i];
     const legbot_tf::Point mapped_point = cloud_to_map * legbot_tf::Point(pt.x, pt.y, pt.z);
     p3d = Eigen::Vector3d(mapped_point.x(), mapped_point.y(), mapped_point.z());
+    if (!p3d.allFinite()) continue;
+    // Filter physical self returns BEFORE inflation, never erase a wall's
+    // inflated contribution just because the body has approached that wall.
+    if (mp_.body_aware_collision_ && (mp_.robot_clearance_.array() > 0.).all() &&
+        ((p3d - md_.camera_pos_).array() / mp_.robot_clearance_.array()).square().sum() < 1.)
+      continue;
 
     /* point inside update range */
     Eigen::Vector3d devi = p3d - md_.camera_pos_;
@@ -832,7 +851,14 @@ void GridMap::cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr 
     if (fabs(devi(0)) < mp_.local_update_range_(0) && fabs(devi(1)) < mp_.local_update_range_(1) &&
         fabs(devi(2)) < mp_.local_update_range_(2))
     {
-
+      if (mp_.body_aware_collision_) {
+        Eigen::Vector3i hit;
+        posToIndex(p3d, hit);
+        if (!isInMap(hit)) continue;
+        // De-duplicate voxel hits before native visualization inflation.
+        if (md_.occupancy_buffer_[toAddress(hit)] > mp_.min_occupancy_log_) continue;
+        md_.occupancy_buffer_[toAddress(hit)] = mp_.clamp_max_log_;
+      }
       /* inflate the point */
       for (int x = -inf_step; x <= inf_step; ++x)
         for (int y = -inf_step; y <= inf_step; ++y)
@@ -884,6 +910,7 @@ void GridMap::cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr 
 
 void GridMap::clearRobotFootprint()
 {
+  if (mp_.body_aware_collision_) return;
   if (!md_.has_odom_ || (mp_.robot_clearance_.array() <= 0.0).any())
     return;
 
@@ -909,6 +936,43 @@ void GridMap::clearRobotFootprint()
         md_.occupancy_buffer_[address] = mp_.clamp_min_log_ - mp_.unknown_flag_;
         md_.occupancy_buffer_inflate_[address] = 0;
       }
+}
+
+double GridMap::bodyClearanceXY(const Eigen::Vector3d& pos, double extra,
+                                Eigen::Vector3d& gradient)
+{
+  gradient.setZero();
+  if (!pos.allFinite() || !isInMap(pos)) return -mp_.body_radius_;
+  Eigen::Vector3i centre;
+  posToIndex(pos, centre);
+  const double reach = mp_.body_radius_ + extra;
+  const int steps = static_cast<int>(std::ceil(reach / mp_.resolution_)) + 1;
+  double nearest = reach + 1e-9;
+  for (int axis = 0; axis < 2; ++axis) {
+    const double low = pos[axis]-mp_.map_min_boundary_[axis];
+    const double high = mp_.map_max_boundary_[axis]-pos[axis];
+    if (std::min(low,high) < nearest) {
+      nearest = std::min(low,high);gradient.setZero();gradient[axis] = low < high ? 1. : -1.;
+    }
+  }
+  // Native cloud integration uses z +/- one voxel. Do not grow this by the
+  // horizontal radius, and do not import PCT support or floor evidence.
+  for (int x = std::max(0, centre.x()-steps); x <= std::min(mp_.map_voxel_num_.x()-1, centre.x()+steps); ++x)
+    for (int y = std::max(0, centre.y()-steps); y <= std::min(mp_.map_voxel_num_.y()-1, centre.y()+steps); ++y) {
+      Eigen::Vector3d voxel;
+      indexToPos(Eigen::Vector3i(x,y,centre.z()), voxel);
+      Eigen::Vector3d direction;
+      const double distance = ego_planner::voxelDistanceXY(pos, voxel, mp_.resolution_, direction);
+      if (distance >= nearest) continue;
+      for (int z = std::max(0, centre.z()-1); z <= std::min(mp_.map_voxel_num_.z()-1, centre.z()+1); ++z)
+        if (md_.occupancy_buffer_[toAddress(x,y,z)] > mp_.min_occupancy_log_) {
+          nearest = distance;
+          gradient = direction;
+          if (extra == 0. && nearest <= mp_.body_radius_) return nearest - mp_.body_radius_;
+          break;
+        }
+    }
+  return nearest - mp_.body_radius_;
 }
 
 void GridMap::publishMap()
@@ -954,6 +1018,7 @@ void GridMap::publishMap()
   sensor_msgs::msg::PointCloud2 cloud_msg;
 
   pcl::toROSMsg(cloud, cloud_msg);
+  cloud_msg.header.stamp = map_stamp_;
   map_pub_.publish(cloud_msg);
 }
 
@@ -1003,6 +1068,7 @@ void GridMap::publishMapInflate(bool all_info)
   sensor_msgs::msg::PointCloud2 cloud_msg;
 
   pcl::toROSMsg(cloud, cloud_msg);
+  cloud_msg.header.stamp = map_stamp_;
   map_inf_pub_.publish(cloud_msg);
 
   // ROS_INFO("pub map");

@@ -15,6 +15,7 @@ def setup(context):
     trial=int(override) if override else p['trial_id']
     if not 1<=trial<=p['repetitions']:raise ValueError('trial_id outside protocol repetition range')
     arguments={
+        'local_backend':'scan',
         'world':os.path.join(share('legbot_bringup'),'worlds',p['world']),
         'localization_source':p['localization_source'],
         'record_metrics':'true','metrics_protocol_file':path,'metrics_trial_id':str(trial),
@@ -31,7 +32,9 @@ def setup(context):
         'scan_robot_radius':str(p['scan_robot_radius']),
         'robot_radius':str(p['scan_robot_radius']),
         'robot_reference_height':str(p['robot_reference_height']),
-        'scan_max_vel':str(p['scan_max_vel']),'scan_max_acc':str(p['scan_max_acc']),
+        'scan_max_vel':str(p['scan_max_vel']),
+        'scan_max_vy':str(p.get('scan_max_lateral_vel',p['scan_max_vel'])),
+        'scan_max_yaw_rate':str(p.get('scan_max_yaw_rate',1.0)),'scan_max_acc':str(p['scan_max_acc']),
         'mapping_resolution':str(p['map_resolution']),
         'scan_map_resolution':str(p['scan_map_resolution']),
         'scan_execution_profile':p['scan_execution_profile'],
@@ -49,7 +52,7 @@ def setup(context):
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument('protocol_file',default_value=os.path.join(share('legbot_exploration'),'config','paper_benchmark.json')),
+        DeclareLaunchArgument('protocol_file',default_value=os.path.join(share('legbot_scan_bringup'),'config','paper_benchmark.json')),
         DeclareLaunchArgument('pct_compare_wait_budget',default_value='3.0'),
         DeclareLaunchArgument('trial_id',default_value='',description='Empty: read trial_id from the protocol configuration'),
         DeclareLaunchArgument('result_directory',default_value=''),

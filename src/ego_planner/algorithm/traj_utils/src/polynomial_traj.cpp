@@ -1,4 +1,6 @@
 #include <iostream>
+#include <Eigen/SparseLU>
+#include <stdexcept>
 #include <traj_utils/polynomial_traj.h>
 
 PolynomialTraj PolynomialTraj::minSnapTraj(const Eigen::MatrixXd &Pos, const Eigen::Vector3d &start_vel,
@@ -6,6 +8,11 @@ PolynomialTraj PolynomialTraj::minSnapTraj(const Eigen::MatrixXd &Pos, const Eig
                                            const Eigen::Vector3d &end_acc, const Eigen::VectorXd &Time)
 {
   int seg_num = Time.size();
+  if (seg_num < 2 || Pos.rows() != 3 || Pos.cols() != seg_num + 1 ||
+      !Pos.allFinite() || !Time.allFinite() || (Time.array() <= 0.).any())
+    throw std::invalid_argument("invalid minimum-jerk reference");
+  using Sparse = Eigen::SparseMatrix<double>;
+  using Triplet = Eigen::Triplet<double>;
   Eigen::MatrixXd poly_coeff(seg_num, 3 * 6);
   Eigen::VectorXd Px(6 * seg_num), Py(6 * seg_num), Pz(6 * seg_num);
 
@@ -58,7 +65,10 @@ PolynomialTraj PolynomialTraj::minSnapTraj(const Eigen::MatrixXd &Pos, const Eig
 
   /* ---------- Mapping Matrix A ---------- */
   Eigen::MatrixXd Ab;
-  Eigen::MatrixXd A = Eigen::MatrixXd::Zero(seg_num * 6, seg_num * 6);
+  // A is block diagonal. Invert only its independent 6x6 blocks; keep
+  // the original polynomial objective, waypoint and derivative constraints.
+  std::vector<Triplet> inverse_blocks;
+  inverse_blocks.reserve(seg_num * 36);
 
   for (int k = 0; k < seg_num; k++)
   {
@@ -69,38 +79,43 @@ PolynomialTraj PolynomialTraj::minSnapTraj(const Eigen::MatrixXd &Pos, const Eig
       for (int j = i; j < 6; j++)
         Ab(2 * i + 1, j) = Factorial(j) / Factorial(j - i) * pow(Time(k), j - i);
     }
-    A.block(k * 6, k * 6, 6, 6) = Ab;
+    const Eigen::Matrix<double,6,6> inverse = Ab.inverse();
+    for (int i=0;i<6;++i) for (int j=0;j<6;++j)
+      if (inverse(i,j)!=0.) inverse_blocks.emplace_back(k*6+i,k*6+j,inverse(i,j));
   }
 
+  Sparse Ainv(seg_num*6,seg_num*6);
+  Ainv.setFromTriplets(inverse_blocks.begin(),inverse_blocks.end());
+
   /* ---------- Produce Selection Matrix C' ---------- */
-  Eigen::MatrixXd Ct, C;
+  Sparse Ct, C;
 
   num_f = 2 * seg_num + 4; // 3 + 3 + (seg_num - 1) * 2 = 2m + 4
   num_p = 2 * seg_num - 2; //(seg_num - 1) * 2 = 2m - 2
   num_d = 6 * seg_num;
-  Ct = Eigen::MatrixXd::Zero(num_d, num_f + num_p);
-  Ct(0, 0) = 1;
-  Ct(2, 1) = 1;
-  Ct(4, 2) = 1; // stack the start point
-  Ct(1, 3) = 1;
-  Ct(3, 2 * seg_num + 4) = 1;
-  Ct(5, 2 * seg_num + 5) = 1;
+  Ct.resize(num_d, num_f + num_p);
+  Ct.coeffRef(0, 0) = 1;
+  Ct.coeffRef(2, 1) = 1;
+  Ct.coeffRef(4, 2) = 1; // stack the start point
+  Ct.coeffRef(1, 3) = 1;
+  Ct.coeffRef(3, 2 * seg_num + 4) = 1;
+  Ct.coeffRef(5, 2 * seg_num + 5) = 1;
 
-  Ct(6 * (seg_num - 1) + 0, 2 * seg_num + 0) = 1;
-  Ct(6 * (seg_num - 1) + 1, 2 * seg_num + 1) = 1; // Stack the end point
-  Ct(6 * (seg_num - 1) + 2, 4 * seg_num + 0) = 1;
-  Ct(6 * (seg_num - 1) + 3, 2 * seg_num + 2) = 1; // Stack the end point
-  Ct(6 * (seg_num - 1) + 4, 4 * seg_num + 1) = 1;
-  Ct(6 * (seg_num - 1) + 5, 2 * seg_num + 3) = 1; // Stack the end point
+  Ct.coeffRef(6 * (seg_num - 1) + 0, 2 * seg_num + 0) = 1;
+  Ct.coeffRef(6 * (seg_num - 1) + 1, 2 * seg_num + 1) = 1; // Stack the end point
+  Ct.coeffRef(6 * (seg_num - 1) + 2, 4 * seg_num + 0) = 1;
+  Ct.coeffRef(6 * (seg_num - 1) + 3, 2 * seg_num + 2) = 1; // Stack the end point
+  Ct.coeffRef(6 * (seg_num - 1) + 4, 4 * seg_num + 1) = 1;
+  Ct.coeffRef(6 * (seg_num - 1) + 5, 2 * seg_num + 3) = 1; // Stack the end point
 
   for (int j = 2; j < seg_num; j++)
   {
-    Ct(6 * (j - 1) + 0, 2 + 2 * (j - 1) + 0) = 1;
-    Ct(6 * (j - 1) + 1, 2 + 2 * (j - 1) + 1) = 1;
-    Ct(6 * (j - 1) + 2, 2 * seg_num + 4 + 2 * (j - 2) + 0) = 1;
-    Ct(6 * (j - 1) + 3, 2 * seg_num + 4 + 2 * (j - 1) + 0) = 1;
-    Ct(6 * (j - 1) + 4, 2 * seg_num + 4 + 2 * (j - 2) + 1) = 1;
-    Ct(6 * (j - 1) + 5, 2 * seg_num + 4 + 2 * (j - 1) + 1) = 1;
+    Ct.coeffRef(6 * (j - 1) + 0, 2 + 2 * (j - 1) + 0) = 1;
+    Ct.coeffRef(6 * (j - 1) + 1, 2 + 2 * (j - 1) + 1) = 1;
+    Ct.coeffRef(6 * (j - 1) + 2, 2 * seg_num + 4 + 2 * (j - 2) + 0) = 1;
+    Ct.coeffRef(6 * (j - 1) + 3, 2 * seg_num + 4 + 2 * (j - 1) + 0) = 1;
+    Ct.coeffRef(6 * (j - 1) + 4, 2 * seg_num + 4 + 2 * (j - 2) + 1) = 1;
+    Ct.coeffRef(6 * (j - 1) + 5, 2 * seg_num + 4 + 2 * (j - 1) + 1) = 1;
   }
 
   C = Ct.transpose();
@@ -110,7 +125,7 @@ PolynomialTraj PolynomialTraj::minSnapTraj(const Eigen::MatrixXd &Pos, const Eig
   Eigen::VectorXd Dz1 = C * Dz;
 
   /* ---------- minimum snap matrix ---------- */
-  Eigen::MatrixXd Q = Eigen::MatrixXd::Zero(seg_num * 6, seg_num * 6);
+  Sparse Q(seg_num * 6, seg_num * 6);
 
   for (int k = 0; k < seg_num; k++)
   {
@@ -118,45 +133,33 @@ PolynomialTraj PolynomialTraj::minSnapTraj(const Eigen::MatrixXd &Pos, const Eig
     {
       for (int j = 3; j < 6; j++)
       {
-        Q(k * 6 + i, k * 6 + j) =
+        Q.coeffRef(k * 6 + i, k * 6 + j) =
             i * (i - 1) * (i - 2) * j * (j - 1) * (j - 2) / (i + j - 5) * pow(Time(k), (i + j - 5));
       }
     }
   }
 
-  /* ---------- R matrix ---------- */
-  Eigen::MatrixXd R = C * A.transpose().inverse() * Q * A.inverse() * Ct;
-
-  Eigen::VectorXd Dxf(2 * seg_num + 4), Dyf(2 * seg_num + 4), Dzf(2 * seg_num + 4);
-
-  Dxf = Dx1.segment(0, 2 * seg_num + 4);
-  Dyf = Dy1.segment(0, 2 * seg_num + 4);
-  Dzf = Dz1.segment(0, 2 * seg_num + 4);
-
-  Eigen::MatrixXd Rff(2 * seg_num + 4, 2 * seg_num + 4);
-  Eigen::MatrixXd Rfp(2 * seg_num + 4, 2 * seg_num - 2);
-  Eigen::MatrixXd Rpf(2 * seg_num - 2, 2 * seg_num + 4);
-  Eigen::MatrixXd Rpp(2 * seg_num - 2, 2 * seg_num - 2);
-
-  Rff = R.block(0, 0, 2 * seg_num + 4, 2 * seg_num + 4);
-  Rfp = R.block(0, 2 * seg_num + 4, 2 * seg_num + 4, 2 * seg_num - 2);
-  Rpf = R.block(2 * seg_num + 4, 0, 2 * seg_num - 2, 2 * seg_num + 4);
-  Rpp = R.block(2 * seg_num + 4, 2 * seg_num + 4, 2 * seg_num - 2, 2 * seg_num - 2);
-
-  /* ---------- close form solution ---------- */
-
-  Eigen::VectorXd Dxp(2 * seg_num - 2), Dyp(2 * seg_num - 2), Dzp(2 * seg_num - 2);
-  Dxp = -(Rpp.inverse() * Rfp.transpose()) * Dxf;
-  Dyp = -(Rpp.inverse() * Rfp.transpose()) * Dyf;
-  Dzp = -(Rpp.inverse() * Rfp.transpose()) * Dzf;
-
-  Dx1.segment(2 * seg_num + 4, 2 * seg_num - 2) = Dxp;
-  Dy1.segment(2 * seg_num + 4, 2 * seg_num - 2) = Dyp;
-  Dz1.segment(2 * seg_num + 4, 2 * seg_num - 2) = Dzp;
-
-  Px = (A.inverse() * Ct) * Dx1;
-  Py = (A.inverse() * Ct) * Dy1;
-  Pz = (A.inverse() * Ct) * Dz1;
+  // The free waypoint velocity/acceleration Hessian is sparse. Factor it
+  // once for all three axes instead of repeatedly inverting dense matrices.
+  const Sparse mapping = Ainv * Ct;
+  const Sparse R = mapping.transpose() * Q * mapping;
+  const Sparse Rpp = R.block(num_f,num_f,num_p,num_p);
+  const Sparse Rpf = R.block(num_f,0,num_p,num_f);
+  Eigen::MatrixXd fixed(num_f,3);
+  fixed << Dx1.head(num_f), Dy1.head(num_f), Dz1.head(num_f);
+  Eigen::SparseLU<Sparse> solver;
+  solver.compute(Rpp);
+  if (solver.info()!=Eigen::Success)
+    throw std::runtime_error("minimum-jerk factorization failed");
+  const Eigen::MatrixXd free = solver.solve(Eigen::MatrixXd(-Rpf * fixed));
+  if (solver.info()!=Eigen::Success || !free.allFinite())
+    throw std::runtime_error("minimum-jerk solve failed");
+  Dx1.tail(num_p)=free.col(0);Dy1.tail(num_p)=free.col(1);Dz1.tail(num_p)=free.col(2);
+  Px = mapping * Dx1;
+  Py = mapping * Dy1;
+  Pz = mapping * Dz1;
+  if (!Px.allFinite() || !Py.allFinite() || !Pz.allFinite())
+    throw std::runtime_error("nonfinite minimum-jerk coefficients");
 
   for (int i = 0; i < seg_num; i++)
   {

@@ -1,6 +1,7 @@
 """Batch connectivity and physical aliases against independent graph walks."""
 from collections import deque
 import unittest
+import numpy as np
 
 from legbot_exploration.fixed_layer_map import FixedLayerMap, MapSettings
 from legbot_exploration.pct_frontier_index import Boundary,FloorAttempt
@@ -60,6 +61,18 @@ class FrontierComponentUpdatesTest(unittest.TestCase):
             self.assertEqual(cluster['members'], set().union(*(
                 layer.components.fragments[fid] for fid in layer.components.cluster_fragments[cid])))
             self.assertTrue(all(layer.membership[key] == cid for key in cluster['members']))
+            # Independent original physical-point rule, including the exact
+            # lexicographic tie and display sampling, rather than cache internals.
+            physical=sorted({(key[1],key[2],layer.nodes[key].height) for key in cluster['members']})
+            data=np.asarray(physical,dtype=float);s=self.mapping.settings
+            xyz=data.copy();xyz[:,:2]=data[:,:2]*s.resolution+[s.origin_x,s.origin_y]
+            at=int(np.argmin(np.linalg.norm(xyz-np.median(xyz,axis=0),axis=1)))
+            self.assertEqual(cluster['frontier'],xyz[at].tolist())
+            self.assertEqual(cluster['cell'],data[at,:2].astype(int).tolist())
+            self.assertEqual(cluster['cells'],len(physical))
+            self.assertEqual(cluster['gain'],len(physical)*s.resolution)
+            self.assertEqual(cluster['tiles'],{(k[1]//s.block_size,k[2]//s.block_size) for k in cluster['members']})
+            self.assertEqual(cluster['display'],xyz[np.linspace(0,len(xyz)-1,min(len(xyz),256),dtype=int)].tolist())
 
     def test_growth_keeps_far_spatial_bucket_and_skips_old_edges(self):
         self.apply({(x, 0): 0. for x in range(100)})
@@ -119,6 +132,64 @@ class FrontierComponentUpdatesTest(unittest.TestCase):
         work = self.apply({(0, 0): .01})
         self.assertEqual(work['affected_clusters'], 0)
         self.assertEqual(before, self.layer.components.node_fragment)
+
+    def test_source_only_change_reuses_geometry_but_invalidates_observer(self):
+        self.apply({(x,0):0. for x in range(100)})
+        cid=next(iter(self.layer.clusters));old=self.layer.clusters[cid]
+        memberships=dict(self.layer.membership)
+        point=next(k for k in self.layer.nodes if k[1]==40)
+        fragment=self.layer.components.node_fragment[point]
+        work=self.apply({(40,0):0.},identity=2)
+        current=self.layer.clusters[cid]
+        self.assertIs(current.geometry_xyz,old.geometry_xyz)
+        self.assertIs(current['members'],old['members'])
+        self.assertGreater(current['revision'],old['revision'])
+        self.assertEqual(work['cluster_metadata_members'],0)
+        self.assertEqual(self.layer.membership,memberships)
+        self.assertIn((fragment,self.layer.layer),self.layer.stale_observers)
+
+    def test_height_update_does_not_mutate_prior_committed_geometry(self):
+        self.apply({(x,0):0. for x in range(100)})
+        old=next(iter(self.layer.clusters.values()));saved=old.geometry_xyz.copy()
+        self.apply({(40,0):.4})
+        np.testing.assert_array_equal(old.geometry_xyz,saved)
+
+    def test_single_cluster_delta_only_rebuilds_touched_fragments(self):
+        self.apply({(x,0):0. for x in range(-80,81)})
+        cid=next(iter(self.layer.clusters));fragments=dict(self.layer.components.fragments)
+        work=self.apply({(81,0):0.})
+        self.assertEqual(work['cluster_delta_updates'],1)
+        self.assertEqual(work['cluster_membership_writes'],1)
+        self.assertLessEqual(work['fragment_members_processed'],2*self.mapping.settings.block_size)
+        for fid,members in fragments.items():
+            if all(k[1]//self.mapping.settings.block_size!=81//self.mapping.settings.block_size for k in members):
+                self.assertIs(self.layer.components.fragments[fid],members)
+        self.assertEqual(self.layer.membership[next(iter(self.layer.nodes))],cid)
+
+    def test_delta_rejects_disconnected_new_island_and_handles_empty_tile(self):
+        self.apply({(x,0):0. for x in range(33)})
+        self.apply({(33,0):0.,(100,0):0.})
+        self.assertEqual(len(self.layer.clusters),2)
+        self.apply({(32,0):None,(33,0):None})
+        self.assert_graph(self.layer)
+
+    def test_duplicate_xy_uses_general_geometry_deduplication(self):
+        self.apply({(x,0):0. for x in range(5)})
+        self.layer.revision+=1;self.layer.changed_clusters=set();self.layer.stale_observers=set()
+        replacements={(2,0):{(0,2,0,(i,0,0)):Boundary(h,((100,100,h,1),))
+                            for i,h in enumerate((0.,.2,.2))}}
+        work,changed,_,_=self.layer._replace_boundaries(replacements)
+        self.index.commit([(self.layer,(changed,set(),set()))])
+        self.assert_graph(self.layer)
+
+    def test_random_updates_across_negative_blocks_preserve_metadata(self):
+        import random
+        rng=random.Random(812)
+        self.apply({(x,0):0. for x in range(-70,71)})
+        for _ in range(80):
+            x=rng.randrange(-70,71)
+            self.apply({(x+offset,rng.randrange(-1,2)):rng.choice((None,0.,.1,.4))
+                        for offset in range(-2,3)})
 
     def test_slice_clusters_stay_independent_when_duplicate_contacts_change(self):
         other = self.index.add_slice(1)

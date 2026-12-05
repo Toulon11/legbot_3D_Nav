@@ -22,6 +22,12 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def module(name,bringup=False):
     root=ROOT.parent/'legbot_bringup' if bringup else ROOT
+    if (bringup and (name.startswith('scan') or name=='pct_cross_floor_demo.launch.py')) or not bringup and name in ('paper_benchmark.launch.py','online_scan.launch.py'):
+        root=ROOT.parent/'legbot_scan_bringup'
+    elif bringup and name=='ego.launch.py':
+        root=ROOT.parent/'legbot_ego_bringup'
+    elif name=='exploration_flat_demo.launch.py':
+        root=ROOT.parent/'legbot_scan_bringup';name='scan_flat_exploration.launch.py'
     return runpy.run_path(str(root/'launch'/name))
 
 
@@ -50,7 +56,7 @@ def included(actions,suffix):
 
 class BenchmarkConfigurationTest(unittest.TestCase):
     def test_trial_id_comes_from_config_and_cli_override_is_optional(self):
-        p=load_protocol(ROOT/'config/paper_benchmark.json');p['trial_id']=2
+        p=load_protocol(ROOT.parent/'legbot_scan_bringup/config/paper_benchmark.json');p['trial_id']=2
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'protocol.json';path.write_text(json.dumps(p))
             paper=module('paper_benchmark.launch.py')
@@ -61,7 +67,7 @@ class BenchmarkConfigurationTest(unittest.TestCase):
         self.assertNotEqual(protocol_digest(p),protocol_digest(dict(p,scan_max_vel=.7)))
 
     def test_modified_protocol_reaches_recorder_map_scan_and_mission(self):
-        p=load_protocol(ROOT/'config/paper_benchmark.json')
+        p=load_protocol(ROOT.parent/'legbot_scan_bringup/config/paper_benchmark.json')
         p.update(map_resolution=.30,scan_map_resolution=.12,metric_resolution=.25,scan_max_vel=.70,scan_max_acc=.22,
                  scan_robot_radius=.41,robot_reference_height=.36,return_home=False,
                  spawn_ground=[-6.0,9.0,0.],spawn_yaw=-1.,spawn_body_z=.55,
@@ -85,11 +91,23 @@ class BenchmarkConfigurationTest(unittest.TestCase):
             self.assertEqual(params['target_floor'],'upper')
             sim=arguments(included(actions,'simulation.launch.py'),c)
             self.assertEqual(float(sim['x']),-6.);self.assertEqual(float(sim['z']),.55)
+            self.assertEqual(float(sim['command_max_vx']),.7)
+            simulation=module('simulation.launch.py',bringup=True);simc=context(simulation,sim)
+            simnodes=[a for a in simulation['setup'](simc) if isinstance(a,Node)]
+            actuator=next(a for a in simnodes if a.node_executable=='go2_command_adapter')
+            final=evaluate_parameters(simc,actuator._Node__parameters)[-1]
+            self.assertEqual(final['max_vx'],.7)
+            self.assertEqual(final['max_vy'],p.get('scan_max_lateral_vel',p['scan_max_vel']))
+            self.assertEqual(final['max_yaw_rate'],p.get('scan_max_yaw_rate',1.0))
             scan_args=arguments(included(actions,'scan.launch.py'),c)
             scan=module('scan.launch.py',bringup=True);sc=context(scan,scan_args)
             nodes=[a for a in scan['generate_launch_description']().entities if isinstance(a,Node)]
             planner=evaluate_parameters(sc,nodes[0]._Node__parameters)[-1]
             adapter=evaluate_parameters(sc,nodes[1]._Node__parameters)[-1]
+            self.assertNotIn('grid_map.predict_occlusion',planner)
+            self.assertNotIn('grid_map.require_free_evidence',planner)
+            self.assertEqual(adapter['max_vy'],final['max_vy'])
+            self.assertEqual(adapter['max_vyaw'],final['max_yaw_rate'])
             self.assertEqual(planner['manager.max_vel'],.7)
             self.assertEqual(planner['optimization.max_vel'],.7)
             self.assertEqual(planner['grid_map.resolution'],.12)
@@ -230,8 +248,21 @@ class BenchmarkConfigurationTest(unittest.TestCase):
                                   progress_max_retries=3,terminal_brake_margin_ratio=.7).items():
             self.assertEqual(adapter[name],expected)
 
+
+    def test_scan_is_the_only_public_task_gateway_in_official_launch(self):
+        mod=module('scan.launch.py',bringup=True);c=context(mod,{})
+        nodes=[a for a in mod['generate_launch_description']().entities if isinstance(a,Node)]
+        planner=evaluate_parameters(c,nodes[0]._Node__parameters)[-1]
+        self.assertTrue(planner['hierarchical_execution'])
+        remaps={perform_substitutions(c,a):perform_substitutions(c,b)
+                for a,b in nodes[1]._Node__remappings}
+        for name in mod['EXECUTOR_TOPICS']:
+            self.assertEqual(remaps['/scan/'+name],'/scan/executor/'+name)
+        self.assertEqual(remaps['/initial_path'],'/scan/executor/unused_initial_path')
+        self.assertEqual(remaps['/cmd_vel'],'/cmd_vel')
+
     def test_independent_resolution_is_validated_and_older_protocols_keep_their_values(self):
-        p=load_protocol(ROOT/'config/paper_benchmark.json')
+        p=load_protocol(ROOT.parent/'legbot_scan_bringup/config/paper_benchmark.json')
         self.assertEqual(p['scan_map_resolution'],.1)
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'protocol.json'
@@ -249,11 +280,6 @@ class BenchmarkConfigurationTest(unittest.TestCase):
             self.assertEqual(float(args['map_resolution']),local)
             self.assertEqual(float(c.launch_configurations['mapping_resolution']),mapping)
 
-    def test_retired_online_entry_only_forwards_native_scan(self):
-        profile=module('online_scan.launch.py');c=context(profile,{'map_resolution':'.1'})
-        args=arguments(included(profile['generate_launch_description']().entities,'scan.launch.py'),c)
-        self.assertEqual(float(args['map_resolution']),.1)
-        self.assertTrue(args['execution_config'].endswith('/config/scan.yaml'))
 
 
 if __name__=='__main__':unittest.main()

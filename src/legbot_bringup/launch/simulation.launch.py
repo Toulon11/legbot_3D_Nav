@@ -141,6 +141,9 @@ def setup(context):
             'command_timeout': 2.0,
             'navigation_timeout': 2.0,
             'require_navigation_data': cfg('require_navigation_data') == 'true',
+            **{name:float(cfg(argument)) for name,argument in (
+                ('max_vx','command_max_vx'),('max_vy','command_max_vy'),('max_yaw_rate','command_max_yaw_rate'))
+               if cfg(argument)},
         }]),
         *([Node(package='legbot_bringup', executable='global_navigation_adapter',
                 parameters=[{'use_sim_time': True, 'source': 'gazebo'}])]
@@ -175,6 +178,9 @@ def generate_launch_description():
                               description='Add the optional downward-facing simulation LiDAR.'),
         DeclareLaunchArgument('enable_camera', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('require_navigation_data', default_value='true', choices=['true', 'false']),
+        DeclareLaunchArgument('command_max_vx',default_value=''),
+        DeclareLaunchArgument('command_max_vy',default_value=''),
+        DeclareLaunchArgument('command_max_yaw_rate',default_value=''),
         DeclareLaunchArgument('synthetic_stair_cloud', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('synthetic_scene', default_value='stairs', choices=['stairs', 'stairs_obstacles', 'flat']),
         DeclareLaunchArgument('synthetic_include_risers', default_value='false', choices=['true', 'false']),

@@ -953,10 +953,15 @@ namespace ego_planner
         UniformBspline traj = UniformBspline(cps_.points, 3, bspline_interval_);
         double tm, tmp;
         traj.getTimeSpan(tm, tmp);
-        double t_step = (tmp - tm) / ((traj.evaluateDeBoorT(tmp) - traj.evaluateDeBoorT(tm)).norm() / grid_map_->getResolution());
-        
-        for (double t = tm; t < tmp * 1 / 4; t += t_step) // Only check the closest 3/4 partition of the whole trajectory.
+        auto velocity = traj.getDerivative();
+        const auto derivatives = velocity.getControlPoint();
+        const double speed_bound = derivatives.colwise().norm().maxCoeff();
+        const double t_step = std::min(.02, grid_map_->getResolution() * .25 / std::max(speed_bound, 1e-6));
+        // Validate the WHOLE curve, including its endpoint. Previously only
+        // the first quarter was checked, using endpoint chord length as speed.
+        for (double sample = 0.; sample <= std::ceil((tmp-tm)/t_step); sample += 1.)
         {
+          const double t = std::min(tmp-tm, sample*t_step);
           flag_occ = grid_map_->getInflateOccupancy(traj.evaluateDeBoorT(t));//
           if (flag_occ)
           {
@@ -996,6 +1001,19 @@ namespace ego_planner
       }
       else
       {
+        if (grid_map_->bodyAware() && result == lbfgs::LBFGSERR_ROUNDING_ERROR && cps_.points.allFinite()) {
+          // Nearest-obstacle gradients can change sides at a corridor's
+          // centre. A line-search rounding exit is not a collision verdict.
+          // Keep a candidate only after full hard validation; the manager
+          // still checks dynamics/refinement before it can be published.
+          UniformBspline candidate(cps_.points,3,bspline_interval_);
+          success = splineClear(candidate,grid_map_->getResolution(),
+              [&](const Eigen::Vector3d& p){return grid_map_->getInflateOccupancy(p)!=0;});
+          if (success) {
+            ROS_WARN_THROTTLE(1., "[EGO] line-search rounding; retaining fully validated candidate");
+            break;
+          }
+        }
         ROS_WARN("Solver error. Return = %d, %s. Skip this planning.", result, lbfgs::lbfgs_strerror(result));
         // while (legbot::ok());
       }
@@ -1046,23 +1064,8 @@ namespace ego_planner
       UniformBspline traj = UniformBspline(cps_.points, 3, bspline_interval_);
       double tm, tmp;
       traj.getTimeSpan(tm, tmp);
-      double t_step = (tmp - tm) / ((traj.evaluateDeBoorT(tmp) - traj.evaluateDeBoorT(tm)).norm() / grid_map_->getResolution()); // Step size is defined as the maximum size that can passes throgth every gird.
-      for (double t = tm; t < tmp * 2 / 3; t += t_step)
-      {
-        if (grid_map_->getInflateOccupancy(traj.evaluateDeBoorT(t)))
-        {
-          // cout << "Refined traj hit_obs, t=" << t << " P=" << traj.evaluateDeBoorT(t).transpose() << endl;
-
-          Eigen::MatrixXd ref_pts(ref_pts_.size(), 3);
-          for (size_t i = 0; i < ref_pts_.size(); i++)
-          {
-            ref_pts.row(i) = ref_pts_[i].transpose();
-          }
-
-          flag_safe = false;
-          break;
-        }
-      }
+      flag_safe = splineClear(traj, grid_map_->getResolution(),
+          [&](const Eigen::Vector3d& p) { return grid_map_->getInflateOccupancy(p) != 0; });
 
       if (!flag_safe)
         lambda4_ *= 2;
@@ -1083,20 +1086,22 @@ namespace ego_planner
     memcpy(cps_.points.data() + 3 * order_, x, n * sizeof(x[0]));
 
     /* ---------- evaluate cost and gradient ---------- */
-    double f_smoothness, f_distance, f_feasibility;
+    double f_smoothness, f_distance, f_feasibility, f_body;
 
     Eigen::MatrixXd g_smoothness = Eigen::MatrixXd::Zero(3, cps_.size);
     Eigen::MatrixXd g_distance = Eigen::MatrixXd::Zero(3, cps_.size);
     Eigen::MatrixXd g_feasibility = Eigen::MatrixXd::Zero(3, cps_.size);
+    Eigen::MatrixXd g_body = Eigen::MatrixXd::Zero(3, cps_.size);
 
     calcSmoothnessCost(cps_.points, f_smoothness, g_smoothness);
     calcDistanceCostRebound(cps_.points, f_distance, g_distance, iter_num_, f_smoothness);
     calcFeasibilityCost(cps_.points, f_feasibility, g_feasibility);
+    calcBodyClearanceCost(cps_.points, f_body, g_body);
 
-    f_combine = lambda1_ * f_smoothness + new_lambda2_ * f_distance + lambda3_ * f_feasibility;
+    f_combine = lambda1_ * f_smoothness + new_lambda2_ * f_distance + lambda3_ * f_feasibility + lambda2_ * f_body;
     //printf("origin %f %f %f %f\n", f_smoothness, f_distance, f_feasibility, f_combine);
 
-    Eigen::MatrixXd grad_3D = lambda1_ * g_smoothness + new_lambda2_ * g_distance + lambda3_ * g_feasibility;
+    Eigen::MatrixXd grad_3D = lambda1_ * g_smoothness + new_lambda2_ * g_distance + lambda3_ * g_feasibility + lambda2_ * g_body;
     memcpy(grad, grad_3D.data() + 3 * order_, n * sizeof(grad[0]));
   }
 
@@ -1106,24 +1111,47 @@ namespace ego_planner
     memcpy(cps_.points.data() + 3 * order_, x, n * sizeof(x[0]));
 
     /* ---------- evaluate cost and gradient ---------- */
-    double f_smoothness, f_fitness, f_feasibility;
+    double f_smoothness, f_fitness, f_feasibility, f_body;
 
     Eigen::MatrixXd g_smoothness = Eigen::MatrixXd::Zero(3, cps_.points.cols());
     Eigen::MatrixXd g_fitness = Eigen::MatrixXd::Zero(3, cps_.points.cols());
     Eigen::MatrixXd g_feasibility = Eigen::MatrixXd::Zero(3, cps_.points.cols());
+    Eigen::MatrixXd g_body = Eigen::MatrixXd::Zero(3, cps_.points.cols());
 
     //time_satrt = legbot::Time::now();
 
     calcSmoothnessCost(cps_.points, f_smoothness, g_smoothness);
     calcFitnessCost(cps_.points, f_fitness, g_fitness);
     calcFeasibilityCost(cps_.points, f_feasibility, g_feasibility);
+    calcBodyClearanceCost(cps_.points, f_body, g_body);
 
     /* ---------- convert to solver format...---------- */
-    f_combine = lambda1_ * f_smoothness + lambda4_ * f_fitness + lambda3_ * f_feasibility;
+    f_combine = lambda1_ * f_smoothness + lambda4_ * f_fitness + lambda3_ * f_feasibility + lambda2_ * f_body;
     // printf("origin %f %f %f %f\n", f_smoothness, f_fitness, f_feasibility, f_combine);
 
-    Eigen::MatrixXd grad_3D = lambda1_ * g_smoothness + lambda4_ * g_fitness + lambda3_ * g_feasibility;
+    Eigen::MatrixXd grad_3D = lambda1_ * g_smoothness + lambda4_ * g_fitness + lambda3_ * g_feasibility + lambda2_ * g_body;
     memcpy(grad, grad_3D.data() + 3 * order_, n * sizeof(grad[0]));
   }
 
+  void BsplineOptimizer::calcBodyClearanceCost(const Eigen::MatrixXd& q, double& cost,
+                                               Eigen::MatrixXd& gradient)
+  {
+    cost = 0.;
+    const double preference = grid_map_->preferredClearance();
+    if (!grid_map_->bodyAware() || preference <= 0. || order_ != 3) return;
+    // Uniform cubic basis: apply clearance preference to actual curve points,
+    // even when rebound has no collision directions. Both stages use it.
+    for (int i = 0; i + 3 < q.cols(); ++i)
+      for (double u : {.166666666666667, .5, .833333333333333}) {
+        const double weights[4] = {std::pow(1-u,3)/6.,
+          (3*u*u*u-6*u*u+4)/6., (-3*u*u*u+3*u*u+3*u+1)/6., u*u*u/6.};
+        Eigen::Vector3d p = Eigen::Vector3d::Zero(), direction;
+        for (int j=0;j<4;++j) p += weights[j]*q.col(i+j);
+        const double clearance = grid_map_->bodyClearanceXY(p, preference, direction);
+        const double deficit = std::max(0., preference-clearance);
+        cost += deficit*deficit/(3.*preference*preference);
+        const Eigen::Vector3d dp = -2.*deficit/(3.*preference*preference)*direction;
+        for (int j=0;j<4;++j) gradient.col(i+j) += weights[j]*dp;
+      }
+  }
 } // namespace ego_planner

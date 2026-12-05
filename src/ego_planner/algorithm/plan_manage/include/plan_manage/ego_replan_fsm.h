@@ -18,6 +18,9 @@
 #include <plan_env/grid_map.h>
 #include <ego_planner/msg/bspline.hpp>
 #include <ego_planner/msg/data_disp.hpp>
+#include <ego_planner/msg/task_request.hpp>
+#include <ego_planner/msg/task_event.hpp>
+#include <std_msgs/msg/string.hpp>
 #include <plan_manage/planner_manager.h>
 #include <traj_utils/planning_visualization.h>
 #include <std_msgs/msg/int16.hpp>
@@ -60,6 +63,9 @@ namespace ego_planner
     int waypoint_num_;
     double planning_horizen_, planning_horizen_time_;
     double emergency_time_;
+    bool safeContinuation();
+    double stoppingLookahead();
+    std::uint64_t trajectory_task_stamp_ = 0;
     double odom_velocity_alpha_, max_odom_speed_, odom_height_offset_;
 
     /* planning data */
@@ -92,6 +98,21 @@ namespace ego_planner
     legbot::Subscriber waypoint_sub_, odom_sub_, path_sub_;
     legbot::Publisher replan_pub_, new_pub_, bspline_pub_, data_disp_pub_;
 
+    // Optional task transport. Disabled by default; map and optimizer unchanged.
+    bool task_interface_enabled_{false};
+    int task_planning_failures_{0},task_max_planning_failures_{6};
+    std::string task_failure_reason_{"ego_local_replan_exhausted"};
+    std::uint64_t task_stamp_{0};
+    bool task_tolerance_set_{false};
+    double task_xy_tolerance_{0.2}, task_z_tolerance_{0.25};
+    std::string task_frame_;
+    legbot::Subscriber task_sub_, task_cancel_sub_;
+    legbot::Publisher task_event_pub_;
+    void taskRequestCallback(const ego_planner::msg::TaskRequest::ConstSharedPtr &msg);
+    void taskCancelCallback(const std_msgs::msg::String::ConstSharedPtr &msg);
+    void taskEvent(std::uint8_t phase, const std::string &reason);
+    bool taskArrived() const;
+
     /* helper functions */
     bool callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj); // front-end and back-end method
     bool callEmergencyStop(Eigen::Vector3d stop_pos);                          // front-end and back-end method
@@ -113,6 +134,7 @@ namespace ego_planner
     void odometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &msg);
     nav_msgs::msg::Path::ConstSharedPtr pending_path_;
   void pathCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg);
+  void processReferencePath(const nav_msgs::msg::Path::ConstSharedPtr &msg,bool preprocess);
 
 
   public:

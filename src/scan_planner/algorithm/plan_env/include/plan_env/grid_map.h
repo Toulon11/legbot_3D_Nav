@@ -3,6 +3,7 @@
 #define _GRID_MAP_H
 
 #include <Eigen/Eigen>
+#include <optional>
 #include <Eigen/StdVector>
 #include <algorithm>
 #include <cv_bridge/cv_bridge.hpp>
@@ -179,6 +180,13 @@ public:
   inline bool isKnownFree(const Eigen::Vector3i& id);
   inline bool isKnownOccupied(const Eigen::Vector3i& id);
 
+  // Read-only task/recovery services; native mapping/collision path is unchanged.
+  enum CollisionKind { MEASURED=2, OUTSIDE=4 };
+  unsigned collisionKind(Eigen::Vector3d p,double yaw) {const int v=getInflateOccupancy(p,yaw);return v<0?OUTSIDE:v?MEASURED:0;}
+  struct EscapeCertificate {Eigen::Vector3d origin=Eigen::Vector3d::Zero();double yaw=0.;std::vector<Eigen::Vector3i> occupied_overlaps;};
+  bool escapeCorridor(const Eigen::Vector3d&,const Eigen::Vector3d&,double,double* =nullptr,const EscapeCertificate* =nullptr,EscapeCertificate* =nullptr);
+  const std::string &frameId() const {return mp_.frame_id_;}
+  double observationAge() const {return task_observation_at_ ? (legbot::Time::now()-*task_observation_at_).toSec() : -1.;}
   void initMap(legbot::NodeHandle& nh);
 
   void publishMap();
@@ -202,6 +210,7 @@ public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
 private:
+  std::optional<legbot::Time> task_observation_at_;
   MappingParameters mp_;
   MappingData md_;
 

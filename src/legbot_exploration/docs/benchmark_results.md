@@ -1,3 +1,5 @@
+> 本文为旧SCAN量化方案与结果口径的历史记录。2026-12-05论文最终入口为 `ros2 launch legbot_ego_native ego_exploration.launch.py`，协议见 `src/legbot_ego_bringup/config/paper_benchmark.json`；旧数据不作为EGO实验结果。
+
 # 实验结果
 
 `cross_layer_test.launch.py` 默认启用记录器。每次运行仅在包的 `result/` 下生成一个唯一命名的 JSON 文件；每秒原子更新，正常完成、中断和超时均保存。`.reference_cache/` 是共用场景参考缓存，不是单次实验输出。原有历史试验文件不会自动删除。
@@ -54,7 +56,7 @@
 
 ## 论文统一对比入口
 
-使用 `ros2 launch legbot_exploration paper_benchmark.launch.py`，编号读取配置文件中的 `trial_id`（默认1），独立测试前改为2、3；仍支持命令行覆盖。编号不纳入实验条件哈希。版本化参数见 `config/paper_benchmark.json`：PCT地图、独立覆盖评测和SCAN局部三维碰撞网格均为0.2m，速度上限1m/s，加速度0.3m/s²，完整四层及返航，7200仿真秒上限。普通demo默认配置保留。
+使用 `ros2 launch legbot_scan_bringup paper_benchmark.launch.py`，编号读取配置文件中的 `trial_id`（默认1），独立测试前改为2、3；仍支持命令行覆盖。编号不纳入实验条件哈希。版本化参数见 `config/paper_benchmark.json`：PCT地图、独立覆盖评测和SCAN局部三维碰撞网格均为0.2m，速度上限1m/s，加速度0.3m/s²，完整四层及返航，7200仿真秒上限。普通demo默认配置保留。
 
 每个运行JSON新增 `comparison_metrics`，从公共传感器及真实运动反馈计算支撑面实测命中覆盖、覆盖曲线、阈值首次时间、实际路程及返航；`floors`仍是本方法独立分层普通探索窗口。二者不可混称。参数原文及运行时服务快照保存于 `metadata` 和 `runtime_parameters`，`comparison_conditions`标记实际分辨率/速度是否一致。汇总工具额外输出 `paper_comparison.json`，不同协议、参考、配置和源码分组，重复编号和不合格条件不混入合格结果。
 

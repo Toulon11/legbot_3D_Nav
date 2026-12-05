@@ -25,11 +25,13 @@ def main():
     odom=node.create_publisher(Odometry,'/test/benchmark_odom',10)
     ready=node.create_publisher(Bool,'/go2/demo_ready',retained)
     status=node.create_publisher(String,'/exploration/status',retained)
+    map_status=node.create_publisher(String,'/exploration/layers/status',retained)
     surface=node.create_publisher(PointCloud2,'/test/benchmark_surfaces',retained)
     plans=node.create_publisher(String,'/exploration/planning_results',10)
     feedback=node.create_publisher(String,'/exploration/execution_feedback',10)
     updates_test='--updates' in sys.argv
-    comparison_test='--comparison' in sys.argv
+    ego_comparison_test='--ego-comparison' in sys.argv
+    comparison_test='--comparison' in sys.argv or ego_comparison_test
     sensor_pose=node.create_publisher(Odometry,'/test/metric_sensor_pose',10)
     updates=node.create_publisher(String,'/test/benchmark_updates',QoSProfile(depth=100,durability=DurabilityPolicy.TRANSIENT_LOCAL))
     process=None
@@ -45,7 +47,8 @@ def main():
             '-p','odometry_topic:=/test/benchmark_odom','-p','surfaces_topic:=/test/benchmark_surfaces']
         if updates_test:args+=['-p','surface_updates_topic:=/test/benchmark_updates']
         if comparison_test:
-            protocol=json.loads((script.parents[2]/'config/paper_benchmark.json').read_text())
+            backend='legbot_ego_bringup' if ego_comparison_test else 'legbot_scan_bringup'
+            protocol=json.loads((script.parents[3]/backend/'config/paper_benchmark.json').read_text())
             protocol.update(world='fixture.sdf',metric_resolution=.1,map_resolution=.1,
                 floors=json.loads(floors),target_floor='second',spawn_ground=[0.,0.,0.],
                 sensors=[dict(name=n,cloud_topic='/test/benchmark_surfaces',pose_topic='/test/metric_sensor_pose')
@@ -57,12 +60,18 @@ def main():
             args+=['-p','comparison_protocol_file:='+str(protocol_path),'-p','world:='+str(world),
                    '-p',"start_floor_skip_option:='false'",'-p','max_sim_seconds:=7200.0',
                    '-p','spawn_ground:=[0.0,0.0,0.0]']
+            if ego_comparison_test:args+=['-p','method_label:=legbot_online_pct_ego_native']
         floor_begin=[None,None];floor_end=[None,None];late_surface=[False]
         def publish(height):
             msg=Odometry();msg.header.stamp=node.get_clock().now().to_msg();msg.header.frame_id='map'
             msg.pose.pose.position.x=.1 if height>.4 else 0.;msg.pose.pose.position.z=height+.32
             msg.pose.pose.orientation.w=1.;odom.publish(msg)
             ready.publish(Bool(data=True))
+            map_status.publish(String(data=json.dumps(dict(version=1,timing_schema=2,
+                algorithm_update_ms=8.,algorithm_updates=4,algorithm_update_total_ms=36.,
+                algorithm_update_max_ms=12.,export_capture_ms=2.,coverage_publish_ms=1.,
+                visualization_sequence=1,visualization_render_ms=100.,visualization_publish_ms=20.,
+                visualization_age_ms=140.,update_ms=3.,lock_held_ms=10.))))
             if height>.4 and floor_begin[0] is None:
                 floor_begin[:]=[node.get_clock().now().nanoseconds*1e-9,time.monotonic()]
             status.publish(String(data=json.dumps(dict(state='waiting_for_scan_completion',task_active=True,
@@ -81,7 +90,9 @@ def main():
                 version=2 if late_surface[0] else 1
                 rows=[[0.,0.,0.,32],[.1,0.,.5,32]]+([ [.2,0.,.5,32] ] if late_surface[0] else [])
                 updates.publish(String(data=json.dumps(dict(version=version,base_version=version-1,epoch=0,full=True,coverage=rows))))
-            plans.publish(String(data=json.dumps(dict(goal_id=1,attempt_id=1,planner='layer',usable=True,planning_ms=4.))))
+            plans.publish(String(data=json.dumps(dict(goal_id=1,attempt_id=1,planner='layer',usable=True,planning_ms=4.,
+                route_xyz=[[0.,0.,.32],[.2,0.,.32],[.4,0.,.32]],
+                backend={'anchor_search':{'attempts':[dict(search_ms=1.5,search_nodes=3)]}}))))
             feedback.publish(String(data=json.dumps(dict(goal_id=1,attempt_id=1,stage_index=0,scan_goal_stamp=5,status='succeeded'))))
         def spin_for(seconds,height):
             end=time.monotonic()+seconds
@@ -102,6 +113,12 @@ def main():
             assert process.wait(timeout=5)==0,log.read_text()
             result=json.loads(next(out.glob('*.json')).read_text())
             values=result['metrics']
+            timing=result['diagnostics']['map_timing']
+            assert timing['algorithm_updates']==4 and timing['algorithm_total_ms']==36.,timing
+            assert timing['algorithm_mean_ms']==9. and timing['algorithm_max_ms']==12.,timing
+            times=result['diagnostics']['timing_ms']
+            assert times['map_visualization_render_ms']['count']==1,times
+            assert times['map_algorithm_update_ms']['mean']==8.,times
             if updates_test:assert result['accounting']['coverage_export']['version']==2,result
             assert result['schema_version']==5 and len(result['floors'])==2,result
             second_floor=result['floors'][1]
@@ -121,14 +138,22 @@ def main():
             assert 'single_floor' not in result and 'coverage_percent' not in values,result
             assert result['termination']=='manual_finish' and result['finalized'],result
             assert len(list(out.iterdir()))==1,list(out.iterdir())
+            pct=result['pct_planning_metrics']
+            assert pct['requests']==1 and pct['complete_success_rate']==1.,pct
+            assert abs(pct['complete_path_length_xyz_m']['mean']-.4)<1e-9,pct
+            assert pct['search_only_ms']['mean']==1.5 and pct['native_discovered_nodes']['mean']==3,pct
             if comparison_test:
                 common=result['comparison_metrics']
                 assert common['finalized'] and common['measurement_valid'],result
                 assert common['coverage_ratio']==1.,result
+                assert common['occupied_hit_volume_m3']>0.,result
                 assert all(common['sensor_frames'][n]>0 for n in ('main','ground')),result
                 assert result['metadata']['comparison_protocol_sha256'],result
                 assert result['metadata']['config_snapshot'],result
-                assert not result['comparison_conditions']['valid'],result # No real SCAN nodes in this fixture.
+                assert not result['comparison_conditions']['valid'],result # No real backend nodes in this fixture.
+                if ego_comparison_test:
+                    assert '/ego_planner_node' in result['comparison_conditions']['missing_nodes'],result
+                    assert '/scan_planner_node' not in result['comparison_conditions']['missing_nodes'],result
             first=set(out.glob('*.json'))
             floor_begin[:]=[None,None];floor_end[:]=[None,None];late_surface[0]=False
             with log.open('a') as handle:process=subprocess.Popen(args,stdout=handle,stderr=handle)

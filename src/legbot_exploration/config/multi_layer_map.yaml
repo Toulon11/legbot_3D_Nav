@@ -4,8 +4,11 @@
     pct_compute_backend: auto         # cpu / cuda / auto; same evidence and navigation rules.
     pct_gpu_min_cost_cells: 4096       # Small changed batches stay on native CPU.
     pct_gpu_min_query_items: 32768
+    pct_gpu_min_observer_pairs: 32768 # Conservative threshold: small complete queries stay on CPU.
+    pct_gpu_min_observer_ray_pairs: 4096 # Active rays after FOV, sharing one obstacle upload.
     pct_gpu_min_stop_items: 524288     # Integer reductions need larger batches to amortize transfers.
     pct_gpu_min_points: 32768
+    pct_gpu_min_ray_points: 8192       # Real-ray traversal only; small batches stay CPU.
     pct_gpu_memory_mb: 512             # Per-map CUDA allocation/cache budget, leaves room for Gazebo.
     pct_allow_open_ceiling: true       # Admit a top passage only with sufficient measured ray clearance.
     pct_open_ceiling_share_height: 5.0 # Additional height cap; actual C_clear limits interval sharing.
@@ -20,20 +23,37 @@
     pct_new_height_threshold: 0.10     # Register a newly visited measured height; never clear map cells.
     pct_planning_budget_seconds: 1.5  # Total native search time for one endpoint request, all anchor pairs.
     pct_observation_revisit_radius: 1.0 # Suppress similar completed same-surface views until relevant new evidence.
+    pct_observation_search_radius: 2.0 # Candidate search extent; final 3-D LiDAR range/FOV checks still apply.
     pct_floor_min_resolved_frontier_cells: 5 # Also require 10% of covered cells; capped by actual view coverage.
     pct_fast_exploration: true              # Prioritize useful ordinary floor observations and allow partial coverage.
     pct_fast_min_visible_cells: 3           # Local/full task scope accounting; never excludes a first-pass view.
     pct_floor_failed_small_cluster_max_cells: 2 # Track small tasks removed after an unsuccessful review.
     pct_floor_global_review_enabled: false
-    pct_floor_four_direction_search: true  # One observation stance per quadrant on the first ordinary attempt.
+    pct_floor_four_direction_search: true  # Legacy fallback only; band search takes precedence when enabled.
+    pct_floor_observation_band_search: true
+    pct_continuous_stances: true       # Bounded same-tread half-grid candidates after parking-footprint conflict.
+    pct_floor_band_section_length: 3.0     # Local boundary arc length, metres; original cluster identity is retained.
+    pct_floor_band_turn_angle: 1.0471975512 # Split boundary sections at sharp turns, radians.
+    pct_floor_band_count: 3                # 2..5 observation lines; intervening measured nodes remain refinement candidates.
+    pct_floor_band_min_distance: 0.5       # Frontier-to-stance clearance, plus arrival tolerance and grid reserve.
+    pct_floor_band_sample_spacing: 0.3     # Coarse lateral sampling along a boundary section, metres.
+    pct_floor_band_view_batch: 1           # Return first qualified stance immediately; resume saved candidates if PCT rejects it.
+    pct_floor_preview_cache_size: 8192     # Shared task-scope references for retained route proposals, not map copies.
+    pct_floor_observer_batch_enabled: true
+    pct_floor_observer_batch_clusters: 4
+    pct_floor_observer_batch_poses: 16
+    pct_floor_observer_batch_budget_fraction: 0.25 # Preparation window within remaining query time; no speculative cluster search.
     pct_floor_direction_search_timeout_seconds: 1.5 # Cumulative observation search work per ordinary cluster.
+    pct_floor_observer_no_progress_slices: 3 # Unchanged internal work signature; not a total-search limit.
+    pct_floor_observer_no_progress_seconds: 1.5
+    pct_floor_observer_retry_seconds: 5.0 # Bounded retry; related geometry or real movement reopens sooner.
     pct_ascent_lookahead_slices: 3       # Rank this many upward cuts, execute targets from only one at a time.
     # Initial trial values; calibrate against registered-cloud noise.
     pct_relief_update_threshold: 0.25
     pct_terrain_update_threshold: 0.25
     pct_inflation_update_threshold: 0.25
-    pct_traversability_kernel_size: 7  # separate from inflation window
-    pct_standable_ratio: 0.5
+    pct_traversability_kernel_size: 7  # Compatibility window; terrain uses adjacent physical G pairs.
+    pct_standable_ratio: 0.5  # Compatibility only; no fixed-window hard rejection.
     pct_inflation_kernel_size: 13
     pct_max_surface_records: 2000000        # Shared surface records; no raw XYZ history.
     pct_origin_x: 0.0
@@ -53,10 +73,11 @@
     max_slope_radians: 0.40
     max_step_height: 0.16
     publish_period: 1.0               # Versioned coverage deltas and map status.
-    full_snapshot_period: 5.0         # Complete legacy RViz/planning_surfaces messages.
-    publish_map_topics: true        # 是否发布新 PCT 表面、实际命中、净空及预览信息
+    full_snapshot_period: 5.0         # Full coverage checkpoints; independent of RViz.
+    visualization_period: 5.0         # RViz-only worker; may be increased freely.
+    publish_map_topics: true          # RViz only; false keeps coverage/status active.
     max_display_surfaces: 120000
-    # Diagnostic A* preview holds the map lock; keep it off during exploration.
+    # Snapshot geometry preview only; live display never runs diagnostic A*.
     graph_preview_enabled: false
     graph_search_radius: 7.0
     graph_min_height_gain: 0.07

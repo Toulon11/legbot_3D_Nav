@@ -1,6 +1,7 @@
 #include "legbot_exploration/route_orchestrator.hpp"
 
 #include <cmath>
+#include <limits>
 #include <algorithm>
 #include <chrono>
 #include <mutex>
@@ -12,7 +13,7 @@
 namespace legbot_exploration {
 
 RouteEffort route_effort(const PlannerResult &plan,const XY &start,double gain,
-                        double ratio_limit,double excess_limit) {
+                        double excess_limit) {
   RouteEffort effort;
   XY previous=start;
   for(const auto &point:plan.route.points) {
@@ -22,9 +23,28 @@ RouteEffort route_effort(const PlannerResult &plan,const XY &start,double gain,
   effort.direct=std::hypot(plan.goal.observation[0]-start[0],plan.goal.observation[1]-start[1]);
   effort.ratio=effort.length/std::max(.25,effort.direct);
   effort.excess=effort.length-effort.direct;
-  effort.detour=effort.ratio>ratio_limit && effort.excess>excess_limit;
+  effort.detour=effort.excess>excess_limit;
   effort.score=(1.+effort.length)/std::sqrt(std::clamp(gain,1.,64.));
   return effort;
+}
+
+FloorRoutePriority floor_route_priority(bool partial,bool direct,std::size_t cells,
+    const RouteEffort &effort,double nearest_direct,double band_width) {
+  // Fixed bands form a strict ordering; pairwise distance tolerances do not.
+  const auto band=direct?static_cast<std::size_t>(std::floor(
+      std::max(0.,effort.length-nearest_direct)/band_width)):0;
+  return {partial,!direct,band,direct?std::numeric_limits<std::size_t>::max()-cells:0,
+          effort.detour,effort.length};
+}
+
+BandRoutePriority band_route_priority(bool partial,const RouteEffort &effort,const std::array<double,2> &score) {
+  return {partial,effort.detour,score[0],score[1],effort.length};
+}
+
+bool local_execution_needs_review(const std::string &reason) {
+  return reason=="prediction_observation_required" || reason=="local_replan_exhausted" ||
+      reason=="planning_wait_timeout" || reason=="initialization_budget_exhausted" ||
+      reason=="local_motion_envelope_expired" || reason=="execution_no_progress";
 }
 
 namespace {
@@ -132,6 +152,7 @@ std::vector<PlannerResult> plan_map_candidates(
         options.minimum_stop_ground=goal.minimum_stop_ground;
         options.xy_tolerance=goal.xy_tolerance.value_or(.15);
         options.require_observation=goal.candidate.source==CandidateSource::layer_frontier && goal.require_observation;
+        options.allow_partial=goal.allow_partial;
         options.heading=goal.observation_yaw;
         if(goal.pct_planning_deadline) {
           const auto now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();

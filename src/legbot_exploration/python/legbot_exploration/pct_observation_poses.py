@@ -13,6 +13,122 @@ class ObservationPoseSearch:
         self.map=model.map
         self._cache=OrderedDict()
         self._navigation_passes=OrderedDict()
+        self._observer_fields={}
+        self._observer_stamp=None
+        self.observer_batch_stats={}
+        self._observer_jobs=OrderedDict()
+        self._observer_jobs_generation=None
+
+    def _observer_field_key(self, stand, targets, tolerance):
+        return tuple(map(float,stand)),float(tolerance),targets.shape,targets.tobytes()
+
+    def _observer_generation(self):
+        return (self.map.integrated_serial,self.map.revision,self.map.frontier_index.revision,
+                getattr(self.map,'radar_frontier_layer',None),self.map.settings)
+
+    def pool_observers(self, cluster, jobs, tolerance, deadline=None):
+        """Merge candidates already produced by normal search, never speculate
+        extra cluster geometry just to reach a GPU threshold.
+        """
+        generation=self._observer_generation()
+        if generation!=self._observer_jobs_generation:
+            self._observer_jobs.clear();self._observer_jobs_generation=generation
+        self._observer_jobs[cluster]=jobs
+        self._observer_jobs.move_to_end(cluster)
+        while len(self._observer_jobs)>self.map.settings.floor_observer_batch_clusters:
+            self._observer_jobs.popitem(last=False)
+        retained={self._observer_field_key(np.asarray(point),targets,tolerance)
+                  for group in self._observer_jobs.values() for point,targets in group}
+        self._observer_fields={key:value for key,value in self._observer_fields.items() if key in retained}
+        if self._observer_stamp==generation and jobs and all(
+                self._observer_field_key(np.asarray(point),targets,tolerance) in self._observer_fields
+                for point,targets in jobs):
+            self.observer_batch_stats=dict(prepared=True,reused=True,jobs=len(self._observer_jobs),
+                                          poses=len(jobs),pairs=0,total_ms=0.)
+            return
+        if deadline is not None:
+            now=time.monotonic()
+            deadline=now+max(0.,deadline-now)*self.map.settings.floor_observer_batch_budget_fraction
+        self.prime_observers(list(self._observer_jobs.values()),tolerance,deadline)
+
+    def retire_observer_jobs(self, cluster, tested):
+        """Do not retroactively run GPU math for already scalar-checked poses.
+
+        Only a cluster's unconsumed tail remains available to combine with the
+        next cluster. Admitted views keep their existing evidence caches.
+        """
+        checked={(*pose[:2],pose[2]+self.reference_height) for pose in tested}
+        if cluster in self._observer_jobs:
+            self._observer_jobs[cluster]=[(point,targets) for point,targets in self._observer_jobs[cluster]
+                                          if tuple(point) not in checked]
+            if not self._observer_jobs[cluster]:self._observer_jobs.pop(cluster)
+
+    def prime_observers(self, jobs, tolerance, deadline=None):
+        """Bounded cross-cluster GPU prefilter; final acceptance stays scalar.
+
+        Each job carries the exact target subset/headings later checked by the
+        public pose policy. No approximate stand or target can authorize a view.
+        The temporary cache dies on the next query or relevant map generation.
+        """
+        began=time.monotonic()
+        generation=self._observer_generation()
+        same_generation=self._observer_stamp==generation
+        prior=self._observer_fields if same_generation else {}
+        prior_dependencies=getattr(self,'_observer_dependencies',{}) if same_generation else {}
+        self._observer_fields=prior
+        self._observer_stamp=generation
+        s=self.map.settings;compute=self.map.compute
+        self.observer_batch_stats=dict(jobs=len(jobs),poses=0,pairs=0,prepared=False,total_ms=0.)
+        if not jobs:return
+        # Cheap conservative work bound before constructing rotations/arrays.
+        estimate=sum(len(targets)*(min(16,len(targets))+1) for job in jobs for point,targets in job
+                     if self._observer_field_key(np.asarray(point),targets,tolerance) not in prior)
+        if not compute._use_cuda(estimate,s.gpu_min_observer_pairs):
+            self.observer_batch_stats.update(pairs=estimate,total_ms=1000*(time.monotonic()-began))
+            return
+        records=[];origins=[];matrices=[];flat=[];rows=[];offset=0;seen=set(prior)
+        mount=Rotation.from_euler('y',s.ground_lidar_pitch)
+        for job in jobs:
+            if deadline is not None and time.monotonic()>=deadline:break
+            for point,targets in job:
+                stand=np.asarray(point,dtype=float)
+                if not len(targets):continue
+                key=self._observer_field_key(stand,targets,tolerance)
+                if key in seen:continue
+                seen.add(key)
+                headings=self._headings(stand,targets,0.,None,True)
+                view_rows=[]
+                for heading in headings:
+                    body=Rotation.from_euler('z',heading)
+                    origins.append(stand+body.apply([s.ground_lidar_x,0.,s.ground_lidar_z]))
+                    matrices.append((body*mount).as_matrix())
+                    flat.append(targets);rows.append(np.full(len(targets),len(origins)-1,dtype=np.int32))
+                    view_rows.append((heading,offset,offset+len(targets)))
+                    offset+=len(targets)
+                records.append((key,view_rows))
+        self.observer_batch_stats.update(poses=len(records),pairs=offset)
+        if (not offset or not compute._use_cuda(offset,s.gpu_min_observer_pairs) or
+                (deadline is not None and time.monotonic()>=deadline)):
+            self.observer_batch_stats['total_ms']=1000*(time.monotonic()-began)
+            return
+        origins=np.asarray(origins);matrices=np.asarray(matrices)
+        targets=np.vstack(flat);rows=np.concatenate(rows)
+        packed=time.monotonic()
+        raw,edge=compute.paired_fields(origins,matrices,targets,rows,
+            tolerance+s.resolution/math.sqrt(2.))
+        dependencies={}
+        filtered=compute.paired_occlusion(origins[rows],targets,raw,self.model,dependencies)
+        for key,views in records:
+            self._observer_fields[key]={heading:(raw[lo:hi],filtered[lo:hi])
+                for heading,lo,hi in views if not edge[lo:hi].any()}
+        # A shared dependency table is query-local, not copied into every
+        # admitted view. Rejection records keep the actual columns below.
+        dependencies={**prior_dependencies,**dependencies}
+        self._observer_dependencies=dependencies
+        if deadline is None or time.monotonic()<deadline:self._prime_stops(
+            [np.asarray(key[0]) for key,_ in records],tolerance)
+        self.observer_batch_stats.update(prepared=True,pack_ms=1000*(packed-began),
+            total_ms=1000*(time.monotonic()-began),cached_views=sum(map(len,self._observer_fields.values())))
 
     def navigation_candidates(self, base, attitude, targets, floor=None, tolerance=.15):
         """Finite, resumable parking search before A* and optical validation.
@@ -81,7 +197,8 @@ class ObservationPoseSearch:
         if purpose not in ('arrival','current_observation'):
             raise ValueError('invalid observation purpose')
         current=purpose=='current_observation'
-        if current and (motions is not False or stances is not None or minimum_gain<1):
+        if current and (motions is not False or stances is not None or minimum_gain<0 or
+                        (minimum_gain==0 and headings is None)):
             raise ValueError('current observation only admits the actual stationary pose')
         m,s=self.map,self.map.settings
         range_margin=(0. if current else tolerance)+s.resolution/math.sqrt(2.)
@@ -115,7 +232,13 @@ class ObservationPoseSearch:
         if stances is None:
             stances=self._stances(base,attitude,targets,floor,ascent,preferred,motions)
         stances=list(stances)
-        fields=timed('batch_prepare_ms',self._batch_fields,stances,attitude,targets,headings,ascent,range_margin,result['rays'])
+        pooled={}
+        if (self._observer_fields and self._observer_stamp==self._observer_generation() and
+                not current and not ascent and not headings and not attitude[0] and not attitude[1] and not attitude[2]):
+            for at,(stand,_,_) in enumerate(stances):
+                rows=self._observer_fields.get(self._observer_field_key(stand,targets,tolerance),{})
+                for heading,pair in rows.items():pooled[at,heading]=pair
+        fields={} if pooled else timed('batch_prepare_ms',self._batch_fields,stances,attitude,targets,headings,ascent,range_margin,result['rays'])
         if not current:timed('batch_stops_ms',self._prime_stops,[p[0] for p in stances],tolerance)
         roll,pitch,yaw=attitude
         for stance_at,(stand,action,can_turn) in enumerate(stances):
@@ -153,7 +276,8 @@ class ObservationPoseSearch:
                     if diagnostics:result['view_counts']['repeated_headings']+=1
                     continue
                 sensor_pose=self._sensor_pose(stand,roll,pitch,heading)
-                visible=fields.get((stance_at,heading))
+                pair=pooled.get((stance_at,heading))
+                visible=pair[0] if pair is not None else fields.get((stance_at,heading))
                 if visible is None:
                     visible=timed('fov_ms',self.model.visible,ground,heading,targets,False,
                                   sensor_pose=sensor_pose,range_margin=range_margin)
@@ -162,6 +286,10 @@ class ObservationPoseSearch:
                 if visible.sum()<minimum_gain or (best is not None and visible.sum()<=best['gain']):
                     continue
                 in_view=True
+                if pair is not None and (pair[1].sum()<minimum_gain or
+                        (best is not None and pair[1].sum()<=best['gain'])):
+                    result['rays'].update(self._observer_dependencies)
+                    continue
                 mask=timed('occlusion_ms',self.model.visible,ground,heading,targets,
                            ray_dependencies=result['rays'],sensor_pose=sensor_pose,range_margin=range_margin)
                 if diagnostics:

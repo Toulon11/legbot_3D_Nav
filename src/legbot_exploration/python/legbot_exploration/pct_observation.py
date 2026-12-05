@@ -49,8 +49,10 @@ class ObservationModel:
         self.floor_attempt = None
         self.dispatched_attempt = None
         self.preview_attempts=OrderedDict()
+        self.preview_scopes={}
         self.resolved_dispatch = None
         self.visibility_cache=OrderedDict()
+        self.current_view_dependencies={}
         from .pct_blocker_review import BlockerReview
         self.blocker_review=BlockerReview(mapping)
         from .pct_observation_poses import ObservationPoseSearch
@@ -76,7 +78,7 @@ class ObservationModel:
         if len(key)==4 and key[3]=='known_obstacle':
             x,y,layer,_=key
             row=self.map.observed_cell((layer,x,y))
-            return row is not None and (bool(row['solid']) or row['terrain_cost']>=50.)
+            return row is not None and bool(row['solid'])
         if len(key)==5 and key[4]=='ground_band_obstacle':
             x,y,layer,height,_=key
             return (self.ray_evidence((x,y,layer,'known_obstacle')) or
@@ -100,13 +102,13 @@ class ObservationModel:
             if abs(g-height)>tolerance:continue
             # A valid cut inside this measured interval may itself be virtual.
             row=self.map.observed_cell((lo,*xy))
-            if row is not None and (bool(row['solid']) or row['terrain_cost']>=50.):return True
+            if row is not None and bool(row['solid']):return True
         s=self.map.settings
         layer=self.map.frontier_selection_layer((s.origin_x+xy[0]*s.resolution,
                                                 s.origin_y+xy[1]*s.resolution,height))[0]
         row=self.map.observed_cell((layer,*xy))
         return (row is not None and np.isfinite(row['G']) and abs(row['G']-height)<=tolerance and
-                (bool(row['solid']) or row['terrain_cost']>=50.))
+                bool(row['solid']))
 
     def grid_view_blocked(self, point, target, layer, dependencies):
         """An observation stance may not look across a known obstacle cell.
@@ -235,11 +237,14 @@ class ObservationModel:
                 return True
         return False
 
-    def _admitted_view(self, ground, targets, completed=(), headings=None, minimum_gain=1, diagnostics=None):
+    def _admitted_view(self, ground, targets, completed=(), headings=None, minimum_gain=1, diagnostics=None,
+                       current=False):
         body=np.asarray(ground,dtype=float)+[0.,0.,self.map.settings.observer_reference_height]
         found=self.pose_search.observation_poses(body,(0.,0.,0.),targets,
-            stances=[(body,0,True)],completed=completed,headings=headings,
+            stances=None if current else [(body,0,True)],motions=False if current else None,
+            purpose='current_observation' if current else 'arrival',completed=completed,headings=headings,
             minimum_gain=minimum_gain,max_results=1,diagnostics=diagnostics is not None)
+        if current:self.current_view_dependencies.update(found['rays'])
         if diagnostics is not None:
             diagnostics['checks'].append({name:found[name] for name in
                 ('stances_checked','rejections','rejected_poses','view_counts')})
@@ -264,6 +269,7 @@ class ObservationModel:
 
     def begin(self, cid, point, forward=None, half_angle=0., current_yaw=None, floor_retry=False):
         index=self.map.frontier_index;s=self.map.settings
+        self.current_view_dependencies={}
         pending=self.floor_attempt or self.dispatched_attempt
         attempt=pending if floor_retry and pending is not None and pending.cluster==cid else None
         fast=attempt is not None and attempt.fast
@@ -310,16 +316,16 @@ class ObservationModel:
                 members=set(keys)
                 completed=[p for p in index._completed_near(members)
                            if any(k in members for k,_ in index.completed_views.get(p,()))]
-            view=self._admitted_view(point,unique,completed,diagnostics=diagnostics)
+            view=self._admitted_view(point,unique,completed,diagnostics=diagnostics,current=True)
             retry=index.retry_completion(cid,attempt.floor,keys) if attempt is not None else None
             if view is None and retry in completed:
                 completed=[p for p in completed if p!=retry]
-                view=self._admitted_view(point,unique,completed,diagnostics=diagnostics)
+                view=self._admitted_view(point,unique,completed,diagnostics=diagnostics,current=True)
             if current_yaw is not None:
                 minimum_gain=max(1,math.ceil(.8*view['gain']) if view is not None else 0)
                 in_field=self.visible(point,current_yaw,unique,False)
                 if in_field.sum()>=minimum_gain and not self._tried_heading(point,current_yaw,completed):
-                    current=self._admitted_view(point,unique,completed,[current_yaw],minimum_gain,diagnostics)
+                    current=self._admitted_view(point,unique,completed,[current_yaw],minimum_gain,diagnostics,current=True)
                     if current is not None:view=current
                 if view is not None and half_angle>0. and not fast:
                     # A few peripheral cells alone do not justify another stop.
@@ -331,7 +337,7 @@ class ObservationModel:
                         added=self.visible(point,heading,unique,False) & ~view['mask']
                         if added.sum()<max(minimum_added,side_gain+1):
                             continue
-                        side=self._admitted_view(point,unique,completed,[heading],minimum_added,diagnostics)
+                        side=self._admitted_view(point,unique,completed,[heading],minimum_added,diagnostics,current=True)
                         if side is None:continue
                         added &= side['mask']
                         gain=int(added.sum())
@@ -342,19 +348,20 @@ class ObservationModel:
         else:
             # Keep the sweep centered on the verified direction of travel.
             # The three bearings may illuminate different higher surfaces.
-            view=self._admitted_view(point,targets,headings=[forward],minimum_gain=0,diagnostics=diagnostics)
+            view=self._admitted_view(point,targets,headings=[forward],minimum_gain=0,diagnostics=diagnostics,current=True)
             visible=np.zeros(len(targets),dtype=bool)
             if view is not None:
                 for offset in (0.,-half_angle,half_angle):
-                    side=self._admitted_view(point,targets,headings=[forward+offset],minimum_gain=0,diagnostics=diagnostics)
+                    side=self._admitted_view(point,targets,headings=[forward+offset],minimum_gain=0,diagnostics=diagnostics,current=True)
                     if side is not None:visible |= side['mask']
                 view=dict(yaw=forward,gain=len(np.unique(targets[visible],axis=0)))
         if view is None or (attempt is not None and view['gain']==0):
             diagnostics.update(physical_frontiers=len(unique),visible_count=view['gain'] if view else 0,
                                required_visible=1)
-            return dict(ready=False,reason=self._view_failure(diagnostics) if view is None else 'insufficient_visible_frontier',
+            reason=self._view_failure(diagnostics) if view is None else 'insufficient_visible_frontier'
+            return dict(ready=False,reason=reason,
                         diagnostic=diagnostics,
-                        floor_attempt=index.settle_floor_attempt(attempt,True,tuple(point)))
+                        floor_attempt=index.settle_floor_attempt(attempt,True,tuple(point),failure_reason=reason))
         mask=view['mask'][inverse] if forward is None else visible
         keys=[key for key,keep in zip(keys,mask) if keep]
         self.task=dict(keys=keys,heights=[index.nodes[k].height for k in keys],floor_attempt=attempt,

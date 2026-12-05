@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>legbot_ego_native</name>
+  <version>0.1.0</version>
+  <description>Compatibility aliases for the renamed legbot_ego_bringup package.</description>
+  <maintainer email="biao876990970@hotmail.com">Robot-Nav</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>legbot_ego_bringup</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

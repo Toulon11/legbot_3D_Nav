@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <tuple>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -41,6 +42,7 @@ struct PlanningGoal {
   std::optional<double> xy_tolerance; // Requested only on the final position waypoint.
   ExplorationCandidate candidate;
   bool require_observation = true; // Known support navigation still checks the full stopping disk.
+  bool allow_partial = true;
   // Permit a safe intermediate stop only after complete-goal planning fails.
   // Complete routes always outrank partial results, across backends and views.
   std::optional<double> minimum_stop_ground; // Ascent-only partial endpoint constraint.
@@ -87,7 +89,14 @@ struct RouteEffort {
   bool detour=false;
 };
 RouteEffort route_effort(const PlannerResult &plan,const XY &start,double gain,
-                         double ratio_limit=2.,double excess_limit=1.5);
+                         double excess_limit=1.5);
+using FloorRoutePriority=std::tuple<bool,bool,std::size_t,std::size_t,bool,double>;
+using BandRoutePriority=std::tuple<bool,bool,double,double,double>;
+BandRoutePriority band_route_priority(bool partial,const RouteEffort &effort,const std::array<double,2> &score);
+FloorRoutePriority floor_route_priority(bool partial,bool direct,std::size_t cells,
+    const RouteEffort &effort,double nearest_direct,double band_width);
+// Execution/compute failure does not establish a disconnected PCT route.
+bool local_execution_needs_review(const std::string &reason);
 
 struct ExecutionResult {
   std::uint64_t goal_id = 0;

@@ -20,10 +20,10 @@ find_package(cv_bridge REQUIRED)
 find_package(pcl_conversions REQUIRED)
 find_package(pcl_ros REQUIRED)
 find_package(legbot_runtime REQUIRED)
-rosidl_generate_interfaces(${PROJECT_NAME} "msg/Bspline.msg" "msg/DataDisp.msg" "msg/GoalRequest.msg" DEPENDENCIES std_msgs geometry_msgs builtin_interfaces)
+rosidl_generate_interfaces(${PROJECT_NAME} "msg/ObservationRequest.msg" "msg/ObservationResult.msg" "msg/ExecutionState.msg" "msg/Bspline.msg" "msg/DataDisp.msg" "msg/GoalRequest.msg" "srv/ChooseLocalEscape.srv" DEPENDENCIES std_msgs geometry_msgs builtin_interfaces)
 rosidl_get_typesupport_target(typesupport ${PROJECT_NAME} rosidl_typesupport_cpp)
 include_directories(algorithm/plan_manage/include algorithm/plan_env/include algorithm/path_searching/include algorithm/bspline_opt/include algorithm/traj_utils/include ${EIGEN3_INCLUDE_DIRS} ${PCL_INCLUDE_DIRS} ${OpenCV_INCLUDE_DIRS})
-add_executable(scan_planner_node algorithm/plan_manage/src/scan_planner_node.cpp algorithm/plan_manage/src/scan_replan_fsm.cpp algorithm/plan_manage/src/go2_navigation_bridge.cpp algorithm/plan_manage/src/planner_manager.cpp algorithm/plan_env/src/grid_map.cpp algorithm/plan_env/src/raycast.cpp algorithm/path_searching/src/dyn_a_star.cpp algorithm/bspline_opt/src/uniform_bspline.cpp algorithm/bspline_opt/src/bspline_optimizer.cpp algorithm/bspline_opt/src/gradient_descent_optimizer.cpp algorithm/traj_utils/src/planning_visualization.cpp algorithm/traj_utils/src/polynomial_traj.cpp)
+add_executable(scan_planner_node algorithm/plan_manage/src/scan_planner_node.cpp algorithm/plan_manage/src/scan_replan_fsm.cpp algorithm/plan_manage/src/local_escape.cpp algorithm/plan_manage/src/observation_owner.cpp algorithm/plan_manage/src/go2_navigation_bridge.cpp algorithm/plan_manage/src/execution_gateway.cpp algorithm/plan_manage/src/planner_manager.cpp algorithm/plan_env/src/grid_map.cpp algorithm/plan_env/src/raycast.cpp algorithm/path_searching/src/dyn_a_star.cpp algorithm/bspline_opt/src/uniform_bspline.cpp algorithm/bspline_opt/src/bspline_optimizer.cpp algorithm/bspline_opt/src/gradient_descent_optimizer.cpp algorithm/traj_utils/src/planning_visualization.cpp algorithm/traj_utils/src/polynomial_traj.cpp)
 ament_target_dependencies(scan_planner_node rclcpp std_msgs geometry_msgs nav_msgs sensor_msgs visualization_msgs tf2 tf2_ros tf2_geometry_msgs message_filters cv_bridge pcl_conversions pcl_ros legbot_runtime)
 target_link_libraries(scan_planner_node "${typesupport}" ${PCL_LIBRARIES} ${OpenCV_LIBRARIES})
 # Pinned MIT Ruckig core only; no network/cloud or optional build downloads.
@@ -39,9 +39,16 @@ install(FILES third_party/ruckig/LICENSE third_party/ruckig/UPSTREAM.txt
 install(PROGRAMS tools/keypoint_recorder_ros2.py
   DESTINATION lib/${PROJECT_NAME}
   RENAME scan_keypoint_recorder)
+install(PROGRAMS tools/local_recovery_owner.py DESTINATION lib/${PROJECT_NAME} RENAME local_recovery_owner)
 include(CTest)
 if(BUILD_TESTING)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME scan_ego_local_recovery_owner COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_local_recovery_owner_ros.py)
+  set_tests_properties(scan_ego_local_recovery_owner PROPERTIES TIMEOUT 50 RUN_SERIAL TRUE)
+  add_test(NAME scan_arrival_keep_rl COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_arrival_keep_rl_ros.py $<TARGET_FILE:scan_go2_cmd_adapter>)
+  set_tests_properties(scan_arrival_keep_rl PROPERTIES TIMEOUT 65 RUN_SERIAL TRUE)
   add_executable(scan_unified_motion_test test/test_unified_motion.cpp)
   target_link_libraries(scan_unified_motion_test scan_motion_core)
   target_compile_options(scan_unified_motion_test PRIVATE -UNDEBUG)
@@ -97,6 +104,14 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_completion_consumer_ros.py
     $<TARGET_FILE:scan_go2_cmd_adapter> $<TARGET_FILE:scan_planner_node> consumer)
   set_tests_properties(scan_completion_consumer PROPERTIES TIMEOUT 35 RUN_SERIAL TRUE)
+  # Task extensions only; retired prediction/retiming/preview features are not built.
+  add_test(NAME scan_local_escape COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_local_escape_ros.py $<TARGET_FILE:scan_planner_node>)
+  set_tests_properties(scan_local_escape PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE)
+  add_test(NAME scan_execution_gateway COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_observation_owner_ros.py
+    $<TARGET_FILE:scan_planner_node> $<TARGET_FILE:scan_go2_cmd_adapter> --coordinator --hierarchical)
+  set_tests_properties(scan_execution_gateway PROPERTIES TIMEOUT 100 RUN_SERIAL TRUE)
 endif()
 
 ament_package()

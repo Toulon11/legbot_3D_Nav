@@ -176,6 +176,25 @@ class BatchCudaTest(unittest.TestCase):
                                                rtol=1e-12,equal_nan=True,err_msg=str((key,field)))
                 else:np.testing.assert_array_equal(block[field],maps[1].blocks[key][field])
 
+    def test_neighbor_slice_ground_comparison_matches_cpu(self):
+        settings=MapSettings(compute_backend='cpu',resolution=.2,maturity_min_points=1,
+                             slice_update_workers=1,gpu_min_cost_cells=1)
+        for origin in (0.,.1):
+            maps=[IntervalLayerMap(replace(settings,origin_z=origin)),
+                  IntervalLayerMap(replace(settings,origin_z=origin,compute_backend='cuda'))]
+            points=np.array([(x*.2,y*.2,z) for x in range(-12,13) for y in range(-12,13)
+                             for z in (2.86,3.02 if (x,y)==(0,0) else 2.98,4.34)],np.float32)
+            for mapping in maps:mapping.integrate(points);mapping.build()
+            self.assertGreater(maps[1].compute.stats['totals']['costs']['cuda_calls'],0)
+            self.assertEqual(maps[0].blocks.keys(),maps[1].blocks.keys())
+            for key,block in maps[0].blocks.items():
+                for field in CELL_DTYPE.names:
+                    np.testing.assert_allclose(block[field],maps[1].blocks[key][field],
+                        atol=1e-10,rtol=1e-12,equal_nan=True,err_msg=str((origin,key,field)))
+            for mapping in maps:
+                key=(min(mapping.column_layers[(0,0)]),0,0)
+                self.assertEqual(mapping.planning_state(key)[1],'ready')
+
     def test_batched_arrivals_keep_exact_support_and_failure_semantics(self):
         from legbot_exploration.pct_observation import ObservationModel
         m=IntervalLayerMap(MapSettings(compute_backend='cuda',maturity_min_points=1,slice_update_workers=1))

@@ -178,6 +178,48 @@ class DirectAscentTest(unittest.TestCase):
         self.assertNotEqual(far,near)
         self.assertIn(far,a._ascent_selection['failed'])
 
+    def test_changed_failed_ascent_cut_cannot_starve_remaining_cuts(self):
+        a=adapter(stepped_ground());self.addCleanup(a.close)
+        anchor=(-1.,0.,0.);base=(-1.,0.,.32)
+        first=a._ascent_layer(anchor,.08)
+        expected=list(a._ascent_selection['layers'])
+        visited=[]
+        for layer in expected:
+            self.assertEqual(a._ascent_layer(anchor,.08),layer)
+            visited.append(layer)
+            a.observation_task(b'',1,'advance_ascent_slice',0,base,0.,0.)
+            # A real planning dependency changes every tick, as when new
+            # returns refine the first cut while the robot remains still.
+            xy=next(iter(a.map.layers[first].blocks));key=(first,*xy)
+            a.map.planning_block_versions[key]=a.map.planning_block_versions.get(key,0)+1
+            a.map.support_targets.revision+=1
+        self.assertEqual(visited,expected)
+        # Once the whole pass finishes, changed evidence may reopen the cut.
+        self.assertEqual(a._ascent_layer(anchor,.08),first)
+        self.assertNotIn(first,a._ascent_selection['failed'])
+
+    def test_nearer_ascent_cut_gets_support_search_despite_new_far_cut_evidence(self):
+        a=adapter(stepped_ground());self.addCleanup(a.close)
+        anchor=(-1.,0.,0.);base=(-1.,0.,.32)
+        first=a._ascent_layer(anchor,.08)
+        searched=[]
+        def supports(*args,**kwargs):
+            cut=kwargs['selection_layer'];searched.append(cut)
+            return ([[.4,0.,.13,0.]] if cut!=first else [],[],False)
+        with patch.object(a.map.frontier_index,'query',side_effect=lambda *args,**kwargs:
+                          dict(clusters=[],query_pending=False)), \
+             patch.object(a,'_support_views',side_effect=supports):
+            first_result=a.frontiers(b'',1,base,.25,query_budget=.1,
+                floor=(0.,.08),floor_selection=LIMITS,seek_ascent=True)
+            self.assertFalse(first_result['upward_support_targets'])
+            a.observation_task(b'',1,'advance_ascent_slice',0,base,0.,0.)
+            xy=next(iter(a.map.layers[first].blocks));key=(first,*xy)
+            a.map.planning_block_versions[key]=a.map.planning_block_versions.get(key,0)+1
+            result=a.frontiers(b'',1,base,.25,query_budget=.1,
+                floor=(0.,.08),floor_selection=LIMITS,seek_ascent=True)
+            self.assertNotEqual(searched[-1],first)
+            self.assertTrue(result['upward_support_targets'])
+
     def test_exhausted_ascent_pass_keeps_failures_and_near_blockers_on_cost_updates(self):
         a=adapter([(x*.1,y*.1,.13*max(0,min(8,(x+8)//5)))
                    for x in range(-15,36) for y in range(-10,11)])
@@ -190,6 +232,53 @@ class DirectAscentTest(unittest.TestCase):
         result=a.frontiers(b'',1,(-1.,0.,.32),.25,query_budget=.1,
             floor=(0.,.08),floor_selection=LIMITS,seek_ascent=True)
         self.assertTrue(result['unknown_blockers'])
+
+    def test_exhausted_ascent_queries_repeat_without_corrupting_cut_history(self):
+        a=adapter(stepped_ground());self.addCleanup(a.close)
+        anchor=(-1.,0.,0.);base=(-1.,0.,.32)
+        while (layer:=a._ascent_layer(anchor,.08)) is not None:
+            a._ascent_selection['blockers'][layer]=[[.2,0.,.26,layer]]
+            a.observation_task(b'',1,'advance_ascent_slice',0,base,0.,0.)
+        history=dict(a._ascent_selection['blockers'])
+        with patch.object(a.map.frontier_index,'query',side_effect=lambda *args,**kwargs:
+                          dict(clusters=[],query_pending=False)), \
+             patch.object(a,'_support_views',return_value=([],[[.3,0.,.13,1]],False)):
+            for _ in range(4):
+                result=a.frontiers(b'',1,base,.25,query_budget=.1,
+                    floor=(0.,.08),floor_selection=LIMITS,seek_ascent=True)
+                self.assertEqual(result['clusters'],[])
+                self.assertFalse(result['query_pending'])
+                self.assertTrue(result['unknown_blockers'])
+                self.assertIsNone(a._ascent_selection['selected'])
+                self.assertEqual(a._ascent_selection['blockers'],history)
+            # Ignore a legacy sentinel without losing real cut evidence.
+            a._ascent_selection['blockers'][None]=[[99.,99.,0.,1]]
+            result=a.frontiers(b'',1,base,.25,query_budget=.1,
+                floor=(0.,.08),floor_selection=LIMITS,seek_ascent=True)
+            self.assertTrue(result['unknown_blockers'])
+            self.assertFalse(any(p[:2]==[99.,99.] for p in result['unknown_blockers']))
+
+    def test_exhausted_ascent_query_reopens_only_on_relevant_cut_change(self):
+        a=adapter(stepped_ground());self.addCleanup(a.close)
+        anchor=(-1.,0.,0.);base=(-1.,0.,.32)
+        with patch.object(a.map.frontier_index,'query',side_effect=lambda *args,**kwargs:
+                          dict(clusters=[],query_pending=False,selection_layer=kwargs['selection_layer'])), \
+             patch.object(a,'_support_views',return_value=([],[],False)):
+            while (layer:=a._ascent_layer(anchor,.08)) is not None:
+                a.observation_task(b'',1,'advance_ascent_slice',0,base,0.,0.)
+            for _ in range(3):
+                a.frontiers(b'',1,base,.25,query_budget=.1,
+                    floor=(0.,.08),floor_selection=LIMITS,seek_ascent=True)
+                self.assertIsNone(a._ascent_selection['selected'])
+            layer=a._ascent_selection['layers'][0]
+            xy=next(iter(a.map.layers[layer].blocks))
+            key=(layer,*xy)
+            a.map.planning_block_versions[key]=a.map.planning_block_versions.get(key,0)+1
+            result=a.frontiers(b'',1,base,.25,query_budget=.1,
+                floor=(0.,.08),floor_selection=LIMITS,seek_ascent=True)
+            self.assertEqual(result['selection_layer'],layer)
+            self.assertEqual(a._ascent_selection['selected'],layer)
+            self.assertNotIn(None,a._ascent_selection['blockers'])
 
     def test_support_search_resumes_past_early_rejections_despite_new_geometry(self):
         a=adapter(stepped_ground())

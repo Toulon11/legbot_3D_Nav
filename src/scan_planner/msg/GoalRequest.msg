@@ -7,6 +7,9 @@ uint64 attempt_id
 uint32 waypoint_index
 bool has_xy_tolerance
 float64 xy_tolerance
+# false: reference is prepared by exploration; skip backend path thinning/alignment.
+# Local trajectory generation/optimization and safety checks always remain active.
+bool preprocess_reference
 # Optional continuous reference. Its last point must equal target.position.
 # Intermediate points shape one continuous reference task.
 # Supplied XY tolerance applies to both planner and original-goal arrival latch.

@@ -37,7 +37,7 @@
     frontier_source: pct                 # occupancy / pct；PCT 选点要求同进程在线 PCT，第一阶段只交给层析规划。
     planner_mode: layer                  # both / occupancy / layer；脱困沿用同一规划器选择。
     layer_surface_timeout: 2.5           # 共享 PCT 超过此时间未刷新时不可用；仅双规划可选二维结果。
-    recovery_goal_xy_tolerance: 0.15    # 脱困最终位置目标的水平到达容差；普通探索不指定，沿用 SCAN 默认。
+    startup_delegate_attempts: 3       # 启动盲区仅委托 SCAN 导航到安全站位；失败次数用尽后等待，不自动横移。
     bounds_relative_to_start: false       # true 时把边界坐标加到起始机体位置上。
     exploration_min_x: -31.5              # 全图搜索区域的最小 X，单位米。
     exploration_max_x: 31.5               # 覆盖 Building 场景的东侧建筑区域，单位米。
@@ -52,12 +52,41 @@
     shortcut_cost_tolerance: 0.05       # 二维路线简化后允许的最大观测代价增幅比例。
     goal_reach_xy: 0.55                   # 校验 SCAN 停车回执位置及过滤首次下发前的近距离路点。
     observation_min_distance: 0.50       # 普通探索观察位置的最小水平距离。跨层使用到达容差加 PCT 格宽。
-    observation_goal_xy_tolerance: 0.15  # 最终观察路点显式传给 SCAN；中间路点保留默认容差。
+    observation_goal_xy_tolerance: 0.15  # 所有导航、观测、补扫、脱困任务共用的XY容差；中间参考点不逐个到位。
+    reference_duplicate_epsilon: 0.001  # 米；发布前仅合并连续近重合点，保留绕障/高度几何和精确终点。
+    local_reference_preprocessing: false  # 随GoalRequest传递；默认跳过SCAN/EGO原有距离稀疏化。
+    reference_adaptive_sparsification: true  # exploration侧稀疏化，障碍/未知附近急弯恢复原始稠密点。
+    reference_sparse_spacing: 0.5           # 米；统一前端间距，可设0.8进行原EGO间距对照。
+    reference_corner_angle_deg: 20.0
+    reference_obstacle_margin: 0.2          # 米；现有机身安全包络外的余量；沿轨迹扩展至首个非近障点。
+    reference_preparation_budget_ms: 50.0   # 超预算保留稠密点，不延长等待或丢弃安全原路线。
+    reference_geometry_optimization: false # 独立几何对照阶段默认关闭，不改变EGO或旧预处理。
+    reference_geometry_preferred_clearance: 0.15 # 原机身安全包络外的额外间隙偏好，不是禁行门槛。
+    reference_geometry_max_offset: 0.20    # 每个点相对输入XY的最大位移；固定Z、终点和台阶附近点。
+    reference_geometry_budget_ms: 50.0     # 含原路线与输出整段复查；超时原样回退。
+    reference_geometry_iterations: 8
+    mission_execution_attempts: 3  # 返航同一位置连续执行失败上限；换任务编号不重置。
+    mission_execution_retry_delay: 1.0 # EGO无进展（兼容旧总超时）退出后短等待重规划；不改普通前沿失败冷却。
+    navigation_segment_limit: 3    # 同一目标点的分段推进上限；观测点、支撑目标和返航共用。
+
     failed_frontier_cooldown: 45.0       # 失败目标附近暂不重选的时长，单位秒。
     pct_candidate_round_budget: 1.0     # Yield between candidates after this search budget; no distance cutoff.
-    pct_detour_ratio: 2.0               # Compare alternatives only when BOTH detour limits are exceeded.
-    pct_detour_excess: 1.5              # Extra XY route length above direct stance distance, metres.
-    pct_compare_clusters: 3             # At most three clusters share one selection budget (1..3).
+    pct_detour_excess: 1.5              # Legacy comparison/diagnostics only; not a heap expansion slack.
+    pct_near_distance_band: 1.0        # Predicted stance-distance band width, metres.
+    pct_distance_band_selection: true # From near to far; cache complete routes across 1m bands.
+    pct_distance_band_first_acceptable: true # Dispatch first validated complete route <= current band upper, without full-band discovery.
+    pct_route_length_tie: 0.2         # Already-cached backups only; never prolong first-acceptable search for a larger cluster.
+    pct_distance_band_max_clusters: 64 # Per-callback planning work limit; retain heap/cursors and resume, never dispatch on budget alone.
+    pct_distance_band_max_expansions: 8 # Effective band expansions per callback; empty-band jumps count once.
+    pct_distance_band_no_progress_timeout: 15.0 # Internal-work watchdog: yield a stalled discovery scope, never retire its clusters.
+    pct_near_review_radius: 3.0        # Legacy comparison only; dynamic bands use the full local window.
+    pct_near_review_budget: 0.4        # Legacy comparison compute budget.
+    pct_near_review_wait_budget: 1.5   # Legacy comparison wall-clock budget.
+    pct_near_review_clusters: 3        # Legacy comparison review count.
+    pct_compare_clusters: 3             # Legacy comparison only; dynamic bands use max_clusters above.
+    pct_detour_compare_clusters: 12     # Legacy comparison only.
+    local_execution_review_attempts: 2  # Local scan/retry budget; does not mark PCT disconnected.
+    local_execution_review_sweep: 0.35  # rad; bounded, safety-checked left/right observation.
     low_yield_retry_cooldown: 8.0        # 低观测收益目标刚到达后的短暂冷却；无高收益目标时可重选其他低收益目标。
     no_frontier_hold: 8.0                # 区域探索完成的等待时间。PCT 按楼层探索时，清空队列后直接找楼梯。
     recovery_min_new_cells: 8            # 到达后新增观测低于该数量时按低收益目标处理。
@@ -72,6 +101,7 @@
     observation_sweep_half_angle: 0.35
     observation_full_sweep_fallback: false
     pct_query_budget_seconds: 0.20      # Per-batch compute slice; total budgets remain 2s/4s.
+    pct_ascent_priority_round_limit: 3   # At most this many idle upward-search callbacks before same-height work.
     pct_query_resume_delay_seconds: 0.10 # Release map locks between unfinished batches.
     pct_floor_view_budget_seconds: 2.0 # Cumulative search time for an ordinary cluster attempt.
     pct_floor_review_view_budget_seconds: 4.0 # General review ceiling. Bounded ordinary review caps this at 1 second.

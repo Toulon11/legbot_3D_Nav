@@ -15,11 +15,15 @@
 
 namespace le=legbot_exploration;
 using namespace std::chrono_literals;
-int main() {
+int main(int argc,char **argv) {
+  const bool hidden=argc>1 && std::string(argv[1])=="--no-display";
+  const bool delayed=argc>1 && std::string(argv[1])=="--delayed-display";
   const auto domain=std::to_string(150+getpid()%70);
   setenv("ROS_DOMAIN_ID",domain.c_str(),1);
   const char *args[]={"test_map_publication","--ros-args","-p","publish_period:=0.05",
     "-p","full_snapshot_period:=0.15","-p","graph_preview_enabled:=false",
+    "-p",hidden?"publish_map_topics:=false":"publish_map_topics:=true",
+    "-p",delayed?"visualization_period:=3600.0":"visualization_period:=0.15",
     "-p","pct_maturity_min_points:=1","-p","pct_reliable_observation_range:=0.0"};
   rclcpp::init(sizeof(args)/sizeof(*args),args);
   auto shared=std::make_shared<le::SharedLayerMap>();
@@ -58,16 +62,21 @@ int main() {
   auto status=observer->create_subscription<std_msgs::msg::String>("/exploration/layers/status",qos,
     [&](std_msgs::msg::String::ConstSharedPtr msg){
       assert(msg->data.find("\"inspection_valid\":true")!=std::string::npos);++statuses;
+      assert(msg->data.find("\"timing_schema\":2")!=std::string::npos);
     });
   rclcpp::executors::MultiThreadedExecutor executor(rclcpp::ExecutorOptions{},2);
   executor.add_node(map);executor.add_node(observer);
   const auto end=std::chrono::steady_clock::now()+4s;
-  while(std::chrono::steady_clock::now()<end && (surfaces<3 || returns<3 || ceilings<3 || updates<5)) {
+  const auto enough=[&]{return hidden?updates>=8:delayed?surfaces>=1 && updates>=8:
+      surfaces>=3 && returns>=3 && ceilings>=3 && updates>=5;};
+  while(std::chrono::steady_clock::now()<end && !enough()) {
     executor.spin_some();std::this_thread::sleep_for(5ms);
   }
-  assert(surfaces>=3 && returns>=3 && ceilings>=3 && updates>=5 && statuses>=5);
+  assert(enough() && statuses>=5);
+  if(hidden)assert(surfaces==0 && returns==0 && ceilings==0);
+  if(delayed)assert(surfaces==1 && returns==1 && ceilings==1);
   assert(shared->planning_active==1); // Export must not impersonate a planner.
-  std::cout<<"PASS repeated nonempty surfaces/returns/ceilings and coverage export during planner reservation and reader-yield window\n";
+  std::cout<<"PASS coverage continues independently of hidden/delayed/full visualization during planner reservation\n";
   executor.remove_node(observer);executor.remove_node(map);
   shared->planning_active=0;map.reset();observer.reset();rclcpp::shutdown();
 }
