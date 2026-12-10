@@ -1260,9 +1260,12 @@ void ExplorationController::on_scan_failure(const std_msgs::msg::String &msg) {
   const auto parsed = std::from_chars(begin, end, stamp);
   if (parsed.ec != std::errc{} || parsed.ptr != end || stamp <= 0) return;
   const auto reason = msg.data.substr(separator + 1);
-  if (reason.empty() || reason.size() > 80 ||
+  // Recovery owners compose a terminal code and its backend cause with ':'.
+  // Dropping that receipt leaves the parent transaction active forever.
+  if (reason.empty() || reason.size() > 80 || reason.front()==':' || reason.back()==':' ||
+      reason.find("::")!=std::string::npos ||
       !std::all_of(reason.begin(), reason.end(), [](unsigned char ch) {
-        return (ch >= 'a' && ch <= 'z') || ch == '_';
+        return (ch >= 'a' && ch <= 'z') || ch == '_' || ch == ':';
       })) return;
   if (!active_->stamp) {
     pending_scan_failure_ = std::make_pair(stamp, reason);

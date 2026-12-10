@@ -22,13 +22,14 @@ class Publisher:
 def fixture(tolerance=.15,offset=.05):
     g=SimpleNamespace()
     for name in ('tick','hold_axes','hold_position','turn_stopped','turn_command',
-                 'end_observation','finish_aux','release_aux','rotation_progress','trace_observation'):
+                 'end_observation','finish_aux','release_aux','rotation_progress','trace_observation','protect_turn'):
         setattr(g,name,getattr(Gateway,name).__get__(g))
     clock=[120.]
     g.get_clock=lambda:SimpleNamespace(now=lambda:SimpleNamespace(nanoseconds=int(clock[0]*1e9),to_msg=lambda:g.odom.header.stamp))
     g.get_publishers_info_by_topic=lambda _: [SimpleNamespace(node_name='ego_task_gateway')]
     g.hold_speed=.15;g.hold_acc=.2;g.hold_jerk=1.;g.turn_speed=.35;g.turn_acc=.5;g.turn_jerk=2.;g.heading_tol=.06
     g.turn_response_gain=.5;g.logs=[]
+    g.turn_height_limit=.04;g.turn_tilt_limit=math.radians(10.)
     g.get_logger=lambda:SimpleNamespace(info=g.logs.append)
     g.odom=Odometry();g.odom.pose.pose.orientation.w=1.;g.odom.pose.pose.position.x=offset
     g.position=lambda:np.array([offset,0.,0.]);g.fresh=lambda:True;g.turn_safe=lambda:True;g.aux_ready=lambda:True

@@ -96,6 +96,10 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --first-acceptable)
   add_test(NAME exploration_first_acceptable_retry_ros COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --first-acceptable-retry)
+  add_test(NAME exploration_band_resume_jitter_ros COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --band-resume-jitter)
+  set_tests_properties(exploration_band_resume_jitter_ros PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
   set_tests_properties(exploration_first_acceptable_ros exploration_first_acceptable_retry_ros PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
     ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
   add_test(NAME exploration_distance_bands_retirement_ros COMMAND ${Python3_EXECUTABLE}
@@ -135,8 +139,9 @@ if(BUILD_TESTING)
   add_test(NAME exploration_map_publication COMMAND test_map_publication)
   add_test(NAME exploration_map_without_visualization COMMAND test_map_publication --no-display)
   add_test(NAME exploration_map_delayed_visualization COMMAND test_map_publication --delayed-display)
+  add_test(NAME exploration_map_reader_priority COMMAND test_map_publication --reader-priority)
   set_tests_properties(exploration_map_publication exploration_map_without_visualization
-    exploration_map_delayed_visualization PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+    exploration_map_delayed_visualization exploration_map_reader_priority PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 
   add_test(NAME exploration_stationary_observation COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_stationary_observation.py)
@@ -457,6 +462,8 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --home-progress)
   add_test(NAME exploration_pct_home_execution_failure COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --home-execution-failure)
+  add_test(NAME exploration_pct_compound_failure COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --home-compound-failure)
   add_test(NAME exploration_reference_geometry_dispatch COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --reference-geometry)
   set_tests_properties(exploration_reference_geometry_dispatch PROPERTIES TIMEOUT 50 RUN_SERIAL TRUE
@@ -469,7 +476,7 @@ if(BUILD_TESTING)
     ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
   set_tests_properties(exploration_pct_navigation_yield PROPERTIES TIMEOUT 50 RUN_SERIAL TRUE
     ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
-  set_tests_properties(exploration_pct_home_mission exploration_pct_home_retry exploration_pct_home_progress exploration_pct_home_execution_failure PROPERTIES TIMEOUT 50 RUN_SERIAL TRUE
+  set_tests_properties(exploration_pct_home_mission exploration_pct_home_retry exploration_pct_home_progress exploration_pct_home_execution_failure exploration_pct_compound_failure PROPERTIES TIMEOUT 50 RUN_SERIAL TRUE
     ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
   add_test(NAME exploration_pct_global_first_after_local COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --floor-global-first-after-local)

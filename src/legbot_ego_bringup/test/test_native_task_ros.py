@@ -13,15 +13,17 @@ from geometry_msgs.msg import Twist
 n.create_subscription(TaskEvent,'/ego/task/event',events.append,10)
 n.create_subscription(Bspline,'/ego/planning/bspline',splines.append,10)
 n.create_subscription(Twist,'/ego/native_cmd_vel',commands.append,10)
+origin=n.create_publisher(Odometry,'/slam/odometry_lidar',10)
 o=n.create_publisher(Odometry,'/slam/global_odometry_base',10);c=n.create_publisher(PointCloud2,'/slam/global_cloud_registered',10)
 t=n.create_publisher(TaskRequest,'/ego/task/request',10);cancel=n.create_publisher(String,'/ego/task/cancel',10)
 f=tempfile.TemporaryFile(mode='w+')
-p=subprocess.Popen(['ros2','launch','legbot_ego_bringup','ego.launch.py','body_aware_collision:=true','collision_clearance:=0.15','task_interface:=true','use_sim_time:=false','frame_id:=map','odom_topic:=/slam/global_odometry_base','cloud_topic:=/slam/global_cloud_registered','bspline_topic:=/ego/planning/bspline','cmd_vel_topic:=/ego/native_cmd_vel','map_size_x:=12','map_size_y:=12','map_size_z:=5'],stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
+p=subprocess.Popen(['ros2','launch','legbot_ego_bringup','ego.launch.py','body_aware_collision:=true','retain_observed_obstacles:=true','collision_clearance:=0.15','task_interface:=true','use_sim_time:=false','frame_id:=map','odom_topic:=/slam/global_odometry_base','cloud_topic:=/slam/global_cloud_registered','bspline_topic:=/ego/planning/bspline','cmd_vel_topic:=/ego/native_cmd_vel','map_size_x:=12','map_size_y:=12','map_size_z:=5'],stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
 position=0.
 def spin(seconds):
  end=time.monotonic()+seconds
  while time.monotonic()<end:
   m=Odometry();m.header.frame_id='map';m.child_frame_id='base';m.header.stamp=n.get_clock().now().to_msg();m.pose.pose.position.x=position;m.pose.pose.position.z=.5;m.pose.pose.orientation.w=1.;o.publish(m)
+  origin.publish(m)
   h=Header(frame_id='map',stamp=m.header.stamp)
   c.publish(point_cloud2.create_cloud_xyz32(h,[(4.,y*.1,.5) for y in range(-20,21)]))
   rclpy.spin_once(n,timeout_sec=.025)
@@ -46,6 +48,7 @@ try:
   item=PoseStamped();item.header.frame_id='map';item.pose.position.x=x;item.pose.position.y=y;item.pose.position.z=.5;item.pose.orientation.w=1.;req.reference.poses.append(item)
  t.publish(req);spin(1.)
  output=os.pread(f.fileno(),4000000,0).decode(errors='replace')
+ assert 'exact_origin=true' in output,output[-5000:]
  assert '[EGO reference] preprocess=false input=4 retained=4' in output,output[-5000:]
  assert '[EGO reference] preprocess=true input=4 retained=2' in output,output[-5000:]
  cancel.publish(String(data='102'));spin(.2)

@@ -12,6 +12,9 @@
 #include <queue>
 #include <legbot_runtime/runtime.hpp>
 #include <tuple>
+#include <deque>
+#include <optional>
+#include <unordered_set>
 #include <visualization_msgs/msg/marker.hpp>
 
 #include <pcl/point_cloud.h>
@@ -58,6 +61,7 @@ struct MappingParameters {
   double resolution_, resolution_inv_;
   double obstacles_inflation_;
   bool body_aware_collision_ = false;
+  bool retain_observed_obstacles_ = false;
   double body_radius_ = 0., preferred_clearance_ = 0.;
   string frame_id_;
   int pose_type_;
@@ -202,6 +206,18 @@ private:
   MappingData md_;
   builtin_interfaces::msg::Time map_stamp_;
   legbot_tf::TransformListener tf_listener_;
+  // Only occupied addresses and touched inflation are indexed; no dense map copy.
+  std::unordered_set<int> cloud_obstacles_;
+  std::vector<int> cloud_inflated_;
+  std::deque<std::pair<std::int64_t,Eigen::Vector3d>> cloud_origins_;
+  std::int64_t last_cloud_stamp_ = 0;
+  double cloud_ray_min_range_ = 0.;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr cloud_origin_sub_;
+  void cloudOriginCallback(nav_msgs::msg::Odometry::ConstSharedPtr msg);
+  void integrateRetainedCloud(const sensor_msgs::msg::PointCloud2& msg,
+                             const pcl::PointCloud<pcl::PointXYZ>& points,
+                             const legbot_tf::StampedTransform& transform);
+  Eigen::Vector3i cloudIndex(int address) const;
   // get depth image and camera pose
   void depthPoseCallback(const sensor_msgs::msg::Image::ConstSharedPtr& img,
                          const geometry_msgs::msg::PoseStamped::ConstSharedPtr& pose);

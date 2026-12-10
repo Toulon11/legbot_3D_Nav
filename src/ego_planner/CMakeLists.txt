@@ -25,7 +25,7 @@ rosidl_generate_interfaces(${PROJECT_NAME} "msg/Bspline.msg" "msg/DataDisp.msg"
   DEPENDENCIES std_msgs geometry_msgs builtin_interfaces nav_msgs)
 rosidl_get_typesupport_target(typesupport ${PROJECT_NAME} rosidl_typesupport_cpp)
 include_directories(algorithm/plan_manage/include algorithm/plan_env/include algorithm/path_searching/include algorithm/bspline_opt/include algorithm/traj_utils/include ${EIGEN3_INCLUDE_DIRS} ${PCL_INCLUDE_DIRS} ${OpenCV_INCLUDE_DIRS})
-add_executable(ego_planner_node algorithm/plan_manage/src/ego_planner_node.cpp algorithm/plan_manage/src/ego_replan_fsm.cpp algorithm/plan_manage/src/planner_manager.cpp algorithm/plan_env/src/grid_map.cpp algorithm/plan_env/src/raycast.cpp algorithm/path_searching/src/dyn_a_star.cpp algorithm/bspline_opt/src/uniform_bspline.cpp algorithm/bspline_opt/src/bspline_optimizer.cpp algorithm/bspline_opt/src/gradient_descent_optimizer.cpp algorithm/traj_utils/src/planning_visualization.cpp algorithm/traj_utils/src/polynomial_traj.cpp)
+add_executable(ego_planner_node algorithm/plan_manage/src/ego_planner_node.cpp algorithm/plan_manage/src/ego_replan_fsm.cpp algorithm/plan_manage/src/planner_manager.cpp algorithm/plan_env/src/grid_map.cpp algorithm/plan_env/src/cloud_history.cpp algorithm/plan_env/src/raycast.cpp algorithm/path_searching/src/dyn_a_star.cpp algorithm/bspline_opt/src/uniform_bspline.cpp algorithm/bspline_opt/src/bspline_optimizer.cpp algorithm/bspline_opt/src/gradient_descent_optimizer.cpp algorithm/traj_utils/src/planning_visualization.cpp algorithm/traj_utils/src/polynomial_traj.cpp)
 ament_target_dependencies(ego_planner_node rclcpp std_msgs geometry_msgs nav_msgs sensor_msgs visualization_msgs tf2 tf2_ros tf2_geometry_msgs message_filters cv_bridge pcl_conversions pcl_ros legbot_runtime)
 target_link_libraries(ego_planner_node "${typesupport}" ${PCL_LIBRARIES} ${OpenCV_LIBRARIES})
 add_executable(traj_server algorithm/plan_manage/src/traj_server.cpp algorithm/bspline_opt/src/uniform_bspline.cpp)
@@ -35,7 +35,7 @@ install(TARGETS ego_planner_node traj_server DESTINATION lib/${PROJECT_NAME})
 include(CTest)
 if(BUILD_TESTING)
   add_executable(ego_body_collision_test test_body_collision.cpp
-    algorithm/plan_env/src/grid_map.cpp algorithm/plan_env/src/raycast.cpp
+    algorithm/plan_env/src/grid_map.cpp algorithm/plan_env/src/cloud_history.cpp algorithm/plan_env/src/raycast.cpp
     algorithm/bspline_opt/src/uniform_bspline.cpp algorithm/bspline_opt/src/bspline_optimizer.cpp
     algorithm/path_searching/src/dyn_a_star.cpp)
   target_compile_options(ego_body_collision_test PRIVATE -UNDEBUG)
@@ -43,6 +43,13 @@ if(BUILD_TESTING)
   target_link_libraries(ego_body_collision_test ${PCL_LIBRARIES} ${OpenCV_LIBRARIES})
   add_test(NAME ego_body_collision COMMAND ego_body_collision_test)
   set_tests_properties(ego_body_collision PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+  add_executable(ego_cloud_history_test test_cloud_history.cpp
+    algorithm/plan_env/src/grid_map.cpp algorithm/plan_env/src/cloud_history.cpp algorithm/plan_env/src/raycast.cpp)
+  target_compile_options(ego_cloud_history_test PRIVATE -UNDEBUG)
+  ament_target_dependencies(ego_cloud_history_test rclcpp std_msgs geometry_msgs nav_msgs sensor_msgs visualization_msgs tf2 tf2_ros tf2_geometry_msgs message_filters cv_bridge pcl_conversions pcl_ros legbot_runtime)
+  target_link_libraries(ego_cloud_history_test ${PCL_LIBRARIES} ${OpenCV_LIBRARIES})
+  add_test(NAME ego_cloud_history COMMAND ego_cloud_history_test)
+  set_tests_properties(ego_cloud_history PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
   add_executable(ego_reference_entry_test test_reference_entry.cpp algorithm/traj_utils/src/polynomial_traj.cpp)
   target_compile_options(ego_reference_entry_test PRIVATE -UNDEBUG)
   add_test(NAME ego_reference_entry COMMAND ego_reference_entry_test)

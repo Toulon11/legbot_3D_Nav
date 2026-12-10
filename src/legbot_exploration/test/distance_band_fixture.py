@@ -88,6 +88,23 @@ def install(mode):
         bound=signature.bind(self,*args,**kwargs);bound.apply_defaults()
         if not bound.arguments['floor_selection'] or bound.arguments['floor'] is None:
             return result
+        if mode=='band-jitter':
+            deferred=900000004
+            if not getattr(self,'_band_jitter_offered',False):
+                rows=[row for row in result.get('clusters',()) if row.get('observations')]
+                if rows:self._band_jitter_offered=True
+                return dict(result,clusters=rows[:1],query_pending=True,
+                    pending_observer_lower_bound=0.,unresolved_observer_clusters=1,
+                    deferred_observer_clusters=[deferred],
+                    observer_progress=[dict(cluster=deferred,work_units=1,
+                        reason='observer_no_progress_cooldown',tested=1,resolved=0)])
+            if deferred in bound.arguments['excluded_clusters']:
+                print('TEST deferred observer skipped across scopes',flush=True)
+                return dict(result,clusters=[],query_pending=False,pending_observer_lower_bound=None,
+                    unresolved_observer_clusters=0,deferred_observer_clusters=[])
+            print('TEST same deferred observer repeated',flush=True)
+            return dict(result,clusters=[],query_pending=True,pending_observer_lower_bound=0.,
+                unresolved_observer_clusters=1,deferred_observer_clusters=[deferred])
         if mode in ('first-acceptable','first-acceptable-retry'):
             if getattr(self,'_first_complete_ready',False):
                 print('TEST unwanted discovery after complete route',flush=True)

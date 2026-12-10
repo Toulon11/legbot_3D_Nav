@@ -7,6 +7,8 @@ native:
   planning_horizon: 2.5        # original EGO launch default
   collision_clearance: 0.15     # rebound preference OUTSIDE the hard body envelope
   body_aware_collision: true  # shared robot_radius + waypoint_safety_margin, counted once
+  retain_observed_obstacles: true # Clear old hits only with newer valid free rays.
+  sensor_origin_topic: /slam/odometry_lidar # Same stamp as registered cloud; never substitute body pose.
   preferred_clearance: 0.15   # soft preference; cannot prohibit a hard-safe narrow corridor
   map_size_x: 50.0
   map_size_y: 50.0
@@ -35,6 +37,7 @@ demo:
 gateway:
   require_activation: true
   cloud_topic: /slam/global_cloud_registered
+  support_cloud_topic: /ground_lidar/points_registered # 实测地面缓存，不查询PCT地图。
   # Native resolution/inflation and physical envelope are read from existing
   # ego.yaml / robot_geometry.yaml by the launch; no duplicated geometry knobs.
   sensor_timeout: 0.5
@@ -51,6 +54,10 @@ gateway:
   observation_hold_jerk: 1.0
   observation_rotation_radius: 0.45
   observation_half_height: 0.15
+  # 原地转身需在本层有完整实测支撑，支撑只查EGO未膨胀地图，不等待PCT。
+  observation_support_height_limit: 0.065 # EGO 0.1m体素中心误差；不借用相邻楼层。
+  observation_height_change_limit: 0.04  # 相对本次补扫起始高度，含速度前瞻。
+  observation_tilt_limit_deg: 10.0       # 预留倾角余量；严重失稳立即输出零。
   arrival_z_tolerance: 0.25
   recovery_speed: 0.25
   recovery_acceleration: 0.3

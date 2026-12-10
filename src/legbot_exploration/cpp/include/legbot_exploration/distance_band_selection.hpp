@@ -68,9 +68,12 @@ class DistanceBandSelection {
   void retry(std::size_t id) {auto &e=entry(id);e.checked=false;e.length.reset();refresh(e.cluster);}
   void relocate(std::size_t id,double predicted) {
     if(!std::isfinite(predicted) || predicted<0.)throw std::invalid_argument("invalid station distance");
-    entry(id).predicted=predicted;origin_.reset();band_=0;
+    // Updating a distance is not a new search. In particular a stationary
+    // RL body's millimetre motion must not erase completed band expansion.
+    entry(id).predicted=predicted;origin_.reset();
     for(const auto &e:entries_)origin_=origin_?std::min(*origin_,e.predicted):e.predicted;
   }
+  void restart_bands() {band_=0;} // Explicitly re-anchor after real movement.
   std::optional<std::size_t> next(std::optional<std::uint64_t> cluster=std::nullopt) const {
     const Entry *best=nullptr;
     for(const auto &e:entries_)if((!cluster || e.cluster==*cluster) && required(e) && e.predicted<upper() &&

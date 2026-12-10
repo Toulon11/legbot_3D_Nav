@@ -9,6 +9,7 @@
 /home/likai/legbot_3D_Nav/install/legbot_ego_bringup/lib/python3.12/site-packages/legbot_ego_bringup/inputs.py
 /home/likai/legbot_3D_Nav/install/legbot_ego_bringup/lib/python3.12/site-packages/legbot_ego_bringup/launch_support.py
 /home/likai/legbot_3D_Nav/install/legbot_ego_bringup/lib/python3.12/site-packages/legbot_ego_bringup/motion.py
+/home/likai/legbot_3D_Nav/install/legbot_ego_bringup/lib/python3.12/site-packages/legbot_ego_bringup/rotation_safety.py
 /home/likai/legbot_3D_Nav/install/legbot_ego_bringup/lib/legbot_ego_bringup/ego_native_inputs
 /home/likai/legbot_3D_Nav/install/legbot_ego_bringup/lib/legbot_ego_bringup/ego_task_gateway
 /home/likai/legbot_3D_Nav/install/legbot_ego_bringup/share/legbot_ego_bringup/launch/__pycache__/ego.launch.cpython-312.pyc

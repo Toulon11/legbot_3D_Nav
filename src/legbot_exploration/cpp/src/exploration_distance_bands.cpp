@@ -32,10 +32,13 @@ ExplorationController::FrontierSelection ExplorationController::select_distance_
         bands.checked(id,route_effort(cached.plan,actual_start,cached.gain).length,cached.plan.partial);
       }
     }
-    // Refresh route bounds for any movement, but millimetre RL/odometry
-    // jitter must not restart the discovery scopes on every callback.
+    // Distances are refreshed above for safety, but stationary motion inside
+    // the task's arrival tolerance does not invalidate search progress.
     if(std::hypot(state.start[0]-actual_start[0],state.start[1]-actual_start[1])>=
-        std::max(.01,shared_layer_->xy_resolution*.25)) {
+        std::max({.01,shared_layer_->xy_resolution*.25,options_.observation_goal_xy_tolerance_})) {
+      RCLCPP_INFO(logger_,"Distance band reanchor reason=actual_movement distance=%.3f previous_band=%zu",
+          std::hypot(state.start[0]-actual_start[0],state.start[1]-actual_start[1]),bands.band());
+      bands.restart_bands();state.deferred_observers.clear();
       state.start=*base_;state.discovery_phase=0;state.unseen_bound=0.;
       state.remaining_observer_bound=std::numeric_limits<double>::infinity();
       state.progress_at=wall_now();
@@ -227,6 +230,10 @@ ExplorationController::FrontierSelection ExplorationController::select_distance_
       // rejection once, but must then allow later clusters to be examined.
       auto excluded=state.discovery.exclusions(state.discovery_phase,state.compared,state.revisit);
       excluded.insert(state.unavailable.begin(),state.unavailable.end());
+      // A backend-confirmed scheduling deferral applies to this comparison,
+      // not just one local/global/review scope. A new comparison or genuine
+      // relocation can revisit it; this is never a physical task failure.
+      excluded.insert(state.deferred_observers.begin(),state.deferred_observers.end());
       auto batch=shared_layer_->pct->frontiers(shared_layer_->current_version.load(),*base_,
           options_.observation_min_distance_,global?std::nullopt:
               std::optional<Point>{{cfg_.local_search_radius,options_.pct_local_above_,options_.pct_local_below_}},
@@ -245,6 +252,9 @@ ExplorationController::FrontierSelection ExplorationController::select_distance_
           old,bands.band(),bands.upper(),state.proposal_routes.size());
       state.discovery_phase=0;state.unseen_bound=0.;
       state.remaining_observer_bound=std::numeric_limits<double>::infinity();
+      if(options_.pct_distance_band_first_acceptable_ && (immediate=bands.first_acceptable())) {
+        reason="first_acceptable_complete_route";break;
+      }
       if(++slice_expansions>=options_.pct_distance_band_max_expansions_) {
         reason="band_expansion_budget_yield";break;
       }
@@ -259,9 +269,11 @@ ExplorationController::FrontierSelection ExplorationController::select_distance_
   if(work!=state.progress_state) {state.progress_state=work;state.progress_at=wall_now();}
   bool finished=immediate || reason=="band_heap_converged" || reason=="candidates_exhausted";
   if(!finished && wall_now()-state.progress_at>=options_.pct_distance_band_no_progress_timeout_) {
-    state.progress_at=wall_now();
-    RCLCPP_WARN(logger_,"Distance band no progress: defer scope; phase=%d band=%zu proposals=%zu cached=%zu",
-        state.discovery_phase,bands.band(),state.proposals.size(),state.proposal_routes.size());
+    // Advancing a scope alone is not real observer work. Do not award every
+    // scope another full no-progress interval for the same stalled search.
+    RCLCPP_WARN(logger_,"Distance band no progress: defer scope; phase=%d band=%zu proposals=%zu cached=%zu no_progress_ms=%.1f wait_ms=%.1f",
+        state.discovery_phase,bands.band(),state.proposals.size(),state.proposal_routes.size(),
+        1000.*(wall_now()-state.progress_at),1000.*(wall_now()-state.began));
     state.observer_scope_deferred=true;
     state.remaining_observer_bound=std::numeric_limits<double>::infinity();
     state.unseen_bound=0.;

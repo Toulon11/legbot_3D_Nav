@@ -1305,8 +1305,13 @@ void ExplorationController::run_pct_cycle(double current) {
   }
   if(floor_comparison_) {
     const auto &pending=*floor_comparison_;
+    // Use the same motion boundary as distance-band re-anchoring, rather
+    // than discarding its cache at the legacy independent 10cm boundary.
+    // Real movement starts fresh discovery, including newly nearby tasks.
+    const double context_radius=pending.distance_bands?
+        std::max({.01,shared_layer_->xy_resolution*.25,options_.observation_goal_xy_tolerance_}):.10;
     const bool same_context=pending.floor_number==policy_.floor_number_ &&
-        xy_distance({pending.start[0],pending.start[1]},{(*base_)[0],(*base_)[1]})<=.10 &&
+        xy_distance({pending.start[0],pending.start[1]},{(*base_)[0],(*base_)[1]})<=context_radius &&
         std::abs(pending.start[2]-(*base_)[2])<=.05;
     if(!same_context || !can_send)floor_comparison_.reset();
     else {

@@ -18,6 +18,8 @@ def generate_launch_description():
     actions.append(DeclareLaunchArgument('max_acc', default_value='0.5'))
     actions.append(DeclareLaunchArgument('collision_clearance', default_value='0.35'))
     actions.append(DeclareLaunchArgument('body_aware_collision', default_value='false'))
+    actions.append(DeclareLaunchArgument('retain_observed_obstacles', default_value='false'))
+    actions.append(DeclareLaunchArgument('sensor_origin_topic', default_value='/slam/odometry_lidar'))
     actions.append(DeclareLaunchArgument('preferred_clearance', default_value='0.15'))
     actions.append(DeclareLaunchArgument('robot_clearance_x', default_value='0.25'))
     actions.append(DeclareLaunchArgument('robot_clearance_y', default_value='0.25'))
@@ -58,6 +60,8 @@ def generate_launch_description():
             'grid_map.map_size_z': ParameterValue(LaunchConfiguration('map_size_z'), value_type=float),
             'grid_map.robot_clearance_x': ParameterValue(LaunchConfiguration('robot_clearance_x'), value_type=float),
             'grid_map.body_aware_collision': ParameterValue(LaunchConfiguration('body_aware_collision'), value_type=bool),
+            'grid_map.retain_observed_obstacles': ParameterValue(LaunchConfiguration('retain_observed_obstacles'), value_type=bool),
+            'grid_map.sensor_origin_topic': ParameterValue(LaunchConfiguration('sensor_origin_topic'), value_type=str),
             'grid_map.preferred_clearance': ParameterValue(LaunchConfiguration('preferred_clearance'), value_type=float),
             'grid_map.robot_clearance_y': ParameterValue(LaunchConfiguration('robot_clearance_y'), value_type=float),
             'grid_map.robot_clearance_z': ParameterValue(LaunchConfiguration('robot_clearance_z'), value_type=float),

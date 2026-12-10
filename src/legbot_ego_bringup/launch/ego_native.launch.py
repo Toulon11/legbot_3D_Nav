@@ -46,7 +46,8 @@ def setup(context):
         gateway_parameters.update(map_resolution=resolution,
             native_inflation=math.ceil(float(map_parameters['grid_map.obstacles_inflation'])/resolution)*resolution,
             native_vertical_inflation=resolution,recovery_body_radius=float(geometry['robot_radius']),
-            recovery_margin=float(geometry['waypoint_safety_margin']))
+            recovery_margin=float(geometry['waypoint_safety_margin']),
+            robot_reference_height=float(geometry['robot_reference_height']))
         inputs = Node(package='legbot_ego_bringup', executable='ego_task_gateway', output='screen',
             parameters=[{**gateway_parameters, 'frame_id': cfg['frame_id'], 'odom_topic': cfg['odom_topic'],
                          'cloud_topic': cfg['cloud_topic'],

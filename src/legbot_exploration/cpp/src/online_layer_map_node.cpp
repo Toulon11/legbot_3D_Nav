@@ -449,11 +449,15 @@ class OnlineLayerMapNode : public rclcpp::Node {
     const auto started=wall_now();
     auto captured=take_publication();
     if(!captured) {
-      // Current readers/writers finish normally. No planning_active/yield
-      // gate: owning this exclusive lock already proves snapshot consistency.
+      // The writer reserved this short interval for a real failed reader.
+      // Export must not take the same exclusive lock and steal that turn.
+      // An already-captured publication still renders outside the lock.
+      if(shared_->defer_capture_for_reader(wall_now()))return false;
+      // A generic planner reservation is not a publication veto: only the
+      // bounded turn granted to an actual failed reader takes precedence.
       // A failed try keeps the request for the next writer or 50 ms retry.
       std::unique_lock<std::shared_mutex> lock(shared_->mutex,std::try_to_lock);
-      if(lock.owns_lock()) {
+      if(lock.owns_lock() && !shared_->defer_capture_for_reader(wall_now())) {
         capture_publication_locked(wall_now(),false);
         shared_->writer_finished();
       }
@@ -507,6 +511,8 @@ class OnlineLayerMapNode : public rclcpp::Node {
       <<",\"last_sensor_age\":"<<(shared_->last_sensor_wall_seconds.load()>0?wall_now()-shared_->last_sensor_wall_seconds.load():-1.)
       <<",\"last_integration_age\":"<<(shared_->last_integration_wall_seconds.load()>0?wall_now()-shared_->last_integration_wall_seconds.load():-1.)
       <<",\"committed_input_version\":"<<shared_->committed_version.load()
+      <<",\"reader_waiting\":"<<(shared_->reader_waiting.load()?"true":"false")
+      <<",\"reader_turn_reserved\":"<<(shared_->reader_turn_reserved.load()?"true":"false")
       <<",\"last_raw_cloud_points\":"<<last_raw_<<",\"integration_ms\":"<<captured->algorithm_ms
       <<",\"algorithm_update_ms\":"<<captured->algorithm_ms
       <<",\"algorithm_preprocess_ms\":"<<captured->preprocess_ms

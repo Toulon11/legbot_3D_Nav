@@ -17,6 +17,7 @@ from ego_planner.msg import TaskRequest, TaskEvent, Bspline
 from scan_planner.msg import GoalRequest, ObservationRequest, ObservationResult, ExecutionState, Bspline as CompatSpline
 from scan_planner.srv import ChooseLocalEscape
 from .motion import Axis,segment_clear
+from .rotation_safety import tilt,support_patch,drift_budget,SupportHistory
 
 
 def stamp(m):
@@ -51,14 +52,21 @@ class Gateway(Node):
         self.velocity_window=float(p('state_velocity_window',.15))
         self.hold_speed=float(p('observation_hold_speed',.15));self.hold_acc=float(p('observation_hold_acceleration',.2))
         self.hold_jerk=float(p('observation_hold_jerk',1.));self.task_tolerance=None
+        self.reference_height=float(p('robot_reference_height',.32))
+        self.support_height_limit=float(p('observation_support_height_limit',.065))
+        self.turn_height_limit=float(p('observation_height_change_limit',.04))
+        self.turn_tilt_limit=math.radians(float(p('observation_tilt_limit_deg',10.)))
         self.require_activation=bool(p('require_activation',False))
         self.cloud_topic=p('cloud_topic','/slam/global_cloud_registered')
+        self.support_cloud_topic=p('support_cloud_topic','/ground_lidar/points_registered')
         for value in (self.timeout,self.progress_timeout,self.planning_timeout,self.turn_speed,self.turn_acc,self.radius,self.half_height,self.z_tol):
             if not math.isfinite(value) or value<=0:raise ValueError('gateway limits must be finite and positive')
         for value in (self.heading_tol,self.turn_jerk,self.voxel,self.escape_speed,self.escape_acc,
                       self.escape_jerk,self.escape_timeout,self.handoff_timeout,self.velocity_window,
                       self.hold_speed,self.hold_acc,self.hold_jerk):
             if not math.isfinite(value) or value<=0:raise ValueError('auxiliary motion limits must be finite and positive')
+        for value in (self.reference_height,self.support_height_limit,self.turn_height_limit,self.turn_tilt_limit):
+            if not math.isfinite(value) or value<=0:raise ValueError('invalid rotation support/protection limit')
         for value in (self.inflation,self.vertical_inflation,self.body_radius,self.body_margin):
             if not math.isfinite(value) or value<0:raise ValueError('invalid native inflation/body envelope')
         if not math.isfinite(self.turn_response_gain) or self.turn_response_gain<0.:
@@ -67,6 +75,10 @@ class Gateway(Node):
         self.motion=None;self.proposal=None;self.last_action=0;self.activation=0
         self.sensor_at=0.;self.sensor_stamp=0;self.measured_yaw_speed=0.
         self.pose_history=deque(maxlen=128)
+        self.support_points=np.empty((0,3));self.support_at=0.;self.support_revision=0;self.support_cache=None
+        self.support_history=SupportHistory(self.voxel)
+        self.support_sensor_stamps={}
+        self.rotation_fault=None
         self.action_enabled=0;self.action_release=0;self.aux=None
         self.last_command=Twist();self.traj_id=0;self.velocity=(0.,0.,0.)
         self.nav_ready=False;self.raw=Twist();self.raw_at=0.;self.ready=False;self.stop_until=0.
@@ -97,7 +109,10 @@ class Gateway(Node):
         self.create_subscription(Twist,'/ego/native_cmd_vel',self.on_raw,10)
         self.create_subscription(Odometry,self.odom_topic,self.on_odom,qos_profile_sensor_data)
         self.create_subscription(PointCloud2,'/ego/grid_map/occupancy_inflate',self.on_cloud,qos_profile_sensor_data)
+        self.create_subscription(PointCloud2,'/ego/grid_map/occupancy',self.on_support_cloud,qos_profile_sensor_data)
         self.create_subscription(PointCloud2,self.cloud_topic,self.on_sensor,qos_profile_sensor_data)
+        if self.support_cloud_topic:
+            self.create_subscription(PointCloud2,self.support_cloud_topic,self.on_support_sensor,qos_profile_sensor_data)
         self.create_subscription(Bool,'/go2/demo_ready',lambda m:setattr(self,'ready',m.data),latched)
         self.create_subscription(Float64,'/scan/task_xy_tolerance',self.on_tolerance,latched)
         self.create_subscription(ObservationRequest,'/scan/observation/request',self.on_observation,10)
@@ -156,8 +171,21 @@ class Gateway(Node):
 
     def on_sensor(self,m):
         identity=stamp(m.header.stamp)
+        self.on_support_sensor(m,'native')
         if m.header.frame_id==self.frame and m.width*m.height and identity>self.sensor_stamp:
             self.sensor_stamp=identity;self.sensor_at=time.monotonic()
+
+    def on_support_sensor(self,m,source='ground'):
+        identity=stamp(m.header.stamp)
+        # The auxiliary ground LiDAR has its own timestamp sequence. It may
+        # augment measured support, never substitute for native map freshness.
+        key=source
+        if (m.header.frame_id==self.frame and m.width*m.height and self.fresh() and
+            abs(identity-stamp(self.odom.header.stamp))<500000000 and identity>self.support_sensor_stamps.get(key,0)):
+            points=point_cloud2.read_points_numpy(m,field_names=('x','y','z'),skip_nans=True).reshape(-1,3)
+            self.support_history.observe(points,self.position(),self.reference_height,self.support_height_limit,time.monotonic())
+            self.support_sensor_stamps[key]=identity
+            self.support_revision+=1
 
     def on_spline(self,m):
         if not self.active:return
@@ -172,6 +200,21 @@ class Gateway(Node):
         if m.header.frame_id!=self.frame:return
         self.points=point_cloud2.read_points_numpy(m,field_names=('x','y','z'),skip_nans=True).reshape(-1,3)
         self.cloud_at=time.monotonic()
+
+    def on_support_cloud(self,m):
+        if m.header.frame_id!=self.frame:return
+        self.support_points=point_cloud2.read_points_numpy(m,field_names=('x','y','z'),skip_nans=True).reshape(-1,3)
+        self.support_at=time.monotonic();self.support_revision+=1
+
+    def turn_support(self):
+        if time.monotonic()-self.support_at>self.timeout:return False
+        p=self.position();cache=self.support_cache
+        # Bounded local query, shared between the 50 Hz rotation checks.
+        if cache and cache[0]==self.support_revision and np.linalg.norm(p-cache[1])<.01:return cache[2]
+        points=np.concatenate((self.support_points,self.support_history.points(time.monotonic())))
+        result=support_patch(points,p,self.radius,self.voxel,self.reference_height,self.support_height_limit)
+        self.support_cache=(self.support_revision,p,result)
+        return result
 
     def on_raw(self,m):
         if not all(math.isfinite(v) for v in (m.linear.x,m.linear.y,m.linear.z,m.angular.x,m.angular.y,m.angular.z)):
@@ -196,6 +239,8 @@ class Gateway(Node):
             self.fail(identity,'ego_missing_or_invalid_task_tolerance');return
         if not self.ready or not self.fresh() or m.target.header.frame_id!=self.frame:
             self.fail(identity,'ego_inputs_not_ready');return
+        if not self.rotation_recovered():
+            self.fail(identity,'ego_rotation_unstable_pose');return
         req=TaskRequest(stamp_ns=identity,has_xy_tolerance=m.has_xy_tolerance,
                         xy_tolerance=m.xy_tolerance,z_tolerance=self.z_tol,preprocess_reference=m.preprocess_reference)
         req.reference.header=m.target.header
@@ -254,10 +299,43 @@ class Gateway(Node):
 
     def turn_safe(self):
         if not self.map_fresh():return False
+        if tilt(self.odom.pose.pose.orientation)>=self.turn_tilt_limit*.8 or not self.turn_support():return False
         p=self.odom.pose.pose.position
         points=np.asarray(self.points).reshape(-1,3)
         return not bool(np.any((np.abs(points[:,2]-p.z)<=max(0.,self.half_height-self.vertical_inflation)+self.voxel/2)&
             (np.hypot(points[:,0]-p.x,points[:,1]-p.y)<=max(0.,self.radius-self.inflation)+self.voxel/math.sqrt(2))))
+
+    def rotation_recovered(self):
+        if self.rotation_fault is None:return True
+        if (self.fresh() and tilt(self.odom.pose.pose.orientation)<self.turn_tilt_limit*.8 and
+            abs(self.position()[2]-self.rotation_fault[2])<self.turn_height_limit*.5 and self.stopped()):
+            self.rotation_fault=None;return True
+        return False
+
+    def protect_turn(self,task):
+        p=self.position();angle=tilt(self.odom.pose.pose.orientation)
+        xy,z=drift_budget(p,task['origin'],self.velocity,task['tolerance'],task['turn'],self.turn_height_limit)
+        task['speed_scale']=max(0.,min(1.,(task['tolerance']-xy)/(.5*task['tolerance']),
+            (self.turn_height_limit-z)/(.5*self.turn_height_limit),
+            (self.turn_tilt_limit-angle)/(.4*self.turn_tilt_limit)))
+        reason=None
+        if xy>=task['tolerance']:reason='observation_drift_braking_margin'
+        if z>=self.turn_height_limit:reason='observation_height_deviation'
+        if angle>=self.turn_tilt_limit:reason='observation_tilt_limit'
+        if reason:
+            task['failure']=task.get('failure') or reason;task['brake']=True
+        if task.get('failure'):
+            if 'safety_stop_at' not in task:
+                self.get_logger().info('EGO rotation protection id=%s reason=%s drift_forecast=%.4f height_forecast=%.4f tilt_deg=%.2f' % (
+                    task.get('id',task['req'].request_id if 'req' in task else 0),task['failure'],xy,z,math.degrees(angle)))
+            task.setdefault('safety_stop_at',time.monotonic())
+        # A measured collapse is an emergency stop, not a request to continue
+        # turning while a normal jerk ramp drains. Preserve sole ownership.
+        if angle>=self.turn_tilt_limit*1.2 or abs(p[2]-task['origin'][2])>=self.turn_height_limit*1.25:
+            self.rotation_fault=task['origin'].copy()
+            task['turn'].v=task['turn'].a=0.
+            for axis in task['hold']:axis.v=axis.a=0.
+        return task.get('safety_stop_at') is not None and time.monotonic()-task['safety_stop_at']>2.
 
     def corridor_clear(self,start,target):
         return segment_clear(self.points,start,target,self.voxel,
@@ -319,6 +397,7 @@ class Gateway(Node):
         if self.active or self.obs or self.motion or self.aux:response.reason='ego_motion_task_busy';return response
         if not self.ready:response.reason='ego_escape_not_ready';return response
         if not self.map_fresh():response.reason='ego_escape_stale_map_or_pose';return response
+        if not self.rotation_recovered():response.reason='ego_rotation_unstable_pose';return response
         if not self.stopped():response.reason='ego_escape_motion_not_stopped';return response
         p=request.origin.pose.position;q=request.origin.pose.orientation
         origin=np.array([p.x,p.y,p.z]);heading=yaw(q)
@@ -347,6 +426,7 @@ class Gateway(Node):
             if len(fields) not in (6,7) or (len(fields)==7 and fields[6]!='shift'):raise ValueError()
         except (ValueError,IndexError):return
         if self.motion and self.motion['id']==identity:return
+        if not self.rotation_recovered():self.fail(identity,'ego_rotation_unstable_pose');return
         if self.active or self.obs or self.motion or self.aux:self.fail(identity,'ego_motion_task_busy');return
         if identity<=max(self.last_action,self.last_goal) or not self.map_fresh() or not self.ready or not self.stopped():
             self.fail(identity,'ego_escape_requires_fresh_stopped_state');return
@@ -373,7 +453,7 @@ class Gateway(Node):
         except (ValueError,IndexError):return
         if self.motion and self.motion['id']==identity:return
         if self.active or self.obs or self.motion or self.aux:self.fail(identity,'ego_motion_task_busy');return
-        if identity<=max(self.last_action,self.last_goal) or not self.ready or not self.turn_safe() or not self.stopped():
+        if identity<=max(self.last_action,self.last_goal) or not self.ready or not self.rotation_recovered() or not self.turn_safe() or not self.stopped():
             self.fail(identity,'ego_turn_requires_safe_stance');return
         self.last_action=identity
         self.motion=dict(id=identity,kind='turn',angle=0.,target_angle=angle,origin=self.position(),
@@ -411,7 +491,7 @@ class Gateway(Node):
             math.isfinite(v) for v in (*m.headings,m.dwell,m.timeout)) or m.dwell<0 or m.timeout<0:
             self.observation_result(m,'observation_invalid_request');return
         self.last_obs=m.request_id
-        if not self.turn_safe():
+        if not self.rotation_recovered() or not self.turn_safe():
             self.observation_result(m,'observation_need_safe_stance');return
         headings=list(m.headings)
         center=yaw(self.odom.pose.pose.orientation)
@@ -462,7 +542,7 @@ class Gateway(Node):
             # Anti-windup: correction cannot exceed the existing yaw limit.
             task['turn_bias']=max(0.,min(max(0.,axis.limit-abs(reference)),bias))
         task['turn_reference']=reference
-        wanted=reference+direction*task['turn_bias']
+        wanted=(reference+direction*task['turn_bias'])*task.get('speed_scale',1.)
         return axis.step(wanted,dt)
 
     def trace_observation(self,task,error,command,now):
@@ -503,11 +583,12 @@ class Gateway(Node):
         if t['kind']=='turn':
             if not self.turn_safe() or np.linalg.norm(position[:2]-t['origin'][:2])>t['tolerance']:
                 t.setdefault('failure','ego_turn_sweep_blocked');t['failure']=t['failure'] or 'ego_turn_sweep_blocked';t['brake']=True
+            safety_expired=self.protect_turn(t)
             if not t['brake'] and not self.rotation_progress(t,time.monotonic()):
                 t['failure']='ego_turn_no_progress';t['brake']=True
             error=t['target_angle']-t['angle'];out.angular.z=self.turn_command(t,error,dt)
             held=self.hold_position(t,out,dt)
-            if t['brake'] and self.turn_stopped(t) and held:
+            if t['brake'] and ((self.turn_stopped(t) and held) or safety_expired):
                 self.end_motion(t['failure'] or ('succeeded' if abs(error)<=self.heading_tol*2 else 'ego_turn_position_error'))
             return out
         delta=t['target']-t['origin'];length=np.linalg.norm(delta[:2]);direction=delta[:2]/length
@@ -562,13 +643,14 @@ class Gateway(Node):
             if not self.aux_ready():self.cmd.publish(out);return
             if np.linalg.norm(self.position()[:2]-t['origin'][:2])>t['tolerance']:
                 t['failure']=t.get('failure') or 'observation_position_deviation';t['brake']=True
+            safety_expired=self.protect_turn(t)
             if not t['brake'] and not self.rotation_progress(t,now):
                 t['failure']='observation_rotation_no_progress';t['brake']=True
             error=t['headings'][t['index']]-t['angle']
             out.angular.z=self.turn_command(t,error,dt)
             held=self.hold_position(t,out,dt)
             self.trace_observation(t,error,out.angular.z,now)
-            if t['brake'] and self.turn_stopped(t) and held:
+            if t['brake'] and ((self.turn_stopped(t) and held) or safety_expired):
                 if t.get('failure'):self.end_observation(t['failure']);return
                 if abs(error)>self.heading_tol*2:t['brake']=False;return
                 sensor=self.sensor_at if self.require_activation else self.cloud_at

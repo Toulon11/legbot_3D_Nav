@@ -48,8 +48,9 @@ def main():
     distance_band_review_prefix='--distance-bands-review-prefix' in sys.argv
     distance_band_context='--distance-bands-context' in sys.argv
     observer_no_progress_test='--observer-no-progress' in sys.argv
+    band_resume_test='--band-resume-jitter' in sys.argv
     first_acceptable_retry='--first-acceptable-retry' in sys.argv
-    first_acceptable_test=first_acceptable_retry or '--first-acceptable' in sys.argv
+    first_acceptable_test=band_resume_test or first_acceptable_retry or '--first-acceptable' in sys.argv
     observer_progress_test='--observer-progress' in sys.argv
     frontier_approach_test='--frontier-approach' in sys.argv
     distance_band_test=first_acceptable_test or observer_no_progress_test or observer_progress_test or distance_band_context or distance_band_retirement or frontier_approach_test or distance_band_stalled or distance_band_review_prefix or '--distance-bands' in sys.argv or '--distance-bands-pending' in sys.argv
@@ -61,7 +62,8 @@ def main():
     flat_escape_test='--flat-support-escape' in sys.argv or flat_escape_retry_test or flat_escape_delayed_test
     home_retry_test='--home-retry' in sys.argv
     home_progress_test='--home-progress' in sys.argv
-    home_execution_failure_test='--home-execution-failure' in sys.argv
+    home_compound_failure_test='--home-compound-failure' in sys.argv
+    home_execution_failure_test=home_compound_failure_test or '--home-execution-failure' in sys.argv
     reference_geometry_test='--reference-geometry' in sys.argv
     home_mission_test='--home-mission' in sys.argv or home_retry_test or home_progress_test or home_execution_failure_test or reference_geometry_test
     completion_test='--completion' in sys.argv
@@ -158,6 +160,9 @@ def main():
         command+=['-p','legbot_explorer:pct_distance_band_first_acceptable:=false']
     if first_acceptable_test:
         command+=['-p','online_layer_map:pct_floor_band_view_batch:=1']
+    if band_resume_test:
+        command+=['-p','legbot_explorer:pct_near_distance_band:=0.01',
+                  '-p','legbot_explorer:pct_distance_band_max_expansions:=1']
     if local_execution_review_test:
         command+=['-p','legbot_explorer:local_execution_review_attempts:='+('2' if local_dynamics_test else '1')]
     if home_mission_test:
@@ -170,7 +175,7 @@ def main():
         if home_retry_test:
             command+=['-p','online_layer_map:pct_planning_budget_seconds:=0.000000001']
         if home_execution_failure_test:
-            command+=['-p','legbot_explorer:failed_frontier_cooldown:=45.0',
+            command+=['-p','legbot_explorer:failed_frontier_cooldown:='+('1.0' if home_compound_failure_test else '45.0'),
                       '-p','legbot_explorer:mission_execution_retry_delay:=1.0']
     if observation_test:
         command+=['-p','online_layer_map:graph_preview_enabled:=false','-p',
@@ -247,7 +252,7 @@ def main():
     if first_acceptable_test or observer_no_progress_test or observer_progress_test or distance_band_context or distance_band_retirement or distance_band_pending or frontier_approach_test or distance_band_review_prefix:
         fixture=tempfile.TemporaryDirectory(prefix='distance_band_fixture_')
         Path(fixture.name,'sitecustomize.py').write_text(
-            "from distance_band_fixture import install\ninstall("+repr('first-acceptable-retry' if first_acceptable_retry else 'first-acceptable' if first_acceptable_test else 'no-progress' if observer_no_progress_test else 'observer-progress' if observer_progress_test else 'context' if distance_band_context else 'retirement' if distance_band_retirement else 'approach' if frontier_approach_test else 'review-prefix' if distance_band_review_prefix else 'stalled' if distance_band_stalled else 'pending')+")\n")
+            "from distance_band_fixture import install\ninstall("+repr('band-jitter' if band_resume_test else 'first-acceptable-retry' if first_acceptable_retry else 'first-acceptable' if first_acceptable_test else 'no-progress' if observer_no_progress_test else 'observer-progress' if observer_progress_test else 'context' if distance_band_context else 'retirement' if distance_band_retirement else 'approach' if frontier_approach_test else 'review-prefix' if distance_band_review_prefix else 'stalled' if distance_band_stalled else 'pending')+")\n")
         child_environment['PYTHONPATH']=os.pathsep.join([fixture.name,str(source/'test'),str(source/'python'),os.environ.get('PYTHONPATH','')])
     with tempfile.TemporaryFile(mode='w+') as log:
         process=subprocess.Popen(command,stdout=log,stderr=log,env=child_environment)
@@ -517,8 +522,14 @@ def main():
                     stamp=node.get_clock().now().to_msg()
                     a=Odometry();a.header=Header(stamp=stamp,frame_id='map')
                     a.pose.pose.position.x=base_position[0];a.pose.pose.position.y=base_position[1];a.pose.pose.position.z=base_position[2];a.pose.pose.orientation.w=__import__("math").cos(base_yaw/2);a.pose.pose.orientation.z=__import__("math").sin(base_yaw/2)
-                    if observer_no_progress_test:
+                    if observer_no_progress_test or band_resume_test:
                         a.pose.pose.position.x+=.001*math.sin(t*3.)
+                        if band_resume_test:
+                            # A deterministic 12cm shift after the first
+                            # continuation is inside the task's 15cm margin,
+                            # but crossed the old outer 10cm cache reset.
+                            resumed=any(s.get('detail')=='distance_band_continuation' for s in states)
+                            a.pose.pose.position.x+=-.06 if resumed else .06
                     a.twist.twist.linear.x=base_speed
                     if flat_escape_test:a.twist.twist.angular.y=.4
                     b=Odometry();b.header=a.header;b.pose.pose.position.x=base_position[0];b.pose.pose.position.y=base_position[1];b.pose.pose.position.z=base_position[2]+.39
@@ -720,7 +731,12 @@ def main():
                     if first_acceptable_test:
                         assert 'reason=first_acceptable_complete_route' in comparison[0],comparison[0]
                         assert 'converged=false' in comparison[0],comparison[0]
-                        assert 'TEST first safe complete route ready' in output,output[-14000:]
+                        if band_resume_test:
+                            assert 'Distance band expanded ' in output,output[-14000:]
+                            assert 'TEST deferred observer skipped across scopes' in output,output[-14000:]
+                            assert 'TEST same deferred observer repeated' not in output,output[-14000:]
+                            assert 'Distance band reanchor ' not in output,output[-14000:]
+                        else:assert 'TEST first safe complete route ready' in output,output[-14000:]
                         assert 'TEST unwanted discovery after complete route' not in output,output[-14000:]
                         if first_acceptable_retry:
                             assert 'TEST first observer route rejected' in output,output[-14000:]
@@ -742,8 +758,17 @@ def main():
                         assert not re.search(r'Distance band rejected .*reason=floor_candidate_context_missing',output),output[-14000:]
                     if distance_band_pending:
                         assert 'TEST distance band observer pending lower_bound=0' in output,output[-14000:]
-                        assert 'TEST distance band observer released after old wait budget' in output,output[-14000:]
-                        assert output.index('observer released after old wait budget')<output.index('Goal diagnostic: {"event":"sent"'),output[-14000:]
+                        if distance_band_stalled:
+                            # A static pending flag does not earn a new wait
+                            # budget in every discovery scope. After genuine
+                            # no-progress expiry, a validated cached route may
+                            # dispatch without waiting for the injected release.
+                            assert 'Distance band no progress: defer scope' in output,output[-14000:]
+                            assert 'reason=available_after_observer_defer' in comparison[0],comparison[0]
+                            assert not any(s.get('state')=='mission_complete' for s in states)
+                        else:
+                            assert 'TEST distance band observer released after old wait budget' in output,output[-14000:]
+                            assert output.index('observer released after old wait budget')<output.index('Goal diagnostic: {"event":"sent"'),output[-14000:]
                     if distance_band_review_prefix:
                         assert 'TEST review prefix checked ' in output and 'TEST review tail native viewpoint released' in output,output[-14000:]
                     assert requests[0].has_xy_tolerance
@@ -892,14 +917,22 @@ def main():
                         settled=time.monotonic()+.25
                         spin_until(lambda:time.monotonic()>=settled,2)
                         failed_at=time.monotonic()
-                        failure.publish(String(data=str(identity)+'|ego_execution_no_progress'))
+                        reason='local_recovery_exhausted:ego_escape_no_safe_exit' if home_compound_failure_test else 'ego_execution_no_progress'
+                        if home_compound_failure_test:
+                            for rejected in (':bad','bad:','bad::cause','bad|cause','bad cause'):
+                                failure.publish(String(data=str(identity)+'|'+rejected))
+                            failure.publish(String(data=str(identity-1)+'|'+reason))
+                            hold=time.monotonic()+.25
+                            spin_until(lambda:time.monotonic()>=hold,2)
+                            assert states[-1]['mission']['execution_failures']==attempt,'invalid or stale receipt changed the task'
+                        failure.publish(String(data=str(identity)+'|'+reason))
                         spin_until(lambda:any(s.get('mission',{}).get('execution_failures')==attempt+1 for s in states),8)
                     spin_until(lambda:states[-1]['state']=='return_home_failed',8)
                     count=len(requests);hold=time.monotonic()+1.5
                     spin_until(lambda:time.monotonic()>=hold,3)
                     assert len(requests)==count==3,requests
                     assert not states[-1]['mission']['returned_home']
-                    print('PASS home no-progress retries after 1s despite 45s frontier cooldown; stops after three attempts at the same position')
+                    print('PASS compound recovery failure is consumed; malformed/stale receipts rejected; no stuck parent' if home_compound_failure_test else 'PASS home no-progress retries after 1s despite 45s frontier cooldown; stops after three attempts at the same position')
                     return 0
                 if home_retry_test:
                     spin_until(lambda:sum(p['reason']=='pct_planning_timeout' for p in plans)>=2,20)

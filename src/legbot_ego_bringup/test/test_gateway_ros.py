@@ -22,10 +22,18 @@ n.create_subscription(PoseStamped,'/scan/goal_completed',acks.append,10)
 n.create_subscription(Twist,'/cmd_vel',commands.append,10)
 n.create_subscription(ObservationResult,'/scan/observation/result',results.append,latched)
 o=Odometry();o.header.frame_id='map';o.pose.pose.orientation.w=1.
+# The integration fixture supplies an explicitly measured flat support patch;
+# an empty obstacle cloud alone must never authorize a turn.
+import numpy as np
+from sensor_msgs.msg import PointCloud2
+from sensor_msgs_py import point_cloud2
+from std_msgs.msg import Header
+support=n.create_publisher(PointCloud2,'/ground_lidar/points_registered',10)
+floor=point_cloud2.create_cloud_xyz32(Header(frame_id='map'),[(x+.05,y+.05,-.35) for x in np.arange(-2.,2.,.1) for y in np.arange(-2.,2.,.1)])
 def spin(seconds):
  end=time.monotonic()+seconds
  while time.monotonic()<end:
-  o.header.stamp=n.get_clock().now().to_msg();odom.publish(o);ready.publish(Bool(data=True));ex.spin_once(timeout_sec=.01)
+  o.header.stamp=n.get_clock().now().to_msg();odom.publish(o);ready.publish(Bool(data=True));g.support_at=time.monotonic();floor.header.stamp=o.header.stamp;support.publish(floor);ex.spin_once(timeout_sec=.01)
 spin(.5)
 m=GoalRequest();m.target.header.frame_id='map';m.target.header.stamp=n.get_clock().now().to_msg();m.target.pose.position.x=2.;m.target.pose.orientation.w=1.;m.has_xy_tolerance=True;m.xy_tolerance=.15
 identity=m.target.header.stamp.sec*10**9+m.target.header.stamp.nanosec
@@ -38,6 +46,7 @@ event.publish(TaskEvent(stamp_ns=identity,phase=TaskEvent.PLANNED));spin(.1)
 v=Twist();v.linear.x=.62;v.angular.z=.17;raw.publish(v);spin(.1);assert any(abs(c.linear.x-.62)<1e-8 and abs(c.angular.z-.17)<1e-8 for c in commands)
 event.publish(TaskEvent(stamp_ns=identity,phase=TaskEvent.ARRIVED));spin(.2);assert len(acks)==1 and g.active is None and commands[-1].linear.x==0.
 # Observation only from a fresh, clear map; a new map publication is required per view.
+assert len(g.support_history.cells)>0,'registered ground LiDAR did not supply support'
 g.cloud_at=time.monotonic();r=ObservationRequest(xy_tolerance=.15,request_id=2,headings=[0.],dwell=.1,timeout=2.);r.header.frame_id='map';obs.publish(r);spin(.05)
 for _ in range(8):g.cloud_at=time.monotonic();spin(.04)
 assert results[-1].request_id==2 and results[-1].success and results[-1].views_completed==1

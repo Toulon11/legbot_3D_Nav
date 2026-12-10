@@ -78,7 +78,7 @@
     pct_route_length_tie: 0.2         # Already-cached backups only; never prolong first-acceptable search for a larger cluster.
     pct_distance_band_max_clusters: 64 # Per-callback planning work limit; retain heap/cursors and resume, never dispatch on budget alone.
     pct_distance_band_max_expansions: 8 # Effective band expansions per callback; empty-band jumps count once.
-    pct_distance_band_no_progress_timeout: 15.0 # Internal-work watchdog: yield a stalled discovery scope, never retire its clusters.
+    pct_distance_band_no_progress_timeout: 15.0 # Shared work watchdog across discovery scopes; only real search progress renews it. Never retires clusters.
     pct_near_review_radius: 3.0        # Legacy comparison only; dynamic bands use the full local window.
     pct_near_review_budget: 0.4        # Legacy comparison compute budget.
     pct_near_review_wait_budget: 1.5   # Legacy comparison wall-clock budget.

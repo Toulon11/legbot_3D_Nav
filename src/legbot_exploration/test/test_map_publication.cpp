@@ -18,6 +18,7 @@ using namespace std::chrono_literals;
 int main(int argc,char **argv) {
   const bool hidden=argc>1 && std::string(argv[1])=="--no-display";
   const bool delayed=argc>1 && std::string(argv[1])=="--delayed-display";
+  const bool reader_priority=argc>1 && std::string(argv[1])=="--reader-priority";
   const auto domain=std::to_string(150+getpid()%70);
   setenv("ROS_DOMAIN_ID",domain.c_str(),1);
   const char *args[]={"test_map_publication","--ros-args","-p","publish_period:=0.05",
@@ -66,6 +67,18 @@ int main(int argc,char **argv) {
     });
   rclcpp::executors::MultiThreadedExecutor executor(rclcpp::ExecutorOptions{},2);
   executor.add_node(map);executor.add_node(observer);
+  if(reader_priority) {
+    // A committed map is unlocked, but a real planner has already requested
+    // the next turn. Repeated export timers must leave that turn available.
+    shared->reader_waiting=true;shared->writer_finished();
+    const auto reserved_until=std::chrono::steady_clock::now()+120ms;
+    while(std::chrono::steady_clock::now()<reserved_until) {
+      executor.spin_some();std::this_thread::sleep_for(5ms);
+    }
+    assert(surfaces==0 && updates==0 && shared->reader_turn_reserved);
+    {le::LayerMapReadPhase reader(*shared,true);assert(reader.ready());}
+    assert(!shared->reader_turn_reserved);
+  }
   const auto end=std::chrono::steady_clock::now()+4s;
   const auto enough=[&]{return hidden?updates>=8:delayed?surfaces>=1 && updates>=8:
       surfaces>=3 && returns>=3 && ceilings>=3 && updates>=5;};

@@ -8,6 +8,27 @@ const double inf=std::numeric_limits<double>::infinity();
 
 int main() {
   {
+    // Field regression: expanded bands survive callback-by-callback odometry
+    // jitter. Otherwise each refresh restarts the same discovery scopes.
+    DistanceBandSelection q(1.,.2,.15);
+    q.offer(0,7.298,1);q.checked(0,12.05);q.offer(1,9.095,2);
+    assert(q.advance() && q.band()==1);
+    for(int callback=0;callback<20;++callback) {
+      q.relocate(0,7.298+(callback%2?.001:-.001));
+      q.relocate(1,9.095+(callback%2?.001:-.001));
+      assert(q.band()==1 && q.next()==1);
+    }
+    q.checked(1,std::nullopt);
+    assert(q.advance());const auto expanded=q.band();
+    assert(q.first_acceptable()==0);
+    q.relocate(0,7.299);q.checked(0,12.051);
+    assert(q.band()==expanded && q.first_acceptable()==0);
+    // Genuine movement explicitly starts nearby discovery again, while
+    // retaining the previously planned routes for later revalidation.
+    q.restart_bands();assert(q.band()==0 && !q.first_acceptable());
+    assert(q.entries()[0].length==12.051);
+  }
+  {
     DistanceBandSelection q(1.,.2,.15);
     q.offer(0,1.,3,10,{0.,.5});q.offer(1,1.1,500,11,{0.,.3});
     assert(!q.first_acceptable());

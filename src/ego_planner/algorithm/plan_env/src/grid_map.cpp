@@ -18,6 +18,10 @@ void GridMap::initMap(legbot::NodeHandle &nh)
   node_.param("grid_map/local_update_range_z", mp_.local_update_range_(2), -1.0);
   node_.param("grid_map/obstacles_inflation", mp_.obstacles_inflation_, -1.0);
   node_.param("grid_map/body_aware_collision", mp_.body_aware_collision_, false);
+  node_.param("grid_map/retain_observed_obstacles", mp_.retain_observed_obstacles_, false);
+  node_.param("lidar_min_range", cloud_ray_min_range_, .7);
+  if (!std::isfinite(cloud_ray_min_range_) || cloud_ray_min_range_ < 0.)
+    throw std::invalid_argument("invalid sensor minimum range");
   double radius, margin;
   node_.param("robot_radius", radius, .35);
   node_.param("waypoint_safety_margin", margin, .05);
@@ -134,6 +138,13 @@ void GridMap::initMap(legbot::NodeHandle &nh)
       node_.subscribe<sensor_msgs::msg::PointCloud2>("/grid_map/cloud", 10, &GridMap::cloudCallback, this);
   indep_odom_sub_ =
       node_.subscribe<nav_msgs::msg::Odometry>("/grid_map/odom", 10, &GridMap::odomCallback, this);
+  if (mp_.retain_observed_obstacles_) {
+    std::string origin_topic;
+    node_.param("grid_map/sensor_origin_topic", origin_topic, std::string("/slam/odometry_lidar"));
+    if (!origin_topic.empty()) cloud_origin_sub_ = node_.get()->create_subscription<nav_msgs::msg::Odometry>(
+        origin_topic, rclcpp::SensorDataQoS(),
+        [this](nav_msgs::msg::Odometry::ConstSharedPtr msg) { cloudOriginCallback(msg); });
+  }
 
   occ_timer_ = node_.createTimer(legbot::Duration(0.05), &GridMap::updateOccupancyCallback, this);
   vis_timer_ = node_.createTimer(legbot::Duration(0.05), &GridMap::visCallback, this);
@@ -166,6 +177,7 @@ void GridMap::resetBuffer()
   Eigen::Vector3d max_pos = mp_.map_max_boundary_;
 
   resetBuffer(min_pos, max_pos);
+  cloud_obstacles_.clear();cloud_inflated_.clear();last_cloud_stamp_=0;map_stamp_={};
 
   md_.local_bound_min_ = Eigen::Vector3i::Zero();
   md_.local_bound_max_ = mp_.map_voxel_num_ - Eigen::Vector3i::Ones();
@@ -789,7 +801,8 @@ void GridMap::cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr 
   {
     try
     {
-      tf_listener_.lookupTransform(mp_.frame_id_, cloud_frame, legbot::Time(0), cloud_to_map);
+      tf_listener_.lookupTransform(mp_.frame_id_, cloud_frame,
+          mp_.retain_observed_obstacles_?legbot::Time(img->header.stamp):legbot::Time(0),cloud_to_map);
     }
     catch (const legbot_tf::TransformException &ex)
     {
@@ -805,6 +818,11 @@ void GridMap::cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr 
   // 检查相机位置是否有效（包含NaN值）
   if (isnan(md_.camera_pos_(0)) || isnan(md_.camera_pos_(1)) || isnan(md_.camera_pos_(2)))
     return;
+
+  if (mp_.retain_observed_obstacles_) {
+    integrateRetainedCloud(*img, latest_cloud, cloud_to_map);
+    return;
+  }
 
   // 根据相机位置和局部更新范围重置缓冲区
   map_stamp_ = img->header.stamp;
@@ -886,7 +904,7 @@ void GridMap::cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr 
     }
   }
 
-  // PointCloud2 integration bypasses the original ray-casting free-space
+  // Legacy snapshot integration bypasses the original ray-casting free-space
   // update. Clear only the physical body volume so noisy/self returns cannot
   // mark every initial control point occupied.
   clearRobotFootprint();

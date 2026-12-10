@@ -27,12 +27,20 @@ struct SharedLayerMap {
   std::atomic<double> last_integration_wall_seconds{0.0};
   std::atomic<std::uint64_t> committed_version{0};
   std::atomic<bool> reader_waiting{false};
+  std::atomic<bool> reader_turn_reserved{false};
   std::atomic<double> reader_yield_until{0.};
   std::atomic<double> last_planning_ms{0.0};
   std::atomic<double> last_read_wait_ms{0.0},last_read_commit_ms{0.0},last_read_phase_ms{0.0};
   void writer_finished() {
-    if(reader_waiting.exchange(false))reader_yield_until.store(
-        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()+.25);
+    if(reader_waiting.exchange(false)) {
+      reader_yield_until.store(
+          std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()+.25);
+      reader_turn_reserved.store(true);
+    }
+  }
+  bool defer_capture_for_reader(double now) const {
+    return reader_turn_reserved.load() && now<reader_yield_until.load() &&
+        committed_version.load()==current_version.load();
   }
 };
 
@@ -61,6 +69,8 @@ class LayerMapReadPhase {
           std::chrono::steady_clock::now()-started_).count());
       map_.last_read_commit_ms.store(0.);
       ready_=true;
+      map_.reader_turn_reserved.store(false);
+      map_.reader_waiting.store(false);
       held_.insert(&map_);
     } catch(...) {map_.planning_active.fetch_sub(1);throw;}
   }

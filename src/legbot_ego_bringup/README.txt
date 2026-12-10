@@ -68,6 +68,20 @@ Configuration:
   ego_exploration.launch.py: config/paper_benchmark.json (paper defaults), with optional
   max_vel, max_acc, max_vy, max_yaw_rate and mapping_resolution overrides;
   config/native.yaml gateway section: observation and task timeout parameters.
+Observed-obstacle retention (2026-12-10):
+  config/native.yaml enables retain_observed_obstacles. Registered cloud hits
+  survive missing returns/occlusion; unknown space is not made occupied.
+  Clearing uses only finite measured-return rays with an exactly matching
+  sensor-origin stamp from /slam/odometry_lidar, not the navigation body pose.
+  Missing origins add hits conservatively without free-space clearing.
+  lidar_min_range comes from shared robot_geometry.yaml; clearing also respects
+  native max_ray_length and stops before the measured endpoint/current hits.
+  One miss vote per voxel per scan updates the existing occupancy probabilities;
+  current hits win. Inflation is rebuilt from all retained obstacle sources.
+  The occupied-address index is pruned only outside the active local window;
+  no TTL clears walls, and no dense history-map copy is allocated.
+  Low-level ego.launch.py defaults retention off for explicit legacy comparison;
+  the paper/native bringup profiles enable it. Protocol v4 records this change.
 Original ego.yaml and the fixed 50x50x50 m allocation remain unchanged.
 config/native.yaml enables body_aware_collision and preferred_clearance;
 standalone ego.launch.py defaults body_aware_collision=false for comparison.
@@ -184,3 +198,22 @@ Reference entry and bounded progress repair (2026-12-04):
 - Observation/recovery rotations also watch actual angle progress using the
   existing heading tolerance; no angular progress triggers bounded smooth stop
   and an explicit failure. This does not prove the route/observation succeeded.
+
+In-place rotation protection (2026-12-10):
+- Turns require a full measured support disk in EGO's uninflated retained map,
+  within the current floor's expected ground band. Inflated obstacle absence
+  alone cannot authorize a turn. Unknown support and stair drops reject the
+  stance using observation_need_safe_stance. No global PCT lock is acquired.
+- The shared robot_reference_height is passed from robot_geometry.yaml.
+  A bounded, 60-second, 3-metre local cache retains actual ground hits from the
+  existing registered ground LiDAR as well as the native sensor. It closes the
+  near-body sensor blind area without creating support from empty space; every
+  XYZ layer and original height remains separate. No robot/sensor file changes.
+  Task XY tolerance stays unchanged; measured outward velocity reserves enough
+  displacement for yaw braking. Relative height change and body tilt independently
+  reduce yaw speed and trigger a stop. Severe measured instability publishes zero
+  immediately. Safety failure cannot wait indefinitely for a quiet measured body.
+  After severe instability, new motion stays blocked until actual posture,
+  starting height and low speed recover; a final failure is not motion permission.
+- Navigation, observation and recovery retain one serial command owner. Robot,
+  gait, RL and low-level controller files are not modified.

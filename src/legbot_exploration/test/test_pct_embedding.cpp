@@ -59,10 +59,16 @@ int main(int argc,char **argv) {
     assert(map.planning_active==0);
     assert(map.reader_waiting);
     map.writer_finished();assert(!map.reader_waiting && map.reader_yield_until>0.);
+    assert(map.reader_turn_reserved && map.defer_capture_for_reader(
+        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()));
     release=true;writer.join();
     {le::LayerMapReadPhase reader(map,true);assert(reader.ready());
+      assert(!map.reader_turn_reserved);
       le::LayerMapReadPhase borrowed(map,true);assert(borrowed.ready());}
     assert(map.planning_active==0 && map.last_read_commit_ms==0.);
+    // A cancelled reader cannot freeze the map: its reservation is bounded.
+    map.reader_turn_reserved=true;map.reader_yield_until=0.;
+    assert(!map.defer_capture_for_reader(1.));
   }
   le::PctBackend backend(argv[1],0.32,100000,200000,
       cuda ? "{\"maturity_min_points\":1,\"compute_backend\":\"cuda\"}" : "{\"maturity_min_points\":1}");
