@@ -74,6 +74,16 @@ int main() {
     assert((examined==std::vector<std::uint64_t>{1,2,3,4,5}));
     assert(discovery.exclusions(2,{7,8},{8}).count(7));
     assert(!discovery.exclusions(2,{7,8},{8}).count(8));
+    discovery.unavailable(1).insert(2);
+    assert(discovery.reopen(2));
+    for(int phase=0;phase<3;++phase) {
+      assert(!discovery.exclusions(phase,{},{}).count(2));
+      // Reopening a failed search must not remove cached successful routes
+      // from the comparison's independent 'compared' set.
+      assert(discovery.exclusions(phase,{2},{}).count(2));
+    }
+    assert(!discovery.reopen(2));
+    assert(discovery.exclusions(2,{},{}).count(1));
   }
   {
     // A one-expansion-per-callback budget never caps the total radius.

@@ -48,6 +48,7 @@ class ObservationModel:
         self.task = None
         self.floor_attempt = None
         self.dispatched_attempt = None
+        self.dispatched_view_key = None
         self.preview_attempts=OrderedDict()
         self.preview_scopes={}
         self.resolved_dispatch = None

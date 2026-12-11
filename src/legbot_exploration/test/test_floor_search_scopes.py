@@ -313,6 +313,23 @@ class FloorSearchScopeTest(unittest.TestCase):
                     sensor_origin=(.2,0.,.42));m.build()
         self.assertNotIn((0,0),index.floor_local_failures)
 
+    def test_comparison_is_notified_only_when_related_support_reopens_failure(self):
+        m=mapping();index=m.frontier_index
+        cid,attempt,_=fail_local(index)
+        index.floor_comparison_reopened.clear()
+        # Repeated hits on already safe ground and distant new ground cannot
+        # revoke a negative result in the controller's current comparison.
+        for points in ([(.4,0.,z) for z in (.1,2.8)],
+                       [(40.,40.,z) for z in (.1,2.8)]):
+            m.integrate(points,sensor_origin=(.2,0.,.42));m.build()
+            self.assertFalse(index.floor_comparison_reopened)
+        m.integrate([(0.,y,z) for y in (.1,.2) for z in (.1,2.8)],
+                    sensor_origin=(.2,0.,.42));m.build()
+        self.assertTrue(index.floor_comparison_reopened)
+        self.assertTrue(index.floor_comparison_reopened & {
+            index.task_id(k) for k in index.remaining_floor_members(attempt.members)})
+
+
     def test_global_search_shares_route_rejections_but_reconsiders_partial_views(self):
         for route_rejected in (True,False):
             with self.subTest(route_rejected=route_rejected):

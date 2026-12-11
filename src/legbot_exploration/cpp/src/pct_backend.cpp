@@ -881,6 +881,9 @@ PctObservation PctBackend::observation_task(std::uint64_t version,const std::str
     if(!answer.p || !PyDict_Check(answer.p))throw std::runtime_error(python_error());
     if(auto *v=PyDict_GetItemString(answer.p,"ready"))out.ready=PyObject_IsTrue(v);
     if(auto *v=PyDict_GetItemString(answer.p,"fresh"))out.fresh=PyObject_IsTrue(v);
+    if(auto *v=PyDict_GetItemString(answer.p,"reopened_clusters");v && PyList_Check(v))
+      for(Py_ssize_t i=0;i<PyList_Size(v);++i)
+        out.reopened_clusters.push_back(PyLong_AsUnsignedLongLong(PyList_GetItem(v,i)));
     if(auto *v=PyDict_GetItemString(answer.p,"evidence"))out.evidence=PyLong_AsUnsignedLongLong(v);
     if(auto *v=PyDict_GetItemString(answer.p,"yaw"))out.yaw=PyFloat_AsDouble(v);
     if(auto *v=PyDict_GetItemString(answer.p,"side_yaw");v && v!=Py_None)out.side_yaw=PyFloat_AsDouble(v);

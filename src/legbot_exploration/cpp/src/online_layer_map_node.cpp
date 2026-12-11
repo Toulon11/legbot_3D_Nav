@@ -321,6 +321,7 @@ class OnlineLayerMapNode : public rclcpp::Node {
       ++shared_->dropped_planning;return;
     }
     const double acquired=wall_now();
+    le::MapWriteProgress progress(*shared_,"integrate");
     const double body=body_height_.load();
     shared_->pct->append(points,origin,std::isfinite(body)&&wall_now()-body_wall_.load()<.5?
                         std::optional<double>{body}:std::nullopt,free_rays,
@@ -329,6 +330,7 @@ class OnlineLayerMapNode : public rclcpp::Node {
       ++rejected_;RCLCPP_WARN_THROTTLE(get_logger(),*get_clock(),5000,"PCT integration failed: %s",shared_->pct->last_error().c_str());return;
     }
     const auto version=++shared_->current_version;
+    progress.stage("commit");
     // This callback runs on the map executor. Keep fusion and commit in the
     // same write phase; the explorer never sees half-integrated evidence and
     // never has to finish a build in an odometry/action callback.
@@ -348,6 +350,7 @@ class OnlineLayerMapNode : public rclcpp::Node {
     algorithm_max_ms_.store(std::max(algorithm_max_ms_.load(),algorithm_ms));
     // Fulfil a pending export while this writer already owns the coherent
     // committed map. Continually arriving frames cannot starve publication.
+    progress.stage("capture_after_commit");
     capture_publication_locked(acquired,true);
     shared_->writer_finished();
   }
@@ -458,6 +461,7 @@ class OnlineLayerMapNode : public rclcpp::Node {
       // A failed try keeps the request for the next writer or 50 ms retry.
       std::unique_lock<std::shared_mutex> lock(shared_->mutex,std::try_to_lock);
       if(lock.owns_lock() && !shared_->defer_capture_for_reader(wall_now())) {
+        le::MapWriteProgress progress(*shared_,"publication_capture");
         capture_publication_locked(wall_now(),false);
         shared_->writer_finished();
       }

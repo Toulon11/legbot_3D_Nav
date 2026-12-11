@@ -20,6 +20,11 @@ namespace legbot_exploration {
 struct DistanceBandDiscovery {
   std::array<std::set<std::uint64_t>,3> completed;
   std::set<std::uint64_t> &unavailable(int phase) {return completed.at(phase);}
+  bool reopen(std::uint64_t cid) {
+    bool changed=false;
+    for(auto &scope:completed)changed=scope.erase(cid)>0 || changed;
+    return changed;
+  }
   std::set<std::uint64_t> exclusions(int phase,const std::set<std::uint64_t> &compared,
                                   const std::set<std::uint64_t> &revisit) const {
     auto excluded=compared;

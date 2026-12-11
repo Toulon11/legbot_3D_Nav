@@ -19,6 +19,26 @@ ExplorationController::FrontierSelection ExplorationController::select_distance_
     shared_layer_->pct->observation_task(shared_layer_->current_version.load(),"floor_comparison_reset",0,*base_);
   }
   auto &bands=*state.distance_bands;
+  if(resumed) {
+    const auto refresh=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
+        "floor_comparison_refresh",0,*base_);
+    bool reopened=false;
+    for(auto cid:refresh.reopened_clusters) {
+      const bool negative=state.discovery.reopen(cid);
+      const bool deferred=state.deferred_observers.erase(cid)>0;
+      if(!negative && !deferred)continue;
+      reopened=true;
+      RCLCPP_INFO(logger_,"Distance band observer reopened cluster=%llu reason=new_measured_support version=%zu",
+          static_cast<unsigned long long>(cid),shared_layer_->current_version.load());
+    }
+    if(reopened) {
+      // Retain safe cached routes, but give improved nearby evidence a fresh
+      // discovery opportunity before promoting a detour in an expanded band.
+      bands.restart_bands();state.discovery_phase=0;state.unseen_bound=0.;
+      state.remaining_observer_bound=std::numeric_limits<double>::infinity();
+      state.observer_refresh_pending=true;state.progress_at=wall_now();
+    }
+  }
   const XY actual_start{(*base_)[0],(*base_)[1]};
   if(resumed && std::hypot(state.start[0]-actual_start[0],state.start[1]-actual_start[1])>1e-4) {
     // Refresh distance bounds and cached path lengths after actual movement;
@@ -69,8 +89,27 @@ ExplorationController::FrontierSelection ExplorationController::select_distance_
       if(!cluster.attempt || state.unavailable.count(cluster.id))continue;
       if(!cluster.floor_failure.empty() && cluster.observations.empty()) {
         auto &unavailable=state.discovery.unavailable(state.discovery_phase);
-        if(unavailable.insert(cluster.id).second)
+        if(unavailable.insert(cluster.id).second) {
           settle_unavailable_floor_cluster(cluster.id,cluster.floor_failure.c_str(),cluster.first_rejected);
+          // One bounded evidence record per cluster/scope, not one per pose.
+          // Preserve why nearby clusters were absent when a detour won.
+          std::ostringstream evidence;
+          const auto xyz=[&](const Point &p) {evidence<<'['<<p[0]<<','<<p[1]<<','<<p[2]<<']';};
+          evidence<<"{\"cluster\":"<<cluster.id<<",\"phase\":"<<state.discovery_phase
+                  <<",\"version\":"<<batch.version<<",\"reason\":"<<json_string(cluster.floor_failure)
+                  <<",\"frontier\":";xyz(cluster.frontier);
+          evidence<<",\"first_rejected\":";
+          if(cluster.first_rejected)xyz(*cluster.first_rejected);else evidence<<"null";
+          evidence<<",\"unknown_blocker_count\":"<<cluster.unknown_blockers.size()<<",\"unknown_blockers\":[";
+          for(std::size_t i=0;i<std::min<std::size_t>(3,cluster.unknown_blockers.size());++i) {
+            if(i)evidence<<',';
+            const auto &blocker=cluster.unknown_blockers[i];
+            evidence<<"{\"point\":";xyz(blocker.point);
+            evidence<<",\"slice\":"<<blocker.slice<<",\"version\":"<<blocker.version<<'}';
+          }
+          evidence<<"]}";
+          RCLCPP_INFO(logger_,"Distance band observer rejection evidence=%s",evidence.str().c_str());
+        }
         RCLCPP_INFO(logger_,"Distance band observer cluster=%llu phase=%d result=%s",
             static_cast<unsigned long long>(cluster.id),state.discovery_phase,cluster.floor_failure.c_str());
         continue;
@@ -113,21 +152,21 @@ ExplorationController::FrontierSelection ExplorationController::select_distance_
   bool just_discovered=!resumed;
   // Cached detours may become acceptable after advancing the band or actual
   // start updates. Check BEFORE spending another query/planning work slice.
-  if(options_.pct_distance_band_first_acceptable_)immediate=bands.first_acceptable();
+  if(options_.pct_distance_band_first_acceptable_ && !state.observer_refresh_pending)immediate=bands.first_acceptable();
   if(immediate)reason="first_acceptable_complete_route";
   while(!immediate && wall_now()<deadline) {
-    if(options_.pct_distance_band_first_acceptable_ && (immediate=bands.first_acceptable())) {
+    if(options_.pct_distance_band_first_acceptable_ && !state.observer_refresh_pending && (immediate=bands.first_acceptable())) {
       reason="first_acceptable_complete_route";break;
     }
     const double unknown=state.discovery_phase<3?0.:state.remaining_observer_bound;
-    if(bands.converged(unknown)) {reason="band_heap_converged";break;}
+    if(!state.observer_refresh_pending && bands.converged(unknown)) {reason="band_heap_converged";break;}
     // Overlong routes remain cached while nearer candidates are checked.
     const double useful=bands.entries().empty()?std::numeric_limits<double>::infinity():bands.lower_upper();
     const auto sibling=options_.pct_distance_band_first_acceptable_ && state.station_cluster?
         bands.next(state.station_cluster):std::nullopt;
     const auto next=sibling?sibling:bands.next();
     const bool worthwhile=next.has_value();
-    if(worthwhile && (sibling || just_discovered || state.discovery_phase>=3 ||
+    if(!state.observer_refresh_pending && worthwhile && (sibling || just_discovered || state.discovery_phase>=3 ||
         state.unseen_bound>=std::max(0.,bands.entries()[*next].predicted-options_.observation_goal_xy_tolerance_))) {
       const auto id=*next;
       const auto &proposal=state.proposals[id];
@@ -242,7 +281,7 @@ ExplorationController::FrontierSelection ExplorationController::select_distance_
           false,std::nullopt,limits,base_yaw_,false,
           std::vector<std::uint64_t>(excluded.begin(),excluded.end()),review);
       if(!batch.valid) {reason="backend_pending";break;}
-      ingest(batch);just_discovered=true;
+      ingest(batch);just_discovered=true;state.observer_refresh_pending=false;
       continue;
     }
     if(worthwhile) {just_discovered=true;continue;}

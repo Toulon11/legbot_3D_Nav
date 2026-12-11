@@ -42,6 +42,33 @@ def dispatched(m,keys):
 
 
 class StationaryObservationTest(unittest.TestCase):
+    def test_execution_retry_retains_only_the_same_dispatched_view_scope(self):
+        m=room();keys=members(m);a,cid=dispatched(m,keys);self.addCleanup(a.close)
+        index=m.frontier_index;pose=(0.,0.,.42)
+        index.floor_query=None;index.floor_query_members={}
+        self.assertTrue(a.observation_task(b'',1,'cancel_recovery_view',cid,pose,0.,0.)['ready'])
+        for operation in ('floor_view_available','validate_fast_view'):
+            result=a.observation_task(b'',2,operation,cid,pose,0.,0.)
+            self.assertTrue(result['ready'],result)
+        for target,heading in (((.1,0.,.42),0.),(pose,.2)):
+            result=a.observation_task(b'',2,'floor_view_available',cid,target,heading,0.)
+            self.assertEqual(result['reason'],'floor_candidate_context_missing')
+        self.assertTrue(a.observation_task(b'',2,'floor_attempt',cid,pose,0.,0.)['ready'])
+        a.observation_task(b'',2,'cancel',cid,pose,0.,0.)
+        self.assertEqual(a.observation_task(b'',2,'floor_view_available',cid,pose,0.,0.)['reason'],
+                         'floor_candidate_context_missing')
+
+    def test_retained_execution_retry_still_checks_a_new_wall(self):
+        m=room();keys=members(m);a,cid=dispatched(m,keys);self.addCleanup(a.close)
+        index=m.frontier_index;pose=(0.,0.,.42)
+        a.observation_task(b'',1,'cancel_recovery_view',cid,pose,0.,0.)
+        index.floor_query=None;index.floor_query_members={}
+        m.integrate([(.6,y*.1,z*.1) for y in range(-4,5) for z in range(2,17)],
+                    sensor_origin=(0.,0.,.42));m.build()
+        result=a.observation_task(b'',2,'validate_fast_view',cid,pose,0.,0.)
+        self.assertFalse(result['ready'],result)
+        self.assertEqual(result['reason'],'no_visible_frontier')
+
     def test_cached_preview_cannot_dispatch_a_station_failed_after_it_was_saved(self):
         m=room();keys=members(m);a,cid=dispatched(m,keys);self.addCleanup(a.close)
         index=m.frontier_index;attempt=index.observation_model.floor_attempt

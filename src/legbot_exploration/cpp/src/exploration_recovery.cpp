@@ -902,7 +902,13 @@ bool ExplorationController::delegate_local_recovery(double current) {
      current-base_wall_>options_.odom_timeout_)return true;
   if(!layer_map_fresh()) {report("local_recovery_waiting","safe_destination_map_stale");return true;}
   LayerMapReadPhase read(*shared_layer_,true);
-  if(!read.ready()) {report("local_recovery_waiting","safe_destination_map_read_busy");return true;}
+  if(!read.ready()) {
+    // A recovery must catch the same short reader turn as ordinary planning;
+    // polling only at 1 Hz can repeatedly miss the writer's 250 ms window.
+    map_read_retry_=true;
+    report("local_recovery_waiting",std::string("safe_destination_")+read.failure());return true;
+  }
+  map_read_retry_=false;
   auto targets=task.goal.observations;
   if(targets.empty() && navigation_goal_)targets=navigation_goal_->target.observations;
   if(targets.empty()) {

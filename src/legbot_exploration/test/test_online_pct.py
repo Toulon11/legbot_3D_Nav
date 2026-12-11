@@ -32,6 +32,18 @@ def stair_probe(adapter, *args, **kwargs):
 
 
 class PctAdapterTest(unittest.TestCase):
+    def test_comparison_refresh_consumes_only_explicit_reopen_notifications(self):
+        adapter=OnlinePct(str(PCT));index=adapter.map.frontier_index
+        adapter.integrate(np.asarray([(0.,0.,0.),(0.,0.,2.)],dtype='float32').tobytes())
+        adapter.prepare(b'',1)
+        operation=lambda name:adapter.observation_task(b'',1,name,0,(0.,0.,.32),0.,0.)
+        index.floor_comparison_reopened.update((17,29))
+        self.assertEqual(operation('floor_comparison_refresh')['reopened_clusters'],[17,29])
+        self.assertEqual(operation('floor_comparison_refresh')['reopened_clusters'],[])
+        index.floor_comparison_reopened.add(31)
+        operation('floor_comparison_reset')
+        self.assertEqual(operation('floor_comparison_refresh')['reopened_clusters'],[])
+
     def test_indoor_missing_ceiling_waits_then_real_interval_enables_exploration(self):
         adapter=OnlinePct(str(PCT))
         adapter.configure({'robot_radius':.15,'safety_margin':0.,'maturity_min_points':1,'allow_open_ceiling':False})

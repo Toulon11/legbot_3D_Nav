@@ -500,6 +500,9 @@ class FrontierIndex:
         self.floor_retry_dependencies={}
         self.floor_seen_safe_ground={}
         self.floor_reopened=0
+        # Notify the controller's longer-lived comparison too. Its negative
+        # scope cache must not outlive the physical evidence that reopened us.
+        self.floor_comparison_reopened=set()
 
     def reset_geometry(self):
         # Completed views and failure history are keyed by physical evidence.
@@ -690,6 +693,7 @@ class FrontierIndex:
         for cid in resumed:
             self.clear_floor_view_search(cid)
             self.query_visited.pop(cid,None)
+        self.floor_comparison_reopened.update(resumed)
         self.floor_reopened+=len(resumed)
         self.last_work['reopened_floor_clusters']=len(resumed)
 

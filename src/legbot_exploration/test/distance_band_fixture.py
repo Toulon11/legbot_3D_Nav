@@ -6,6 +6,18 @@ import time
 
 def install(mode):
     import os
+    reopen_test=bool(os.environ.get('EXPLORATION_TEST_OBSERVER_REOPEN'))
+    if reopen_test:
+        import copy
+        native_task=OnlinePct.observation_task
+        def observation_task(self,buffer,version,operation,cid,xyz,yaw=0.,half_angle=0.,blockers=None):
+            result=native_task(self,buffer,version,operation,cid,xyz,yaw,half_angle,blockers)
+            if operation=='floor_comparison_refresh' and getattr(self,'_reopen_waiting',False):
+                self._reopen_waiting=False;self._reopen_released=True
+                print('TEST related support reopened negative observer',flush=True)
+                return dict(result,reopened_clusters=[self._reopen_row['id']])
+            return result
+        OnlinePct.observation_task=observation_task
     if mode in ('first-acceptable','first-acceptable-retry'):
         native_plan=OnlinePct.plan_navigation
         def first_plan(self,buffer,version,start,target,options=None):
@@ -88,6 +100,31 @@ def install(mode):
         bound=signature.bind(self,*args,**kwargs);bound.apply_defaults()
         if not bound.arguments['floor_selection'] or bound.arguments['floor'] is None:
             return result
+        if reopen_test:
+            if not hasattr(self,'_reopen_row'):
+                rows=[row for row in result.get('clusters',()) if row.get('observations')]
+                if rows:
+                    self._reopen_row=copy.deepcopy(rows[0]);self._reopen_waiting=True
+                    row=dict(rows[0],observations=[],floor_failure='floor_missing_observation')
+                    for field in ('observation_yaws','observation_gains','observation_band_scores'):
+                        if field in row:row[field]=[]
+                    print('TEST temporary missing support rejected near observer',flush=True)
+                    return dict(result,clusters=[row],query_pending=True,
+                                pending_observer_lower_bound=0.,unresolved_observer_clusters=1)
+            elif self._reopen_waiting:
+                return dict(result,clusters=[],query_pending=True,
+                            pending_observer_lower_bound=0.,unresolved_observer_clusters=1)
+            elif getattr(self,'_reopen_released',False):
+                if self._reopen_row['id'] in bound.arguments['excluded_clusters']:
+                    print('TEST BUG reopened observer still excluded',flush=True)
+                    return dict(result,clusters=[],query_pending=True,
+                                pending_observer_lower_bound=0.,unresolved_observer_clusters=1)
+                print('TEST reopened observer admitted to comparison',flush=True)
+                self._reopen_released=False
+                # The saved station and final route still undergo the native
+                # admission/connection checks; this fixture injects scheduling
+                # events, not obstacle/support permission.
+                result=dict(result,clusters=[copy.deepcopy(self._reopen_row)])
         if mode=='band-jitter':
             deferred=900000004
             if not getattr(self,'_band_jitter_offered',False):

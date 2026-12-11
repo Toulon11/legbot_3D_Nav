@@ -133,6 +133,7 @@ struct PctReferenceGeometryOptions {
 };
 struct PctObservation {
   bool ready=false, fresh=false;
+  std::vector<std::uint64_t> reopened_clusters;
   std::optional<std::uint64_t> evidence;
   double yaw=0.;
   std::optional<double> side_yaw;

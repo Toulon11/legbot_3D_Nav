@@ -90,12 +90,21 @@ if(BUILD_TESTING)
   target_compile_features(test_distance_band_selection PRIVATE cxx_std_17)
   target_compile_options(test_distance_band_selection PRIVATE -UNDEBUG)
   add_test(NAME exploration_distance_band_selection COMMAND test_distance_band_selection)
+  add_executable(test_selection_resume test/test_selection_resume.cpp)
+  target_include_directories(test_selection_resume PRIVATE cpp/include)
+  target_compile_features(test_selection_resume PRIVATE cxx_std_17)
+  target_compile_options(test_selection_resume PRIVATE -UNDEBUG)
+  add_test(NAME exploration_selection_resume COMMAND test_selection_resume)
   add_test(NAME exploration_distance_bands_ros COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --distance-bands)
   add_test(NAME exploration_first_acceptable_ros COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --first-acceptable)
   add_test(NAME exploration_first_acceptable_retry_ros COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --first-acceptable-retry)
+  add_test(NAME exploration_observer_reopen_ros COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --first-acceptable)
+  set_tests_properties(exploration_observer_reopen_ros PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
+    ENVIRONMENT "EXPLORATION_TEST_OBSERVER_REOPEN=1;PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
   add_test(NAME exploration_band_resume_jitter_ros COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --band-resume-jitter)
   set_tests_properties(exploration_band_resume_jitter_ros PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE

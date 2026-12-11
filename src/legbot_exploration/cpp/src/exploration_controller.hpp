@@ -305,6 +305,7 @@ class ExplorationController {
     std::size_t observer_work_revision=0;
     std::set<std::uint64_t> deferred_observers;
     bool observer_scope_deferred=false;
+    bool observer_refresh_pending=false;
     std::set<std::uint64_t> revisit;
     std::optional<std::uint64_t> station_cluster;
   };

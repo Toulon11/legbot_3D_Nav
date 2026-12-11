@@ -59,15 +59,18 @@ def support_patch(points, position, radius, resolution, reference_height, height
     return all(tuple(cell) in observed for cell in cells)
 
 
-def stopping_time(speed, acceleration, jerk):
-    # Conservative bound including ramping acceleration and the next control tick.
-    return abs(speed)/acceleration+acceleration/jerk+.04
+def stopping_time(speed, acceleration, jerk, initial_acceleration=0.):
+    # If still accelerating in the direction of motion, first reserve the
+    # reversal of that acceleration. Starting the estimate at a=0 undercounts
+    # the early yaw ramp, precisely when an in-place stance may start drifting.
+    outward_acceleration=max(0.,math.copysign(1.,speed)*initial_acceleration)
+    return abs(speed)/acceleration+acceleration/jerk+2.*outward_acceleration/jerk+.04
 
 
 def drift_budget(position, origin, velocity, tolerance, turn_axis, height_limit):
     """Forecast drift through yaw braking; task XY tolerance is unchanged."""
     position=np.asarray(position);origin=np.asarray(origin);velocity=np.asarray(velocity)
-    horizon=stopping_time(turn_axis.v,turn_axis.acc_limit,turn_axis.jerk)
+    horizon=stopping_time(turn_axis.v,turn_axis.acc_limit,turn_axis.jerk,turn_axis.a)
     error=position-origin
     xy=np.linalg.norm(error[:2]);speed=np.linalg.norm(velocity[:2])
     # Only outward velocity consumes the remaining displacement budget.

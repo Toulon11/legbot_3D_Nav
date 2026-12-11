@@ -51,10 +51,13 @@ int main(int argc,char **argv) {
     le::SharedLayerMap map;
     std::atomic<bool> writing{false},release{false};
     std::thread writer([&]{std::unique_lock<std::shared_mutex> lock(map.mutex);
+      le::MapWriteProgress progress(map,"commit");
       writing=true;while(!release)std::this_thread::yield();});
     while(!writing)std::this_thread::yield();
     const auto begin=std::chrono::steady_clock::now();
-    {le::LayerMapReadPhase reader(map,true);assert(!reader.ready());}
+    {le::LayerMapReadPhase reader(map,true);assert(!reader.ready());
+      assert(std::string(reader.failure())=="writer_busy");}
+    assert(std::string(map.writer_phase.load())=="commit" && map.writer_started>0.);
     assert(std::chrono::steady_clock::now()-begin<std::chrono::milliseconds(50));
     assert(map.planning_active==0);
     assert(map.reader_waiting);
@@ -62,10 +65,15 @@ int main(int argc,char **argv) {
     assert(map.reader_turn_reserved && map.defer_capture_for_reader(
         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()));
     release=true;writer.join();
+    assert(std::string(map.writer_phase.load())=="idle");
     {le::LayerMapReadPhase reader(map,true);assert(reader.ready());
       assert(!map.reader_turn_reserved);
       le::LayerMapReadPhase borrowed(map,true);assert(borrowed.ready());}
     assert(map.planning_active==0 && map.last_read_commit_ms==0.);
+    map.current_version=1;
+    {le::LayerMapReadPhase reader(map,true);assert(!reader.ready());
+      assert(std::string(reader.failure())=="uncommitted_version");}
+    map.current_version=0;
     // A cancelled reader cannot freeze the map: its reservation is bounded.
     map.reader_turn_reserved=true;map.reader_yield_until=0.;
     assert(!map.defer_capture_for_reader(1.));

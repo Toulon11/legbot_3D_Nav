@@ -479,6 +479,7 @@ def main():
         node.create_subscription(String,'/scan/recovery_turn_request',turn_requested,10)
         base_position=[-.5,0.,1.91]
         next_cloud=0.
+        fixture_cursor=fixture_rounds=0
         loaded_feet=2
         split_support=False
         split_height=.14
@@ -494,13 +495,13 @@ def main():
         if stair_priority_test:base_position[:]=[-1.6,0.,.38]
         if cross_test:base_position[:]=[-.4,0.,.38]
         def spin_until(condition,timeout=15):
-            nonlocal next_send,next_cloud
+            nonlocal next_send,next_cloud,fixture_cursor,fixture_rounds
             deadline=time.monotonic()+timeout
             while time.monotonic()<deadline:
                 if process.poll() is not None:
                     raise AssertionError('combined process exited '+str(process.returncode))
                 t=time.monotonic()
-                if distance_band_test and not (base.get_subscription_count() and
+                if (distance_band_test or local_execution_review_test) and not (base.get_subscription_count() and
                         sensor.get_subscription_count() and cloud.get_subscription_count()):
                     # Complete DDS endpoint discovery before repeatedly sending
                     # the large accumulated-map fixture. Discovery failure is
@@ -549,11 +550,19 @@ def main():
                             transforms.append(foot)
                         foot_tf.publish(TFMessage(transforms=transforms))
                     if t>=base_pause_until:base.publish(a)
-                    sensor.publish(b);ready.publish(Bool(data=True))
+                    sensor.publish(b);ready.publish(Bool(data=not local_feedback_test or fixture_rounds>=2))
                     rclpy.spin_once(node,timeout_sec=.02)
                     if t>=next_cloud:
                         measured=points
-                        if (local_execution_review_test or distance_band_test) and map_states and map_states[-1].get('pct_ready',False):
+                        if local_feedback_test and fixture_rounds<2:
+                            # Deliver the same complete measured fixture in
+                            # bounded packets before enabling selection. This
+                            # test must reach feedback handling, rather than
+                            # losing its initial half-megabyte cloud in DDS.
+                            measured=points[fixture_cursor:fixture_cursor+6000]
+                            fixture_cursor+=len(measured)
+                            if fixture_cursor>=len(points):fixture_cursor=0;fixture_rounds+=1
+                        elif (local_execution_review_test or distance_band_test) and map_states and map_states[-1].get('pct_ready',False):
                             # The accumulated fixture is static. After loading
                             # it, stream a real measured patch rather than
                             # retransmitting the entire building at 4 Hz; this
@@ -566,7 +575,7 @@ def main():
                             # laser range alone no longer initializes C_clear.
                             ground=0. if startup_low_body_test else 1.5
                             measured=points+[(x,y,ground+1.5) for x,y,z in points if abs(z-ground)<.001]
-                        cloud.publish(point_cloud2.create_cloud_xyz32(a.header,measured));next_cloud=t+(.01 if publication_load_test else .25)
+                        cloud.publish(point_cloud2.create_cloud_xyz32(a.header,measured));next_cloud=t+(.01 if publication_load_test else .1 if local_feedback_test and fixture_rounds<2 else .25)
                         if floor_test:
                             distant=[(8.05,8.05,.45)]
                             raw.publish(point_cloud2.create_cloud_xyz32(a.header,blocked if flat_escape_test else distant))
@@ -637,10 +646,12 @@ def main():
                 original=requests[0];forward(original.target)
                 until=time.monotonic()+.25;spin_until(lambda:time.monotonic()>until,2)
                 stamp=original.target.header.stamp.sec*10**9+original.target.header.stamp.nanosec
+                observation_baseline=(len(scan_observations),len(observed_turns),len(observation_events))
+                state_baseline=len(states)
                 failure.publish(String(data=str(stamp)+('|'+'execution_feedback_unavailable' if local_feedback_test else '|local_dynamics_failure')))
                 spin_until(lambda:len(requests)>1,10)
                 assert any(s['state']==('execution_feedback_retry' if local_feedback_test else 'local_dynamics_state_recovery') for s in states)
-                assert not scan_observations and not observed_turns and not observation_events,'dynamics failure initiated an observation action'
+                assert (len(scan_observations),len(observed_turns),len(observation_events))==observation_baseline,'dynamics failure initiated an observation action'
                 retried=requests[1]
                 assert math.hypot(retried.target.pose.position.x-original.target.pose.position.x,
                                   retried.target.pose.position.y-original.target.pose.position.y)<.05
@@ -650,7 +661,7 @@ def main():
                 failure.publish(String(data=str(stamp)+'|local_planning_timeout'))
                 spin_until(lambda:len(requests)>2,10)
                 assert any(s['state']=='local_planning_compute_retry' for s in states)
-                assert not scan_observations and not observed_turns and not observation_events,'compute failure initiated an observation action'
+                assert (len(scan_observations),len(observed_turns),len(observation_events))==observation_baseline,'compute failure initiated an observation action'
                 retried=requests[2]
                 assert math.hypot(retried.target.pose.position.x-original.target.pose.position.x,
                                   retried.target.pose.position.y-original.target.pose.position.y)<.05
@@ -659,8 +670,8 @@ def main():
                 stamp=retried.target.header.stamp.sec*10**9+retried.target.header.stamp.nanosec
                 failure.publish(String(data=str(stamp)+'|initialization_budget_exhausted'))
                 spin_until(lambda:any(s['state']=='navigation_target_deferred' and s.get('detail')=='local_execution_wait' for s in states),6)
-                assert not observed_turns and not observation_events
-                assert not any(s['state']=='pct_floor_frontier_settled' for s in states)
+                assert (len(scan_observations),len(observed_turns),len(observation_events))==observation_baseline
+                assert not any(s['state']=='pct_floor_frontier_settled' for s in states[state_baseline:])
                 print('PASS dynamics and compute state recovery retry the same PCT target without a scan; exhaustion defers with finite shared budget')
                 return 0
             if local_execution_review_test:
@@ -722,13 +733,18 @@ def main():
                     assert not goals,'missing observation stance reached PCT route planning'
                     print('PASS missing observation stance never becomes a frontier-center navigation goal')
                     return 0
-                spin_until(lambda:bool(requests) and bool(goals),40 if distance_band_pending or observer_no_progress_test else 25)
+                spin_until(lambda:bool(requests) and bool(goals),45 if first_acceptable_test else 40 if distance_band_pending or observer_no_progress_test else 25)
                 log.flush();log.seek(0);output=log.read()
                 if distance_band_test:
                     comparison=re.search(r'Distance band selected .*',output)
                     assert comparison,output[-14000:]
                     assert 'partial=false' in comparison[0],comparison[0]
                     if first_acceptable_test:
+                        if os.environ.get('EXPLORATION_TEST_OBSERVER_REOPEN'):
+                            assert 'TEST related support reopened negative observer' in output,output[-14000:]
+                            assert 'Distance band observer reopened ' in output,output[-14000:]
+                            assert 'TEST reopened observer admitted to comparison' in output,output[-14000:]
+                            assert 'TEST BUG reopened observer still excluded' not in output,output[-14000:]
                         assert 'reason=first_acceptable_complete_route' in comparison[0],comparison[0]
                         assert 'converged=false' in comparison[0],comparison[0]
                         if band_resume_test:

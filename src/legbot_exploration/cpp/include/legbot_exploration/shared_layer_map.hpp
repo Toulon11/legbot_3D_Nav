@@ -31,6 +31,8 @@ struct SharedLayerMap {
   std::atomic<double> reader_yield_until{0.};
   std::atomic<double> last_planning_ms{0.0};
   std::atomic<double> last_read_wait_ms{0.0},last_read_commit_ms{0.0},last_read_phase_ms{0.0};
+  std::atomic<const char *> writer_phase{"idle"};
+  std::atomic<double> writer_started{0.};
   void writer_finished() {
     if(reader_waiting.exchange(false)) {
       reader_yield_until.store(
@@ -42,6 +44,21 @@ struct SharedLayerMap {
     return reader_turn_reserved.load() && now<reader_yield_until.load() &&
         committed_version.load()==current_version.load();
   }
+};
+
+// Lock-free progress metadata remains readable if a writer stalls in Python.
+// It contains no map data and never grants access to uncommitted geometry.
+class MapWriteProgress {
+ public:
+  MapWriteProgress(SharedLayerMap &map,const char *phase):map_(map) {
+    map_.writer_started.store(std::chrono::duration<double>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+    stage(phase);
+  }
+  void stage(const char *phase) {map_.writer_phase.store(phase);}
+  ~MapWriteProgress() {map_.writer_phase.store("idle");}
+ private:
+  SharedLayerMap &map_;
 };
 
 // Only map writers commit evidence. Readers borrow a coherent ready map;
@@ -58,10 +75,12 @@ class LayerMapReadPhase {
     try {
       lock_=std::shared_lock<std::shared_mutex>(map_.mutex,std::defer_lock);
       if(nonblocking && !lock_.try_lock()) {
+        failure_="writer_busy";
         map_.reader_waiting.store(true);map_.planning_active.fetch_sub(1);return;
       }
       if(!nonblocking)lock_.lock();
       if(nonblocking && map_.committed_version.load()!=map_.current_version.load()) {
+        failure_="uncommitted_version";
         map_.reader_waiting.store(true);
         lock_.unlock();map_.planning_active.fetch_sub(1);return;
       }
@@ -85,11 +104,13 @@ class LayerMapReadPhase {
   LayerMapReadPhase(const LayerMapReadPhase&)=delete;
   LayerMapReadPhase& operator=(const LayerMapReadPhase&)=delete;
   bool ready() const {return ready_;}
+  const char *failure() const {return failure_;}
  private:
   SharedLayerMap &map_;
   std::chrono::steady_clock::time_point started_;
   std::shared_lock<std::shared_mutex> lock_;
   bool borrowed_=false,ready_=false;
+  const char *failure_="none";
   inline static thread_local std::unordered_set<SharedLayerMap*> held_;
 };
 

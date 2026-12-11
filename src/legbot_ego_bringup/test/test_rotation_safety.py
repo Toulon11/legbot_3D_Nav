@@ -3,13 +3,23 @@ import math
 import unittest
 from unittest.mock import patch
 import numpy as np
-from legbot_ego_bringup.rotation_safety import support_patch,drift_budget,SupportHistory
+from legbot_ego_bringup.rotation_safety import support_patch,drift_budget,SupportHistory,stopping_time
 from legbot_ego_bringup.motion import Axis
 from legbot_ego_bringup.gateway import Gateway
 from test_task_tolerance import fixture
 
 
 class RotationSafety(unittest.TestCase):
+    def test_braking_bound_covers_accelerating_and_decelerating_axes(self):
+        for speed in (-.5,-.3,-.1,.1,.3,.5):
+            for acceleration in (-.5,0.,.5):
+                axis=Axis(.5,.5,2.);axis.v=speed;axis.a=acceleration
+                bound=stopping_time(speed,.5,2.,acceleration)
+                elapsed=0.
+                while (axis.v or axis.a) and elapsed<3.:
+                    axis.step(0.,.02);elapsed+=.02
+                self.assertLessEqual(elapsed,bound,(speed,acceleration,elapsed,bound))
+
     def test_history_retains_measured_blind_area_without_filling_other_floor(self):
         history=SupportHistory(.1)
         floor=np.array([(x+.05,y+.05,.05) for x in np.arange(-1.,1.,.1) for y in np.arange(-1.,1.,.1)])

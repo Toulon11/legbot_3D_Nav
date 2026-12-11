@@ -1162,7 +1162,7 @@ void ExplorationController::run_pct_cycle(double current) {
   if(!ready_map.ready()) {
     map_read_retry_=true;
     selection_yielded_at_=wall_now();selection_resume_at_=selection_yielded_at_+.05;
-    report("waiting_for_map_update");return;
+    report("waiting_for_map_update",ready_map.failure());return;
   }
   map_read_retry_=false;
   if(pending_scan_failure_ && active_ && active_->stamp &&

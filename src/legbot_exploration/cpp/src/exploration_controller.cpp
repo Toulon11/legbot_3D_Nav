@@ -1,4 +1,5 @@
 #include "exploration_controller.hpp"
+#include "legbot_exploration/selection_resume.hpp"
 #include "exploration_controller_util.hpp"
 #include "legbot_exploration/frontier_approach.hpp"
 
@@ -143,13 +144,8 @@ void ExplorationController::tick_observation() {
 void ExplorationController::report(const std::string &state, const std::string &detail) {
   // Only unfinished selection is resumed quickly. Executing, observing and
   // unavailable-data states keep their existing event/normal-timer handling.
-  const bool resume=state=="waiting_for_map_update" || state=="scan_escape_selecting" ||
-      (state=="scan_escape_completed" && (detail=="global_map_stale" || detail=="global_map_read_busy")) ||
-      (options_.floor_exploration_ && (state=="pct_local_search_pending" || state=="pct_floor_frontier_settled" ||
-      state=="pct_floor_local_empty" || state=="pct_floor_complete" || state=="pct_floor_handoff_with_deferred_frontiers" ||
-      (state=="cross_layer_waiting_for_forward_route" && policy_.pct_frontiers_.query_pending)));
-  if(resume)selection_resume_at_=wall_now()+options_.pct_query_resume_delay_;
-  else selection_resume_at_.reset();
+  selection_resume_at_=pct_selection_resume_at(state,detail,options_.floor_exploration_,
+      policy_.pct_frontiers_.query_pending,wall_now(),options_.pct_query_resume_delay_);
   // This is task lifetime, not a gait command. Mapping/planning/recovery
   // waits remain active; only completion, pause or observation mode releases
   // the execution coordinator's walking hold. SCAN still settles each goal.
@@ -224,6 +220,7 @@ void ExplorationController::report(const std::string &state, const std::string &
   }
   stream<<'}';
   stream<<",\"pct_selection_resumes\":"<<selection_resume_count_
+        <<",\"pct_map_read_retry_pending\":"<<(map_read_retry_ && selection_resume_at_?"true":"false")
         <<",\"pct_selection_resume_gap_ms\":"<<selection_resume_gap_ms_;
   stream << ",\"cross_layer_task\":{\"phase\":"<<json_string(policy_.cross_task_.phase())
          <<",\"progress_m\":"<<policy_.cross_task_.progress()<<",\"rise_m\":"<<policy_.cross_task_.rise()
@@ -268,6 +265,15 @@ void ExplorationController::report(const std::string &state, const std::string &
   stream << ",\"goal_id\":" << goal_id_;
   stream << ",\"planning_attempt_id\":" << planning_attempt_id_;
   stream << ",\"layer_map_version\":" << layer_version_;
+  if(shared_layer_) {
+    const auto phase=shared_layer_->writer_phase.load();
+    stream<<",\"map_read_state\":{\"writer_phase\":"<<json_string(phase)
+          <<",\"writer_age_s\":"<<(std::string_view(phase)=="idle"?0.:
+              std::max(0.,wall_now()-shared_layer_->writer_started.load()))
+          <<",\"input_version\":"<<shared_layer_->current_version.load()
+          <<",\"committed_version\":"<<shared_layer_->committed_version.load()
+          <<",\"reader_waiting\":"<<(shared_layer_->reader_waiting.load()?"true":"false")<<'}';
+  }
   stream << ",\"observation_task_active\":" << (observation_task_?"true":"false")
          << ",\"observation_evidence\":" << observation_metadata_;
   if(observation_task_)stream << ",\"observation_desired_yaw\":" << observation_task_->center;
@@ -1056,7 +1062,7 @@ void ExplorationController::handle_scan_failure(std::int64_t stamp, const std::s
     const auto frontier=*selected_pct_;
     // Reservation cleanup belongs to the global bookkeeping queue. It
     // cannot block the SCAN recovery request behind a global read lock.
-    deferred_observations_.push_back({frontier.id,*base_,*base_yaw_,0.,"cancel"});
+    deferred_observations_.push_back({frontier.id,*base_,*base_yaw_,0.,"cancel_recovery_view"});
     auto target=frontier;auto ground=*selected_pct_observation_;ground[2]-=options_.layer_body_height_;
     target.observations={ground};
     const auto policy=frontier.id==0?"pct_upward_support":
@@ -1071,7 +1077,7 @@ void ExplorationController::handle_scan_failure(std::int64_t stamp, const std::s
      !recovery_.blocker_recovery_ && !recovery_.stair_reposition_) {
     const auto frontier=*selected_pct_;
     // Release only the view reservation; do not settle its physical frontier.
-    shared_layer_->pct->observation_task(shared_layer_->current_version.load(),"cancel",frontier.id,*base_);
+    shared_layer_->pct->observation_task(shared_layer_->current_version.load(),"cancel_recovery_view",frontier.id,*base_);
     auto target=frontier;
     auto ground=*selected_pct_observation_;ground[2]-=options_.layer_body_height_;
     target.observations={ground};

@@ -641,6 +641,15 @@ class OnlinePct:
                 for key in columns.get(tuple(map(int,self.map.indices(point))),()))])
         return result
 
+    def _retry_floor_attempt(self, cid, xyz, yaw):
+        """Only the same dispatched destination may reuse its physical scope."""
+        index=self.map.frontier_index;model=index.observation_model
+        saved=model.dispatched_attempt
+        if saved is None or model.dispatched_view_key!=(cid,tuple(xyz),yaw):return None
+        remaining=index.remaining_floor_members(saved.members)
+        local=index.remaining_floor_members({k:saved.members[k] for k in saved.local if k in saved.members})
+        return replace(saved,members={k:index.nodes[k] for k in remaining},local=local)
+
     def _floor_candidate_view(self, version, cid, xyz, ground, yaw, require_visibility=False):
         """Validate the proposal's physical scope, independently of query cursors."""
         index=self.map.frontier_index;model=index.observation_model
@@ -648,6 +657,7 @@ class OnlinePct:
         if saved is None:
             saved=next((attempt for key,attempt in reversed(model.preview_attempts.items())
                         if key[1:]==(cid,tuple(xyz),yaw)),None)
+        if saved is None:saved=self._retry_floor_attempt(cid,xyz,yaw)
         if saved is not None:
             members=index.remaining_floor_members({k:saved.members[k] for k in saved.local
                                                    if k in saved.members})
@@ -768,9 +778,15 @@ class OnlinePct:
                         reason='floor_route_retired' if count else 'floor_route_already_changed',
                         retired_members=count)
         if operation=='floor_comparison_reset':
+            self.map.frontier_index.floor_comparison_reopened.clear()
             for search in self.map.frontier_index.floor_view_searches.values():
                 search.compared_poses.clear()
             return dict(ready=True,reason=operation)
+        if operation=='floor_comparison_refresh':
+            pending=self.map.frontier_index.floor_comparison_reopened
+            reopened=sorted(pending)
+            pending.clear()
+            return dict(ready=True,reason=operation,reopened_clusters=reopened)
         if operation=='floor_compare_exclude':
             search=self.map.frontier_index.floor_view_searches.get(cid)
             if search is not None:search.compared_poses.add(tuple(ground))
@@ -910,6 +926,7 @@ class OnlinePct:
                                                              if k in saved.members})
                         if local:
                             attempt=replace(saved,members={k:index.nodes[k] for k in remaining},local=local)
+                if attempt is None:attempt=self._retry_floor_attempt(cid,xyz,yaw)
                 if attempt is None:attempt=self.map.frontier_index.begin_floor_attempt(cid)
             model.preview_attempts.clear()
             model.preview_scopes.clear()
@@ -928,6 +945,7 @@ class OnlinePct:
                 attempt=replace(attempt,failures=max(attempt.failures,
                     index.probe_failure_count(members,attempt.floor,attempt.max_attempts)))
             model.floor_attempt=model.dispatched_attempt=attempt
+            model.dispatched_view_key=(cid,tuple(xyz),yaw) if attempt is not None else None
             model.resolved_dispatch=None
             return dict(ready=attempt is not None and bool(attempt.local),reason='floor_attempt_recorded')
         if operation=='validate_fast_view':
@@ -962,6 +980,7 @@ class OnlinePct:
             model.task=None
             if operation=='cancel':
                 model.floor_attempt=model.dispatched_attempt=model.resolved_dispatch=None
+                model.dispatched_view_key=None
             return dict(ready=True,reason='cancelled')
         if operation=='arm':return dict(ready=model.arm(ground,yaw),reason='armed')
         if operation=='progress':return model.progress()
