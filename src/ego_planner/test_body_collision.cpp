@@ -38,6 +38,18 @@ int main(int argc, char** argv) {
     msg.header.frame_id="map";msg.header.stamp=node->now();cloud->publish(msg);spin();
   };
   observe({{0.,0.,.35}});
+  // Physical radius stays clear; only the existing extra margin overlaps.
+  // Exact swept-volume admission allows exit, never further penetration.
+  assert(map->getInflateOccupancy({.475,.05,.35})==1);
+  assert(map->marginExitCorridor({.475,.05,.35},{.825,.05,.35}));
+  assert(!map->marginExitCorridor({.425,.05,.35},{.825,.05,.35}));
+  assert(!map->marginExitCorridor({.475,.05,.35},{.225,.05,.35}));
+  assert(map->marginExitCorridor({.475,.05,.35},{.475,.35,.35}));
+  observe({{0.,0.,.35},{1.2,0.,.35}});
+  // A new obstacle may not consume the margin, even when physical radius
+  // alone could clear it. Initial-overlap permission is source-specific.
+  assert(!map->marginExitCorridor({.475,.05,.35},{.825,.05,.35}));
+  observe({{0.,0.,.35}});
   assert(map->getInflateOccupancy(Eigen::Vector3d(.3,0.,.35))==1);
   assert(map->getInflateOccupancy(Eigen::Vector3d(.55,0.,.35))==0);
   assert(map->getInflateOccupancy(Eigen::Vector3d(3.8,0.,.35))==1);

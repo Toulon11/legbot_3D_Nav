@@ -34,6 +34,13 @@ target_link_libraries(traj_server "${typesupport}" ${PCL_LIBRARIES} ${OpenCV_LIB
 install(TARGETS ego_planner_node traj_server DESTINATION lib/${PROJECT_NAME})
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(ego_reference_timing_test test_reference_timing.cpp algorithm/traj_utils/src/polynomial_traj.cpp)
+  target_compile_options(ego_reference_timing_test PRIVATE -UNDEBUG)
+  add_test(NAME ego_reference_timing COMMAND ego_reference_timing_test)
+  add_executable(ego_cruise_timing_test test_cruise_timing.cpp algorithm/bspline_opt/src/uniform_bspline.cpp algorithm/traj_utils/src/polynomial_traj.cpp)
+  target_compile_options(ego_cruise_timing_test PRIVATE -UNDEBUG)
+  ament_target_dependencies(ego_cruise_timing_test legbot_runtime rclcpp)
+  add_test(NAME ego_cruise_timing COMMAND ego_cruise_timing_test)
   add_executable(ego_body_collision_test test_body_collision.cpp
     algorithm/plan_env/src/grid_map.cpp algorithm/plan_env/src/cloud_history.cpp algorithm/plan_env/src/raycast.cpp
     algorithm/bspline_opt/src/uniform_bspline.cpp algorithm/bspline_opt/src/bspline_optimizer.cpp

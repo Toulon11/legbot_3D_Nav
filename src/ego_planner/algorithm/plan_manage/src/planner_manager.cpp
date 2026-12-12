@@ -1,5 +1,7 @@
 // #include <fstream>
 #include <plan_manage/planner_manager.h>
+#include <plan_manage/reference_timing.h>
+#include <plan_manage/cruise_timing.h>
 #include <thread>
 
 namespace ego_planner
@@ -21,6 +23,7 @@ namespace ego_planner
     nh.param("manager/feasibility_tolerance", pp_.feasibility_tolerance_, 0.0);
     nh.param("manager/control_points_distance", pp_.ctrl_pt_dist, -1.0);
     nh.param("manager/planning_horizon", pp_.planning_horizen_, 5.0);
+    nh.param("manager/trajectory_speed_timing", trajectory_speed_timing_, false);
 
     local_data_.traj_id_ = 0;
     grid_map_.reset(new GridMap);
@@ -41,7 +44,7 @@ namespace ego_planner
                                         Eigen::Vector3d start_acc, Eigen::Vector3d local_target_pt,
                                         Eigen::Vector3d local_target_vel, bool flag_polyInit, bool flag_randomPolyTraj)
   {
-
+    last_start_blocked_=false;
     static int count = 0;
     std::cout << endl
               << "[rebo replan]: -------------------------------------" << count++ << std::endl;
@@ -67,6 +70,8 @@ namespace ego_planner
     const int start_occupancy = grid_map_->getInflateOccupancy(start_pt);
     if (start_occupancy != 0)
     {
+      last_start_blocked_=true;
+      if(start_occupancy==1 && marginExitTrajectory(start_pt,start_vel,local_target_pt))return true;
       ++continous_failures_count_;
       ROS_ERROR("[EGO] Local-plan start is not free (occupancy=%d, xyz=[%.3f %.3f %.3f], consecutive failures=%d). "
                 "Skip L-BFGS and wait for a valid map update.",
@@ -309,6 +314,25 @@ namespace ego_planner
       return false;
     }
 
+    if(trajectory_speed_timing_) {
+      const auto timing_began=std::chrono::steady_clock::now();
+      UniformBspline faster;
+      if(cruiseTiming(pos,pp_.max_vel_,pp_.max_acc_,pp_.max_jerk_,grid_map_->getResolution(),faster) &&
+          splineClear(faster,grid_map_->getResolution(),[&](const Eigen::Vector3d &p) {
+            if(grid_map_->getInflateOccupancy(p)!=0)return true;
+            Eigen::Vector3d gradient;
+            return grid_map_->bodyAware() && grid_map_->bodyClearanceXY(p,
+                grid_map_->preferredClearance(),gradient)<grid_map_->preferredClearance();
+          })) {
+        ROS_INFO_THROTTLE(1.,"[EGO cruise timing] duration %.3f -> %.3f compute_ms=%.3f; exact C2 boundary and full body clearance passed",
+            pos.getTimeSum(),faster.getTimeSum(),std::chrono::duration<double,std::milli>(
+                std::chrono::steady_clock::now()-timing_began).count());
+        pos=faster;
+      }
+    }
+
+    t_refine=legbot::Time::now()-t_start; // Include retiming and final validation.
+
     // save planned results
     updateTrajInfo(pos, legbot::Time::now());
 
@@ -367,6 +391,26 @@ namespace ego_planner
       return false;
     }
 
+    // Retiming a polynomial changes its geometry. Keep multi-height stair
+    // and return references on the original reference builder this round.
+    const bool flat_reference=std::all_of(points.begin(),points.end(),[&](const Eigen::Vector3d &p){
+      return std::abs(p.z()-points.front().z())<=.02;
+    });
+    if(trajectory_speed_timing_ && !flat_reference)
+      ROS_INFO("[EGO reference timing] original multi-height reference retained; input=%zu",points.size());
+    if(trajectory_speed_timing_ && flat_reference) {
+      try {
+        auto timed=timedReference(points,start_vel,end_vel,start_acc,end_acc,
+            pp_.max_vel_,pp_.max_acc_,pp_.max_jerk_);
+        global_data_.setGlobalTraj(timed.trajectory,legbot::Time::now());
+        ROS_INFO("[EGO reference timing] duration=%.3f bounds_vaj=[%.3f %.3f %.3f] iterations=%d input=%zu",
+            timed.duration,timed.speed_bound,timed.acceleration_bound,timed.jerk_bound,timed.iterations,points.size());
+        return true;
+      } catch(const std::exception &error) {
+        ROS_WARN("[EGO reference timing] retaining legacy reference timing: %s",error.what());
+      }
+    }
+
     double total_len = 0;
     for (size_t i = 0; i + 1 < points.size(); ++i)
       total_len += (points[i + 1] - points[i]).norm();
@@ -415,7 +459,7 @@ namespace ego_planner
     }
 
     time(0) *= 2.0;
-    time(time.rows() - 1) *= 2.0;
+    if(time.rows()>1)time(time.rows() - 1) *= 2.0;
 
     PolynomialTraj gl_traj;
     if (pos.cols() >= 3) {
@@ -450,6 +494,9 @@ namespace ego_planner
     }
     if ((end_pos - start_pos).norm() <= 1e-3)
       return false;
+
+    if(trajectory_speed_timing_)
+      return planGlobalTrajWaypoints(start_pos,start_vel,start_acc,{end_pos},end_vel,end_acc);
 
     vector<Eigen::Vector3d> points;
     points.push_back(start_pos);
@@ -493,7 +540,7 @@ namespace ego_planner
     }
 
     time(0) *= 2.0;
-    time(time.rows() - 1) *= 2.0;
+    if(time.rows()>1)time(time.rows() - 1) *= 2.0;
 
     PolynomialTraj gl_traj;
     if (pos.cols() >= 3)
@@ -532,6 +579,7 @@ namespace ego_planner
 
   void EGOPlannerManager::updateTrajInfo(const UniformBspline &position_traj, const legbot::Time time_now)
   {
+    local_data_.margin_exit=false;
     local_data_.start_time_ = time_now;
     local_data_.position_traj_ = position_traj;
     local_data_.velocity_traj_ = local_data_.position_traj_.getDerivative();
@@ -541,6 +589,31 @@ namespace ego_planner
 
     local_data_.duration_ = local_data_.position_traj_.getTimeSum();
     local_data_.traj_id_ += 1;
+  }
+
+  bool EGOPlannerManager::marginExitTrajectory(const Eigen::Vector3d &start,const Eigen::Vector3d &velocity,
+                                               const Eigen::Vector3d &target)
+  {
+    if(!grid_map_->bodyAware() || !grid_map_->observationFresh(.2) || velocity.norm()>.03 ||
+       !std::isfinite(measured_body_yaw_))return false;
+    const Eigen::Vector3d direction(std::cos(measured_body_yaw_),std::sin(measured_body_yaw_),0.);
+    if((target-start).head<2>().norm()<.2 || direction.head<2>().dot((target-start).head<2>().normalized())<.5)return false;
+    for(double length:{.35,.5,.6}) {
+      const Eigen::Vector3d end=start+direction*length;
+      if(!grid_map_->marginExitCorridor(start,end))continue;
+      Eigen::MatrixXd controls(3,6);
+      for(int i=0;i<6;++i)controls.col(i)=i<3?start:end;
+      UniformBspline probe(controls,3,1.);
+      const double dt=1.02*std::max({splineDerivativeBound(probe,1)/std::min(.25,pp_.max_vel_),
+          std::sqrt(splineDerivativeBound(probe,2)/std::min(.3,pp_.max_acc_)),
+          std::cbrt(splineDerivativeBound(probe,3)/std::min(1.,pp_.max_jerk_))});
+      updateTrajInfo(UniformBspline(controls,3,dt),legbot::Time::now());
+      local_data_.margin_exit=true;local_data_.margin_exit_origin=start;local_data_.margin_exit_target=end;
+      continous_failures_count_=0;last_start_blocked_=false;
+      ROS_WARN("[EGO margin exit] certified physical clearance, monotone existing margin overlap only; length=%.3f duration=%.3f",length,local_data_.duration_);
+      return true;
+    }
+    return false;
   }
 
   void EGOPlannerManager::reparamBspline(UniformBspline &bspline, vector<Eigen::Vector3d> &start_end_derivative, double ratio,

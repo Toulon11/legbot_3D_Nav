@@ -89,6 +89,63 @@ class ObserverNoProgressTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'observer_progress'):
                 MapSettings(**options)
 
+    def test_changing_revisions_do_not_starve_unchecked_stations(self):
+        for last_safe in (False,True):
+            m=self.mapping();index=m.frontier_index;cache=index.observer_cache
+            poses=[(.8+.1*i,0.,0.) for i in range(12)]
+            state=FloorViewSearch(1,(),{},band_search=True)
+            state.band_scores={p:(0,i) for i,p in enumerate(poses)}
+            state.direction_poses=tuple(poses)
+            search=dict(scores={p:1 for p in poses})
+            clock=[100.];revision=[0];tested=[];result=[]
+            def admit(body,*args,**kwargs):
+                tested.append(tuple(body));clock[0]+=.06
+                return dict(views={body:dict(gain=1,yaw=0.)} if last_safe and
+                    abs(body[0]-poses[-1][0])<1e-7 else {},rays={},unknown_blockers=[])
+            with patch('legbot_exploration.pct_frontier_observers.time.monotonic',side_effect=lambda:clock[0]):
+                for _ in range(15):
+                    revision[0]+=1;cache.pending=False;deadline=clock[0]+.05
+                    result=cache._safe_views(poses,dict.fromkeys(poses,1.),np.array([[0.,0.,0.]]),[],
+                        search,(admit,lambda *args:(.5,1.,revision[0]),.15,True),set(),1,deadline,
+                        None,clock[0],lambda p:p,None,True,state)
+                    if result or not cache.pending:break
+            self.assertEqual(len(state.tested_poses),12)
+            self.assertEqual(len(tested),12,'the failed prefix consumed another slice')
+            self.assertEqual(result,[list(poses[-1])] if last_safe else [])
+            self.assertFalse(state.band_pass_rejected,'completed pass must release temporary negatives')
+
+    def test_cursor_never_reuses_a_changed_positive_as_safe(self):
+        m=self.mapping();index=m.frontier_index;cache=index.observer_cache
+        pose=(.8,0.,0.);state=FloorViewSearch(1,(),{},band_search=True)
+        state.band_scores={pose:(0,0)};state.direction_poses=(pose,)
+        state.direction_results[pose]=(1,dict(gain=1,yaw=0.),{},[])
+        checked=[]
+        def reject(*args,**kwargs):
+            checked.append(True);return dict(views={},rays={},unknown_blockers=[])
+        result=cache._safe_views([pose],{pose:1},np.array([[0.,0.,0.]]),[],dict(scores={pose:1}),
+            (reject,lambda *args:(.5,1.,2),.15,True),set(),1,None,None,0.,lambda p:p,None,True,state)
+        self.assertFalse(result);self.assertTrue(checked)
+
+    def test_equal_distance_cached_view_cannot_block_remaining_station(self):
+        m=self.mapping();index=m.frontier_index;cache=index.observer_cache
+        first=(1.2,0.,0.);other=(0.,1.2,0.)
+        state=FloorViewSearch(1,(),{},band_search=True)
+        state.band_scores={first:(0,1.2),other:(0,1.2)}
+        state.direction_poses=(first,other)
+        # This cached safe view is visited first by coarse-representative
+        # order but would be withheld by the exact prefix order.
+        state.direction_results[first]=(1,dict(gain=1,yaw=0.),{},[])
+        tested=[]
+        def admit(body,*args,**kwargs):
+            tested.append(tuple(body[:2]))
+            return dict(views={},rays={},unknown_blockers=[])
+        result=cache._safe_views([first,other],{first:1.2,other:1.2},np.array([[0.,0.,0.]]),[],
+            dict(scores={first:1,other:1}),(admit,lambda *args:(.5,1.,1),.15,True),
+            set(),1,None,None,0.,lambda p:p,None,True,state)
+        self.assertEqual(tested,[other[:2]])
+        self.assertEqual(result,[list(first)])
+        self.assertFalse(cache.pending)
+
     def test_stationary_precheck_cannot_restart_on_every_odom_jitter(self):
         m=self.mapping();index=m.frontier_index;cache=index.observer_cache
         members={key for key in index.nodes if key[1:3]==(0,0)}

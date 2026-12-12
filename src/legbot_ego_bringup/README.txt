@@ -217,3 +217,40 @@ In-place rotation protection (2026-12-10):
   starting height and low speed recover; a final failure is not motion permission.
 - Navigation, observation and recovery retain one serial command owner. Robot,
   gait, RL and low-level controller files are not modified.
+
+Trajectory timing (2026-12-12):
+- native.yaml enables trajectory_speed_timing. Set it false for a legacy-timing
+  comparison; standalone ego.launch.py defaults false. The single-segment
+  first/last padding bug is fixed in both modes (double once, never fourfold).
+- Reference timing uses distance samples, retains turns and all grade points,
+  and checks continuous vector speed/acceleration/jerk bounds through Bezier
+  derivative hulls. Failed reference timing retains the legacy reference.
+- After native EGO optimization and collision admission, a bounded optional
+  retiming trial applies only to flat straight/gentle curves. Its C2 boundary
+  triples are exact; speed/acceleration/jerk derivative control hulls, geometric
+  deviation and whole-curve body occupancy/clearance must all pass. The accepted
+  EGO curve is retained if the trial cannot improve safely or exceeds budget.
+- No command multiplication, extra cmd_vel publisher, robot/RL change, increased
+  acceleration limit or new arrival tolerance. Retiming/validation compute is
+  included in planner refinement timing; source geometry can change slightly
+  during fitting and therefore always receives the whole-curve collision gate.
+- Reference jerk bounds apply to the reference; final derivative bounds apply
+  to adopted cruise candidates. They do not claim all legacy fallback splines
+  have gained a new hard jerk guarantee.
+
+Return/stair correction (2026-12-12):
+- Optional reference time optimization is restricted to references with <=2cm
+  height variation. Multi-height stair/return references use the legacy builder.
+- A stopped body already inside ONLY the extra 5cm safety margin can receive
+  a short native B-spline exit along its measured forward heading. Exact swept
+  segment/voxel distance must keep the 35cm physical radius clear, monotonically
+  diminish every existing margin overlap, introduce none, and fully exit at the
+  endpoint. Real physical overlap always rejects. No occupied voxel is erased.
+- Current map freshness and the actual measured-to-origin corridor are checked
+  throughout; no normal replanning is allowed to reset the bounded exit while
+  still in the initial margin. Failed/no-progress exit reports failure.
+- Exploration delegates blocked return navigation to the backend using a nearby
+  PCT-checked point on the existing return reference. Final home remains owned
+  by the return mission; exhaustion of the backend's own recovery budget is
+  terminal and does not gain another budget via a new parent task ID.
+- Final home XY completion uses the task tolerance, not a separate 20cm gate.

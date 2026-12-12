@@ -62,7 +62,7 @@ struct MappingParameters {
   double obstacles_inflation_;
   bool body_aware_collision_ = false;
   bool retain_observed_obstacles_ = false;
-  double body_radius_ = 0., preferred_clearance_ = 0.;
+  double body_radius_ = 0., body_margin_ = 0., preferred_clearance_ = 0.;
   string frame_id_;
   int pose_type_;
 
@@ -169,6 +169,7 @@ public:
   double bodyClearanceXY(const Eigen::Vector3d& pos, double extra,
                          Eigen::Vector3d& gradient);
   double preferredClearance() const { return mp_.preferred_clearance_; }
+  bool marginExitCorridor(const Eigen::Vector3d& origin,const Eigen::Vector3d& target,bool final=true);
   bool bodyAware() const { return mp_.body_aware_collision_; }
   bool observationFresh(double limit) const {
     if (map_stamp_.sec == 0 && map_stamp_.nanosec == 0) return false;

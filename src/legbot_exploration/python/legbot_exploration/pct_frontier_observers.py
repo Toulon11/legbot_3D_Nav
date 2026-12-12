@@ -352,13 +352,15 @@ class FrontierObservers:
             signature=(frozenset((key,index.nodes[key]) for key in members),frozenset(band_data),s,
                        None if base is None else tuple(np.round(np.asarray(base)/s.resolution).astype(int)))
             if signature!=direction_search.band_signature:
+                direction_search.band_refined_poses.clear()
                 points,scores,diagnostics=observation_bands(index,members,
                     np.asarray(list(band_data.values())).reshape(-1,6),base,tolerance)
                 direction_search.direction_poses=tuple(points)
                 direction_search.band_scores=scores
                 direction_search.band_diagnostics=diagnostics
                 direction_search.band_signature=signature
-            ordered=[pose for pose in direction_search.direction_poses if pose in choices and pose not in rejected]
+            ordered=[pose for pose in direction_search.direction_poses
+                     if (pose in choices or pose in direction_search.band_refined_poses) and pose not in rejected]
             # The station cost is local center distance, not the old 1.5 m
             # preferred radius or gain/travel mixture. Native routes rank later.
             choices={pose:direction_search.band_scores[pose][1] for pose in ordered}
@@ -425,7 +427,8 @@ class FrontierObservers:
             tolerance=admission[2]
             usable=max(0.,index.radius-tolerance-s.resolution/math.sqrt(2.))
             jobs=[]
-            for pose in ordered[:s.floor_observer_batch_poses]:
+            pending_jobs=[p for p in ordered if p not in direction_search.band_pass_rejected]
+            for pose in pending_jobs[:s.floor_observer_batch_poses]:
                 near=(np.linalg.norm(seeds[:,:2]-pose[:2],axis=1)<=usable)&(abs(seeds[:,2]-pose[2])<=s.step_max)
                 if near.any():jobs.append((np.asarray(pose)+[0.,0.,s.observer_reference_height],seeds[near]))
             engine.pool_observers(direction_search.cluster,jobs,tolerance,deadline)
@@ -453,15 +456,24 @@ class FrontierObservers:
         views={}
         computed=False
         stopped_at=None
+        bands=direction_search is not None and direction_search.band_search
+        # Continue a bounded PASS, not the first few failed stances on every
+        # frame. Soft map changes can invalidate arrival revisions faster than
+        # a whole pass fits in one callback. Prior negative checks are only a
+        # scheduling hint: they never admit a pose, and are revisited after
+        # this pass. Positive views still require current geometry/ray evidence.
+        pass_rejected=direction_search.band_pass_rejected if bands else set()
+        pass_rejected.intersection_update(ordered)
         for at,pose in enumerate(ordered):
             if pose in rejected or index.failed_floor_stance((),pose,failed_stations):
                 continue
+            if bands and pose in pass_rejected:continue
             coarse=search['scores'].get(pose)
             if coarse is not None and coarse<minimum_gain:
+                if bands:pass_rejected.add(pose)
                 continue
             prior=memo.get(pose)
             body=tuple(np.asarray(pose)+[0.,0.,m.settings.observer_reference_height])
-            bands=direction_search is not None and direction_search.band_search
             stamp=geometry(body,tolerance)[2] if prior and (prior[1] or direction_search is None or bands) else None
             reusable=prior and prior[0]==stamp and all(
                 model.ray_evidence(xy)==bands for xy,bands in prior[2].items())
@@ -485,6 +497,7 @@ class FrontierObservers:
                     rough=model._visibility_view(pose,seeds[near],done,occlusion=False)
                     coarse=search['scores'][pose]=rough['gain'] if rough else 0
                 if coarse<minimum_gain:
+                    if bands:pass_rejected.add(pose)
                     continue
                 if stamp is None:stamp=geometry(body,tolerance)[2]
                 found=find_poses(body,(0.,0.,ascent_yaw or 0.),seeds[near],
@@ -506,11 +519,23 @@ class FrontierObservers:
                 views[pose]=view
                 if bands:
                     if len(views)>=m.settings.floor_band_view_batch:
-                        stopped_at=at+1
-                        break
+                        # Coarse representatives may precede a lexically
+                        # earlier station at exactly the same center distance.
+                        # A cached view cannot repeatedly stop the pass before
+                        # that station, only to be withheld by certification.
+                        rank=lambda p:(direction_search.band_scores[p],p)
+                        worst=max(map(rank,sorted(views,key=rank)[:m.settings.floor_band_view_batch]))
+                        better=any(rank(p)<=worst for p in ordered[at+1:]
+                            if p not in rejected and p not in pass_rejected and
+                            not index.failed_floor_stance((),p,failed_stations) and
+                            search['scores'].get(p,minimum_gain)>=minimum_gain)
+                        if not better:
+                            stopped_at=at+1
+                            break
                 elif direction_search is not None or len(views)>=3:
                     break
             else:
+                if bands:pass_rejected.add(pose)
                 if bands and m.settings.continuous_stances:
                     from .continuous_stances import PARKING_CONFLICTS,refine_stances
                     stop=model.pose_search._arrival_stop(body,m.settings.robot_radius+m.settings.safety_margin+tolerance)[2]
@@ -525,6 +550,7 @@ class FrontierObservers:
                             data=np.asarray([(*p,1.,0.,1.) for p in extra])
                             new,scores,_=observation_bands(index,direction_search.members,data,base,tolerance)
                             direction_search.band_scores.update(scores)
+                            direction_search.band_refined_poses.update(new)
                             for p in new:costs[p]=scores[p][1]
                             priority=lambda p:(direction_search.band_scores[p],p)
                             ordered[at+1:]=sorted(ordered[at+1:]+new,key=priority)
@@ -542,6 +568,7 @@ class FrontierObservers:
                 # already examined. Only expose the certified prefix, so a
                 # full PCT route cannot hide a still-unchecked better stance.
                 unresolved=[p for p in ordered[stopped_at:] if p not in rejected and
+                    p not in pass_rejected and
                     not index.failed_floor_stance((),p,failed_stations) and
                     search['scores'].get(p,minimum_gain)>=minimum_gain]
                 if unresolved:
@@ -549,6 +576,10 @@ class FrontierObservers:
                     certified=[p for p in result if rank(p)<bound]
                     if len(certified)<len(result):self.pending=True
                     result=certified
+            if stopped_at is None or not self.pending:
+                # A complete pass can refresh stale negative evidence next
+                # query. Never convert a time slice into a cluster blacklist.
+                pass_rejected.clear()
             return [list(pose) for pose in result[:m.settings.floor_band_view_batch]]
         return [list(pose) for pose in sorted(views,key=lambda p:(order(p)[0],
             observation_effort(costs[p],views[p]['gain']) if prefer_gain else

@@ -806,7 +806,8 @@ bool ExplorationController::run_home_mission(double current) {
   if(recovery_.blocker_recovery_) {run_blocker_recovery(current);return true;}
   const auto ground=cross_ground_pose();
   const auto &home=options_.mission_home_;
-  if(std::hypot(ground[0]-home[0],ground[1]-home[1])<=.20 && std::abs(ground[2]-home[2])<=.08) {
+  if(std::hypot(ground[0]-home[0],ground[1]-home[1])<=options_.observation_goal_xy_tolerance_ &&
+     std::abs(ground[2]-home[2])<=.08) {
     mission_finished_=true;
     RCLCPP_INFO(logger_,"Mission finished: target exploration complete and home reached (%.3f,%.3f,%.3f)",
                 ground[0],ground[1],ground[2]);
@@ -1143,6 +1144,10 @@ ExplorationController::NavigationRun ExplorationController::run_navigation_goal(
 
 void ExplorationController::run_pct_cycle(double current) {
   pct_stair_search_pending_=false;
+  if(mission_returning_ && !active_ && !path_processor_.active() && !recovery_.blocker_recovery_ &&
+     mission_execution_failures_>=static_cast<unsigned>(options_.mission_execution_attempts_)) {
+    map_read_retry_=false;run_home_mission(current);return;
+  }
   // Observation execution/pose handling must not wait behind an unrelated
   // height-review map read on this single-threaded control executor.
   if(handle_observation(current))return;

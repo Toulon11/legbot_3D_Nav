@@ -41,8 +41,13 @@ namespace ego_planner
     LocalTrajData local_data_;
     GlobalTrajData global_data_;
     GridMap::Ptr grid_map_;
+    double measured_body_yaw_=std::numeric_limits<double>::quiet_NaN();
+    bool last_start_blocked_=false;
 
   private:
+    bool trajectory_speed_timing_=false;
+    bool marginExitTrajectory(const Eigen::Vector3d &start,const Eigen::Vector3d &velocity,
+                              const Eigen::Vector3d &target);
     /* main planning algorithms & modules */
     PlanningVisualization::Ptr visualization_;
 

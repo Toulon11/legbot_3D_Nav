@@ -5,6 +5,7 @@ native:
   max_yaw_rate: 1.0             # Independent GO2 angular command cap, rad/s
   max_acc: 0.5                  # original EGO launch default
   planning_horizon: 2.5        # original EGO launch default
+  trajectory_speed_timing: true # Distance-based timing; preserve turns and grade changes.
   collision_clearance: 0.15     # rebound preference OUTSIDE the hard body envelope
   body_aware_collision: true  # shared robot_radius + waypoint_safety_margin, counted once
   retain_observed_obstacles: true # Clear old hits only with newer valid free rays.

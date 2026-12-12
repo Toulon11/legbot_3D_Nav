@@ -61,11 +61,13 @@ def main():
     flat_escape_delayed_test='--flat-escape-delayed-support' in sys.argv or escape_publication_load
     flat_escape_test='--flat-support-escape' in sys.argv or flat_escape_retry_test or flat_escape_delayed_test
     home_retry_test='--home-retry' in sys.argv
+    home_local_failure='--home-local-recovery-failure' in sys.argv
+    home_local_recovery=home_local_failure or '--home-local-recovery' in sys.argv
     home_progress_test='--home-progress' in sys.argv
     home_compound_failure_test='--home-compound-failure' in sys.argv
     home_execution_failure_test=home_compound_failure_test or '--home-execution-failure' in sys.argv
     reference_geometry_test='--reference-geometry' in sys.argv
-    home_mission_test='--home-mission' in sys.argv or home_retry_test or home_progress_test or home_execution_failure_test or reference_geometry_test
+    home_mission_test=home_local_recovery or '--home-mission' in sys.argv or home_retry_test or home_progress_test or home_execution_failure_test or reference_geometry_test
     completion_test='--completion' in sys.argv
     occupied_recovery_test='--recovery-occupied' in sys.argv
     recovery_test='--recovery' in sys.argv or occupied_recovery_test
@@ -168,7 +170,7 @@ def main():
     if home_mission_test:
         command+=['-p','legbot_explorer:mission_return_home:=true',
                   '-p','legbot_explorer:mission_target_height:=0.0',
-                  '-p','legbot_explorer:mission_home:=[-1.0,0.0,0.0]']
+                  '-p','legbot_explorer:mission_home:='+('[-1.2,0.0,0.0]' if home_local_recovery else '[-1.0,0.0,0.0]')]
         if reference_geometry_test:
             command+=['-p','legbot_explorer:reference_geometry_optimization:=true',
                       '-p','legbot_explorer:reference_adaptive_sparsification:=false']
@@ -274,6 +276,10 @@ def main():
         node.create_subscription(GoalRequest,'/scan/waypoint_request',received_request,10)
         subscribe(MarkerArray,'/exploration/pct/frontiers',markers)
         subscribe(PathMessage,'/exploration/planned_path',routes)
+        if home_local_recovery:
+            delegated=[]
+            subscribe(GoalRequest,'/scan/recovery_goal/request',delegated,10)
+            local_failed=node.create_publisher(String,'/scan/recovery_goal/failed',10)
         subscribe(PointCloud2,'/exploration/layers/planning_surfaces',surfaces)
         subscribe(String,'/exploration/layers/status',map_states,decode=True)
         subscribe(String,'/exploration/layers/surface_updates',surface_updates,decode=True)
@@ -501,7 +507,7 @@ def main():
                 if process.poll() is not None:
                     raise AssertionError('combined process exited '+str(process.returncode))
                 t=time.monotonic()
-                if (distance_band_test or local_execution_review_test) and not (base.get_subscription_count() and
+                if (distance_band_test or local_execution_review_test or home_local_recovery) and not (base.get_subscription_count() and
                         sensor.get_subscription_count() and cloud.get_subscription_count()):
                     # Complete DDS endpoint discovery before repeatedly sending
                     # the large accumulated-map fixture. Discovery failure is
@@ -550,11 +556,11 @@ def main():
                             transforms.append(foot)
                         foot_tf.publish(TFMessage(transforms=transforms))
                     if t>=base_pause_until:base.publish(a)
-                    sensor.publish(b);ready.publish(Bool(data=not local_feedback_test or fixture_rounds>=2))
+                    sensor.publish(b);ready.publish(Bool(data=not (local_feedback_test or home_local_recovery) or fixture_rounds>=2))
                     rclpy.spin_once(node,timeout_sec=.02)
                     if t>=next_cloud:
                         measured=points
-                        if local_feedback_test and fixture_rounds<2:
+                        if (local_feedback_test or home_local_recovery) and fixture_rounds<2:
                             # Deliver the same complete measured fixture in
                             # bounded packets before enabling selection. This
                             # test must reach feedback handling, rather than
@@ -575,7 +581,7 @@ def main():
                             # laser range alone no longer initializes C_clear.
                             ground=0. if startup_low_body_test else 1.5
                             measured=points+[(x,y,ground+1.5) for x,y,z in points if abs(z-ground)<.001]
-                        cloud.publish(point_cloud2.create_cloud_xyz32(a.header,measured));next_cloud=t+(.01 if publication_load_test else .1 if local_feedback_test and fixture_rounds<2 else .25)
+                        cloud.publish(point_cloud2.create_cloud_xyz32(a.header,measured));next_cloud=t+(.01 if publication_load_test else .1 if (local_feedback_test or home_local_recovery) and fixture_rounds<2 else .25)
                         if floor_test:
                             distant=[(8.05,8.05,.45)]
                             raw.publish(point_cloud2.create_cloud_xyz32(a.header,blocked if flat_escape_test else distant))
@@ -921,6 +927,38 @@ def main():
                 print('PASS no-gap unsafe start uses validated short escape and resumes ordinary exploration')
                 return 0
             if home_mission_test:
+                if home_local_recovery:
+                    spin_until(lambda:bool(requests),20)
+                    request=requests[0];forward(request.target)
+                    hold=time.monotonic()+.3;spin_until(lambda:time.monotonic()>=hold,2)
+                    identity=request.target.header.stamp.sec*10**9+request.target.header.stamp.nanosec
+                    failure.publish(String(data=str(identity)+'|ego_start_blocked'))
+                    spin_until(lambda:bool(delegated),10)
+                    recovered=delegated[0];p=recovered.target.pose.position
+                    assert math.hypot(p.x-base_position[0],p.y-base_position[1])>=.6-1e-6
+                    assert math.hypot(p.x+1.2,p.y)>.05,'recovery skipped straight to final home'
+                    assert abs(recovered.xy_tolerance-.15)<1e-7
+                    forwarded.publish(recovered)
+                    hold=time.monotonic()+.3;spin_until(lambda:time.monotonic()>=hold,2)
+                    if home_local_failure:
+                        identity=recovered.target.header.stamp.sec*10**9+recovered.target.header.stamp.nanosec
+                        local_failed.publish(String(data=str(identity)+'|local_recovery_exhausted:ego_escape_no_safe_exit'))
+                        spin_until(lambda:states[-1]['state']=='return_home_failed',8)
+                        hold=time.monotonic()+1.5;spin_until(lambda:time.monotonic()>=hold,3)
+                        assert len(requests)==1 and len(delegated)==1
+                        assert not states[-1]['mission']['returned_home']
+                        print('PASS return recovery exhaustion is terminal and visible without PCT map admission');return 0
+                    base_position[:]=[p.x,p.y,p.z]
+                    ack.publish(recovered.target)
+                    spin_until(lambda:len(requests)>1 or len(delegated)>1,10)
+                    request=requests[-1] if len(requests)>1 else delegated[-1]
+                    assert abs(request.target.pose.position.x+1.2)<1e-7,'lost original home destination'
+                    forwarded.publish(request);base_position[:]=[-1.2,0.,request.target.pose.position.z]
+                    hold=time.monotonic()+.4;spin_until(lambda:time.monotonic()>=hold,2)
+                    ack.publish(request.target)
+                    spin_until(lambda:states[-1]['state']=='mission_complete',8)
+                    assert states[-1]['mission']['returned_home']
+                    print('PASS blocked return delegates a nearby checked reference point, then resumes original home');return 0
                 if home_execution_failure_test:
                     failed_at=None
                     for attempt in range(3):

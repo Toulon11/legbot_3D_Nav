@@ -204,6 +204,8 @@ namespace ego_planner
 
   struct LocalTrajData
   {
+    bool margin_exit=false;
+    Eigen::Vector3d margin_exit_origin,margin_exit_target;
     /* info of generated traj */
 
     int traj_id_;

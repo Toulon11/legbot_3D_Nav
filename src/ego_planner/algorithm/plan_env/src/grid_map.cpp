@@ -1,4 +1,5 @@
 #include "plan_env/grid_map.h"
+#include "plan_env/margin_exit.h"
 
 // #define current_img_ md_.depth_image_[image_cnt_ & 1]
 // #define last_img_ md_.depth_image_[!(image_cnt_ & 1)]
@@ -26,7 +27,7 @@ void GridMap::initMap(legbot::NodeHandle &nh)
   node_.param("robot_radius", radius, .35);
   node_.param("waypoint_safety_margin", margin, .05);
   node_.param("grid_map/preferred_clearance", mp_.preferred_clearance_, .15);
-  mp_.body_radius_ = radius + margin;
+  mp_.body_radius_ = radius + margin;mp_.body_margin_=margin;
   if (!std::isfinite(radius) || !std::isfinite(margin) || radius <= 0. || margin < 0. ||
       !std::isfinite(mp_.preferred_clearance_) || mp_.preferred_clearance_ < 0.)
     throw std::invalid_argument("invalid EGO robot collision geometry");
@@ -954,6 +955,31 @@ void GridMap::clearRobotFootprint()
         md_.occupancy_buffer_[address] = mp_.clamp_min_log_ - mp_.unknown_flag_;
         md_.occupancy_buffer_inflate_[address] = 0;
       }
+}
+
+bool GridMap::marginExitCorridor(const Eigen::Vector3d &origin,const Eigen::Vector3d &target,bool final)
+{
+  const double length=(target-origin).head<2>().norm();
+  if(!mp_.body_aware_collision_ || mp_.body_margin_<=0. || !origin.allFinite() || !target.allFinite() ||
+      !isInMap(origin) || !isInMap(target) || length>.75 ||
+      (final && length<.2) || std::abs(origin.z()-target.z())>.03)return false;
+  for(int axis=0;axis<2;++axis)
+    if(std::min(origin[axis],target[axis])-mp_.map_min_boundary_[axis]<=mp_.body_radius_ ||
+       mp_.map_max_boundary_[axis]-std::max(origin[axis],target[axis])<=mp_.body_radius_)return false;
+  Eigen::Vector3i low,high;
+  posToIndex(origin.cwiseMin(target)-Eigen::Vector3d(mp_.body_radius_+.1,mp_.body_radius_+.1,0.),low);
+  posToIndex(origin.cwiseMax(target)+Eigen::Vector3d(mp_.body_radius_+.1,mp_.body_radius_+.1,0.),high);
+  low.z()-=1;high.z()+=1;boundIndex(low);boundIndex(high);
+  bool overlap=false;
+  for(int x=low.x();x<=high.x();++x)for(int y=low.y();y<=high.y();++y)for(int z=low.z();z<=high.z();++z) {
+    if(md_.occupancy_buffer_[toAddress(x,y,z)]<=mp_.min_occupancy_log_)continue;
+    Eigen::Vector3d voxel,gradient;indexToPos({x,y,z},voxel);
+    const double initial=ego_planner::voxelDistanceXY(origin,voxel,mp_.resolution_,gradient);
+    overlap=overlap || initial<=mp_.body_radius_;
+    if(!ego_planner::marginExitVoxel(origin,target,voxel,mp_.resolution_,
+        mp_.body_radius_-mp_.body_margin_,mp_.body_margin_,final))return false;
+  }
+  return overlap;
 }
 
 double GridMap::bodyClearanceXY(const Eigen::Vector3d& pos, double extra,

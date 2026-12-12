@@ -14,6 +14,7 @@ def generate_launch_description():
     actions.append(DeclareLaunchArgument('map_size_y', default_value='50.0'))
     actions.append(DeclareLaunchArgument('map_size_z', default_value='50.0'))
     actions.append(DeclareLaunchArgument('planning_horizon', default_value='2.5'))
+    actions.append(DeclareLaunchArgument('trajectory_speed_timing', default_value='false'))
     actions.append(DeclareLaunchArgument('max_vel', default_value='0.75'))
     actions.append(DeclareLaunchArgument('max_acc', default_value='0.5'))
     actions.append(DeclareLaunchArgument('collision_clearance', default_value='0.35'))
@@ -69,6 +70,7 @@ def generate_launch_description():
             'manager.max_vel': ParameterValue(LaunchConfiguration('max_vel'), value_type=float),
             'manager.max_acc': ParameterValue(LaunchConfiguration('max_acc'), value_type=float),
             'manager.planning_horizon': ParameterValue(LaunchConfiguration('planning_horizon'), value_type=float),
+            'manager.trajectory_speed_timing': ParameterValue(LaunchConfiguration('trajectory_speed_timing'), value_type=bool),
             'optimization.dist0': ParameterValue(LaunchConfiguration('collision_clearance'), value_type=float),
             'optimization.max_vel': ParameterValue(LaunchConfiguration('max_vel'), value_type=float),
             'optimization.max_acc': ParameterValue(LaunchConfiguration('max_acc'), value_type=float),

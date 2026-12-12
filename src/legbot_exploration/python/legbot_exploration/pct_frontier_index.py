@@ -100,12 +100,14 @@ class FloorViewSearch:
     stationary_base: tuple | None = None
     prefiltered_count: int = 0
     batch_prepared_count: int = 0
+    band_pass_rejected: set = field(default_factory=set)
+    band_refined_poses: set = field(default_factory=set)
 
     def progress(self):
         return (self.direction_poses is not None,len(self.direction_poses or ()),
                 len(self.tested_poses),len(self.direction_results),len(self.parking_results),
                 len(self.rejected),len(self.occluded_poses),len(self.compared_poses),
-                self.prefiltered_count,self.batch_prepared_count)
+                self.prefiltered_count,self.batch_prepared_count,len(self.band_pass_rejected))
 
 
 class FrontierCluster(dict):

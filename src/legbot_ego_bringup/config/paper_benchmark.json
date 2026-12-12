@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "protocol_id": "building_four_floors_pct020_ego010_body040_clear015_firstok_history_100mps_v4",
+  "protocol_id": "building_four_floors_pct020_ego010_body040_clear015_firstok_history_100mps_timing_v5",
   "world": "BuildingCrossLayerTest.sdf",
   "frame_id": "map",
   "localization_source": "gazebo",
@@ -125,7 +125,8 @@
       "optimization.dist0": 0.15,
       "grid_map.retain_observed_obstacles": true,
       "grid_map.sensor_origin_topic": "/slam/odometry_lidar",
-      "lidar_min_range": 0.7
+      "lidar_min_range": 0.7,
+      "manager.trajectory_speed_timing": true
     },
     "/online_layer_map": {
       "pct_floor_band_view_batch": 1

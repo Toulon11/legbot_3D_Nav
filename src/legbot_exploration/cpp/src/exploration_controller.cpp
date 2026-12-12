@@ -1000,6 +1000,10 @@ void ExplorationController::publish_goal_diagnostic(const Active &goal, const ch
 
 void ExplorationController::handle_scan_failure(std::int64_t stamp, const std::string &reason) {
   if (!active_ || !active_->stamp || *active_->stamp != stamp) return;
+  std::vector<Point> recovery_reference;
+  if(mission_returning_ && base_) {
+    if(const auto dispatch=path_processor_.dispatch(stamp,*base_))recovery_reference=dispatch->reference_points;
+  }
   if(active_->source_at_send=="recovery_local_goal") {
     if(auto result=path_processor_.resolve_execution(stamp,false,reason))publish_execution_result(*result);
     publish_goal_diagnostic(*active_,"failed",reason);++scan_failure_count_;scan_last_failure_=reason;
@@ -1037,6 +1041,34 @@ void ExplorationController::handle_scan_failure(std::int64_t stamp, const std::s
     if(!mission_failure_anchor_)mission_failure_anchor_=base_;
     ++mission_execution_failures_;mission_execution_failure_=reason;
     active_.reset();reset_planned_route();
+    if((reason=="ego_start_blocked" || reason=="ego_local_replan_exhausted" || reason=="ego_margin_exit_no_progress") && base_ && base_yaw_ &&
+       mission_execution_failures_<static_cast<unsigned>(options_.mission_execution_attempts_) && !recovery_reference.empty()) {
+      // Recover to a nearby verified point on the SAME return reference, not
+      // a straight shortcut to home across walls/floors. Home stays the mission.
+      size_t nearest=0;double best=std::numeric_limits<double>::infinity();
+      for(size_t i=0;i<recovery_reference.size();++i) {
+        const auto &p=recovery_reference[i];
+        const double d=std::hypot(std::hypot(p[0]-(*base_)[0],p[1]-(*base_)[1]),p[2]-(*base_)[2]);
+        if(d<best){best=d;nearest=i;}
+      }
+      double arc=0.;
+      for(size_t i=nearest+1;i<recovery_reference.size();++i) {
+        const auto &p=recovery_reference[i],&previous=recovery_reference[i-1];
+        arc+=std::hypot(p[0]-previous[0],p[1]-previous[1]);
+        if(arc>2.5)break;
+        if(arc<.6-1e-6)continue;
+        const auto safe=shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
+            "navigation_arrival",0,p,0.,options_.observation_goal_xy_tolerance_);
+        if(!safe.ready)continue;
+        PctFrontier destination;auto ground=p;ground[2]-=options_.layer_body_height_;
+        destination.frontier=ground;destination.observations={ground};
+        if(begin_blocker_recovery(destination,{},false,0,"pct_return_home",reason)) {
+          auto &task=*recovery_.blocker_recovery_;
+          task.navigation=task.scan_managed=task.scan_stance_blocked=true;
+          report("return_home_local_recovery","verified_return_reference_destination");return;
+        }
+      }
+    }
     const double retry_delay=(reason=="ego_execution_timeout" || reason=="ego_execution_no_progress")?
         options_.mission_execution_retry_delay_:options_.cooldown_;
     mission_route_retry_at_=wall_now()+retry_delay;

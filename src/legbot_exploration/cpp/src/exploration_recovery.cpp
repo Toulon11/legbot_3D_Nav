@@ -457,6 +457,14 @@ bool ExplorationController::resume_pending_blocker_recovery() {
 void ExplorationController::finish_blocker_recovery(const char *reason) {
   auto task=std::move(*recovery_.blocker_recovery_);
   recovery_.blocker_recovery_.reset();
+  if(mission_returning_ && task.navigation && task.selection_policy=="pct_return_home") {
+    // Backend recovery already exhausted its own three serialized rounds.
+    // Never restart that budget under another parent navigation task ID.
+    if(base_)recovery_.save_attempts(*base_,std::move(task.planner));
+    mission_execution_failures_=static_cast<unsigned>(options_.mission_execution_attempts_);
+    mission_execution_failure_=reason;navigation_goal_.reset();
+    report("return_home_failed",reason);return;
+  }
   if(task.navigation) {
     if(navigation_goal_)navigation_goal_->blockers=task.blockers;
     if(base_)recovery_.save_attempts(*base_,std::move(task.planner));

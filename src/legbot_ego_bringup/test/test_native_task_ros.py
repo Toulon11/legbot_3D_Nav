@@ -17,7 +17,7 @@ origin=n.create_publisher(Odometry,'/slam/odometry_lidar',10)
 o=n.create_publisher(Odometry,'/slam/global_odometry_base',10);c=n.create_publisher(PointCloud2,'/slam/global_cloud_registered',10)
 t=n.create_publisher(TaskRequest,'/ego/task/request',10);cancel=n.create_publisher(String,'/ego/task/cancel',10)
 f=tempfile.TemporaryFile(mode='w+')
-p=subprocess.Popen(['ros2','launch','legbot_ego_bringup','ego.launch.py','body_aware_collision:=true','retain_observed_obstacles:=true','collision_clearance:=0.15','task_interface:=true','use_sim_time:=false','frame_id:=map','odom_topic:=/slam/global_odometry_base','cloud_topic:=/slam/global_cloud_registered','bspline_topic:=/ego/planning/bspline','cmd_vel_topic:=/ego/native_cmd_vel','map_size_x:=12','map_size_y:=12','map_size_z:=5'],stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
+p=subprocess.Popen(['ros2','launch','legbot_ego_bringup','ego.launch.py','trajectory_speed_timing:=true','body_aware_collision:=true','retain_observed_obstacles:=true','collision_clearance:=0.15','task_interface:=true','use_sim_time:=false','frame_id:=map','odom_topic:=/slam/global_odometry_base','cloud_topic:=/slam/global_cloud_registered','bspline_topic:=/ego/planning/bspline','cmd_vel_topic:=/ego/native_cmd_vel','map_size_x:=12','map_size_y:=12','map_size_z:=5'],stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
 position=0.
 def spin(seconds):
  end=time.monotonic()+seconds
@@ -71,6 +71,17 @@ try:
  assert any(e.stamp_ns==104 and e.phase==TaskEvent.PLANNED for e in events),[(e.stamp_ns,e.phase,e.reason) for e in events[-15:]]
  print('365-point native task planned in',time.monotonic()-began,'seconds')
  cancel.publish(String(data='104'));spin(.2)
+ # Flat-floor time optimization must not refit stair/multi-height references.
+ req.stamp_ns=105;req.reference.poses=[]
+ for i in range(8):
+  item=PoseStamped();item.header.frame_id='map';item.pose.orientation.w=1.
+  item.pose.position.x=position+.15*i;item.pose.position.z=.5+.03*i
+  req.reference.poses.append(item)
+ t.publish(req);spin(1.)
+ assert any(e.stamp_ns==105 and e.phase==TaskEvent.PLANNED for e in events)
+ output=os.pread(f.fileno(),4000000,0).decode(errors='replace')
+ assert 'original multi-height reference retained; input=8' in output,output[-5000:]
+ cancel.publish(String(data='105'));spin(.2)
 
  print('PASS: real EGO map/planner/traj_server produced spline and command; task tolerance arrival and cancellation events')
 finally:

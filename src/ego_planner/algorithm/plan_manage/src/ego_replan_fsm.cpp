@@ -374,6 +374,14 @@ namespace ego_planner
         odom_vel_ = odom_vel_.normalized() * max_odom_speed_;
 
       odom_pos_ = Eigen::Vector3d(pt_map.x(), pt_map.y(), pt_map.z());
+      const auto &q=msg->pose.pose.orientation;
+      const Eigen::Quaterniond body(q.w,q.x,q.y,q.z);
+      const auto rotation=transform_odom2map.getRotation();
+      if(body.coeffs().allFinite() && body.norm()>.9 && body.norm()<1.1) {
+        odom_orient_=Eigen::Quaterniond(rotation.w(),rotation.x(),rotation.y(),rotation.z())*body.normalized();
+        const auto heading=odom_orient_.toRotationMatrix().col(0).eval();
+        planner_manager_->measured_body_yaw_=std::atan2(heading.y(),heading.x());
+      } else planner_manager_->measured_body_yaw_=std::numeric_limits<double>::quiet_NaN();
       last_odom_stamp_ = msg->header.stamp;
       have_odom_ = true;
       if (pending_path_) { auto pending = pending_path_; pending_path_.reset(); pathCallback(pending); }
@@ -540,6 +548,18 @@ namespace ego_planner
       cout << "Executing... "<< endl;
       Eigen::Vector3d pos = odom_pos_;
 
+      auto &exit=planner_manager_->local_data_;
+      if(exit.margin_exit) {
+        const double elapsed=(legbot::Time::now()-exit.start_time_).toSec();
+        if(planner_manager_->grid_map_->getInflateOccupancy(odom_pos_)!=0 ||
+           (odom_pos_-exit.margin_exit_origin).head<2>().norm()<.15) {
+          if(elapsed<=exit.duration_+1.)break; // Same certified task, no reset/replan.
+          task_failure_reason_="ego_margin_exit_no_progress";
+          task_planning_failures_=task_max_planning_failures_;
+          flag_escape_emergency_=true;changeFSMExecState(EMERGENCY_STOP,"MARGIN_EXIT_TIMEOUT");break;
+        }
+      }
+
       if (task_stamp_ ? taskArrived() : (end_pt_ - pos).norm() < 0.2)
       {
         cout << " near end position" << endl;
@@ -618,6 +638,17 @@ namespace ego_planner
     constexpr double time_step = 0.01;
     double t_cur = (legbot::Time::now() - info->start_time_).toSec();
     double t_total = info->duration_ ;
+    if(info->margin_exit) {
+      // Recheck current map AND measured deviation, not only the ideal curve.
+      // The physical radius is never waived; only initial margin contacts
+      // may remain while they monotonically diminish along this short exit.
+      if(last_odom_stamp_.isZero() || (legbot::Time::now()-last_odom_stamp_).toSec()>.2 ||
+         !map->observationFresh(.2) || !map->marginExitCorridor(info->margin_exit_origin,info->margin_exit_target) ||
+         !map->marginExitCorridor(info->margin_exit_origin,odom_pos_,false)) {
+        flag_escape_emergency_=true;changeFSMExecState(EMERGENCY_STOP,"MARGIN_EXIT_CERTIFICATE_LOST");
+      }
+      return;
+    }
     // An ideal spline being clear must never override the measured body
     // already conflicting with the map. Replanning starts from odometry.
     if (map->getInflateOccupancy(odom_pos_) != 0) {
@@ -713,7 +744,8 @@ namespace ego_planner
       if(plan_success)task_planning_failures_=0;
       else {
         ++task_planning_failures_;
-        task_failure_reason_=(start_pt_-local_target_pt_).norm()<.2?"ego_local_target_too_close":"ego_local_replan_exhausted";
+        task_failure_reason_=planner_manager_->last_start_blocked_?"ego_start_blocked":
+            (start_pt_-local_target_pt_).norm()<.2?"ego_local_target_too_close":"ego_local_replan_exhausted";
         taskEvent(ego_planner::msg::TaskEvent::RECOVERING,task_failure_reason_);
       }
     }
