@@ -1,0 +1,517 @@
+{
+  "definition": "Mean independent ground coverage over all valid exploration endpoints; unfinished runs use observation cutoff. Never final return-phase coverage.",
+  "groups": [
+    {
+      "scene": "ExplorationFlatCentered.sdf",
+      "method": "TARE",
+      "n": 5,
+      "floor_mean_percent": {
+        "floor_1": 75.51842434515882
+      },
+      "samples": [
+        {
+          "trial_id": 1,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.6193243734108246
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_01_TARE/attempt_0001/trial/results/20261219T082721Z_c70dfd81.json",
+          "source_sha256": "470472a4d98b310ff0d6c65d621130cb1ddf3cb623e6f4f8db194475db285519"
+        },
+        {
+          "trial_id": 2,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.911006175081729
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_02_TARE/attempt_0001/trial/results/20261219T105033Z_b065b475.json",
+          "source_sha256": "8ee674badb3f13e7a2c2251735881dc150ef195b5b50ceb9c36f564f57692945"
+        },
+        {
+          "trial_id": 3,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.5571699560075877
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_03_TARE/attempt_0001/trial/results/20261219T114500Z_9db441de.json",
+          "source_sha256": "31ba13b50a59bb7b840ae534830a281a6d51207b44fbfe0f025260f7a3fb48e5"
+        },
+        {
+          "trial_id": 4,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.9972555192315454
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_04_TARE/attempt_0001/trial/results/20261219T123156Z_75fdb136.json",
+          "source_sha256": "ca8911750810753734355a80fb74f39d2ae90d463da5bae96a1c88df48ccffe5"
+        },
+        {
+          "trial_id": 5,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.6911651935262542
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_05_TARE/attempt_0001/trial/results/20261219T132913Z_35e187f5.json",
+          "source_sha256": "19b615af308d875eb92f40b031738129f8212a6616a6ac5e86e7fa32aae526d3"
+        }
+      ]
+    },
+    {
+      "scene": "ExplorationFlatCentered.sdf",
+      "method": "FAEL",
+      "n": 5,
+      "floor_mean_percent": {
+        "floor_1": 3.142430479880534
+      },
+      "samples": [
+        {
+          "trial_id": 1,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.031844048916333696
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_01_FAEL/attempt_0001/trial/results/20261219T083412Z_5d5a4f58.json",
+          "source_sha256": "3c7f200388c1bf46bb736d900a78444fae795b180723448df1fe8791d46b89d7"
+        },
+        {
+          "trial_id": 2,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.03099648867901683
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_02_FAEL/attempt_0001/trial/results/20261219T110230Z_493d7a44.json",
+          "source_sha256": "5b1f8bfbf95b7d2efb6fa8c2f4d93bbf6f485875c6f240d160d6fde7b9518986"
+        },
+        {
+          "trial_id": 3,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.03164224885982968
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_03_FAEL/attempt_0001/trial/results/20261219T115220Z_d632c88e.json",
+          "source_sha256": "2316b0933cc13a5c821a8368396d31120a03736a67cf586d47536eb4df149557"
+        },
+        {
+          "trial_id": 4,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.03180368890503289
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_04_FAEL/attempt_0001/trial/results/20261219T124635Z_493474d1.json",
+          "source_sha256": "6b1a315980969bf2009762872e6ea8105d1c042a878dac35784d3088ec88711a"
+        },
+        {
+          "trial_id": 5,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.030835048633813616
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_05_FAEL/attempt_0001/trial/results/20261219T133920Z_e51ab5f8.json",
+          "source_sha256": "bed8c6113285d1d7e16006813f02f4f96f5afe5199d7431d8f97b9f799e5e25b"
+        }
+      ]
+    },
+    {
+      "scene": "ExplorationFlatCentered.sdf",
+      "method": "HPHS",
+      "n": 5,
+      "floor_mean_percent": {
+        "floor_1": 3.136780078298422
+      },
+      "samples": [
+        {
+          "trial_id": 1,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.03293376922145538
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_01_HPHS/attempt_0001/trial/results/20261219T082634Z_262c6352.json",
+          "source_sha256": "7d27805047a6215e8fca17881a54fc1b0d986c731f387b8ac78edea5ed388ce5"
+        },
+        {
+          "trial_id": 2,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.03269160915365056
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_02_HPHS/attempt_0001/trial/results/20261219T104946Z_1a0954b2.json",
+          "source_sha256": "59f9658673d1930dfcf415b785c817da20e6104d07754b80446f740413cbb212"
+        },
+        {
+          "trial_id": 3,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.03309520926665859
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_03_HPHS/attempt_0001/trial/results/20261219T114413Z_7281d238.json",
+          "source_sha256": "954e0811ea477154af1adf5e124e2c2ce5a3fafa2fde4f9583448cfaeb36551c"
+        },
+        {
+          "trial_id": 4,
+          "endpoint": "unfinished_observation_end",
+          "rates": {
+            "floor_1": 0.025184647051701176
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_04_HPHS/attempt_0001/trial/results/20261219T122904Z_0ec6d30c.json",
+          "source_sha256": "9a8053df6027e37bdb1660e42583011a82a10659d5e72309447da9ce553f8eec"
+        },
+        {
+          "trial_id": 5,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.03293376922145538
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_05_HPHS/attempt_0001/trial/results/20261219T132826Z_69b3e3b5.json",
+          "source_sha256": "5d7005bf0902fc884889039d9e16e3515ce1f86759abca27be0d3598efe8d22b"
+        }
+      ]
+    },
+    {
+      "scene": "ExplorationFlatCentered.sdf",
+      "method": "ours",
+      "n": 5,
+      "floor_mean_percent": {
+        "floor_1": 99.99596399886993
+      },
+      "samples": [
+        {
+          "trial_id": 1,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.9999596399886992
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_01_ours/attempt_0001/trial/results/20261219T083458Z_bc75876a.json",
+          "source_sha256": "8500b8ed4e8080b3d44f150e9be40f967ed47991c786691c95c8988dc81091b0"
+        },
+        {
+          "trial_id": 2,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 1.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_02_ours/attempt_0001/trial/results/20261219T110315Z_39d8f057.json",
+          "source_sha256": "a6ce31ba65b2b47d087ccdd216df2fdefffa1e19562ad8cbbc14e56d1406b313"
+        },
+        {
+          "trial_id": 3,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.9999596399886992
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_03_ours/attempt_0001/trial/results/20261219T115305Z_3a81e1c3.json",
+          "source_sha256": "d118cd34ba6873368d547a5e029e3ef780696e02c5697dd1cf36b46ea81ba310"
+        },
+        {
+          "trial_id": 4,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.9999596399886992
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_04_ours/attempt_0001/trial/results/20261219T124719Z_4435b196.json",
+          "source_sha256": "5bb8a837e691420af5ac5650a75788179f5f99a56a5df66b4536b63f37cdb8a6"
+        },
+        {
+          "trial_id": 5,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.9999192799773984
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/flat_05_ours/attempt_0001/trial/results/20261219T134014Z_0cdbc500.json",
+          "source_sha256": "c57ff92dbe47437ae3caf1b8099a23a3f7b875a1c898e6a80bfc36d35ac5f714"
+        }
+      ]
+    },
+    {
+      "scene": "BuildingCrossLayerTest.sdf",
+      "method": "TARE",
+      "n": 5,
+      "floor_mean_percent": {
+        "floor_1": 19.186867398145786,
+        "floor_2": 0.0,
+        "floor_3": 0.0,
+        "floor_4": 0.0
+      },
+      "samples": [
+        {
+          "trial_id": 1,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.24717189759292338,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_01_TARE/attempt_0001/trial/results/20261219T085026Z_1bc14f0e.json",
+          "source_sha256": "460e49e1cc727a5d8a5e3d8fe2c6a20326639f6492d98db31ec9220e47439efc"
+        },
+        {
+          "trial_id": 2,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.21672195287913584,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_02_TARE/attempt_0001/trial/results/20261219T111957Z_3778cc6b.json",
+          "source_sha256": "82ad7ca07d6758a77a45d6334815e005b88a80360e58b725308b8c5b018ae169"
+        },
+        {
+          "trial_id": 3,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.0980692353491537,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_03_TARE/attempt_0001/trial/results/20261219T120820Z_32fef219.json",
+          "source_sha256": "e067c4a5bd8d1a2ae750abb2eebb123fc6a82734349e326a2bb616565fd0f59f"
+        },
+        {
+          "trial_id": 4,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.2478523432848516,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_04_TARE/attempt_0001/trial/results/20261219T130232Z_ea3cd829.json",
+          "source_sha256": "77799f885eb47ba9b17fb09cadd240c3ce1911db6a63a49e400ecb4306a87960"
+        },
+        {
+          "trial_id": 5,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.1495279408012248,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_05_TARE/attempt_0001/trial/results/20261219T135456Z_8d73d35a.json",
+          "source_sha256": "2ee3e5126b75f0aff3daa9b25cc70f8695c525ab1266b88fd4e66e03cd253e96"
+        }
+      ]
+    },
+    {
+      "scene": "BuildingCrossLayerTest.sdf",
+      "method": "FAEL",
+      "n": 5,
+      "floor_mean_percent": {
+        "floor_1": 7.495109296589265,
+        "floor_2": 0.0,
+        "floor_3": 0.0,
+        "floor_4": 0.0
+      },
+      "samples": [
+        {
+          "trial_id": 1,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.07459385897763035,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_01_FAEL/attempt_0001/trial/results/20261219T085259Z_32f924c2.json",
+          "source_sha256": "eeb36bb5b06ffcc5d0cb0eede6577e4c9ec0f85ab02f4fef036f8ab61d7b70df"
+        },
+        {
+          "trial_id": 2,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.07425363613166625,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_02_FAEL/attempt_0001/trial/results/20261219T112223Z_90376d9b.json",
+          "source_sha256": "399613d0e27650ddbebf1f3f6228111221c2f70755d0c8a36ec7ab049f7c745a"
+        },
+        {
+          "trial_id": 3,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.07331802330526495,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_03_FAEL/attempt_0001/trial/results/20261219T120934Z_24a3ee50.json",
+          "source_sha256": "4cf977c7f66d46af7ad5a6d51dbda45eb99a31b931cb33b3883ed6bbadf42dc7"
+        },
+        {
+          "trial_id": 4,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.07663519605341498,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_04_FAEL/attempt_0001/trial/results/20261219T130612Z_da816811.json",
+          "source_sha256": "c531968b08df20f8dd7388f58e7cc66f193b2c6a0a860a0a9a6b1a385f266ac2"
+        },
+        {
+          "trial_id": 5,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.07595475036148677,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_05_FAEL/attempt_0001/trial/results/20261219T135714Z_e80cec57.json",
+          "source_sha256": "8b8305da1dc03e75842911622fc5ad32572ffed296a807297a9ca3f78dc8d23b"
+        }
+      ]
+    },
+    {
+      "scene": "BuildingCrossLayerTest.sdf",
+      "method": "HPHS",
+      "n": 5,
+      "floor_mean_percent": {
+        "floor_1": 4.353151314110742,
+        "floor_2": 0.0,
+        "floor_3": 0.0,
+        "floor_4": 0.0
+      },
+      "samples": [
+        {
+          "trial_id": 1,
+          "endpoint": "unfinished_observation_end",
+          "rates": {
+            "floor_1": 0.04354852428340563,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_01_HPHS/attempt_0001/trial/results/20261219T084750Z_f951cc99.json",
+          "source_sha256": "80bd39e6392cba5d758e2e0650b1200dbac7c4f1c6bf9b323db1fbb5ca9429d6"
+        },
+        {
+          "trial_id": 2,
+          "endpoint": "unfinished_observation_end",
+          "rates": {
+            "floor_1": 0.04354852428340563,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_02_HPHS/attempt_0001/trial/results/20261219T111719Z_b14b8df6.json",
+          "source_sha256": "345a3164f06511052d62c4ebca3a0de42295d32544725e44ae322802af768c03"
+        },
+        {
+          "trial_id": 3,
+          "endpoint": "unfinished_observation_end",
+          "rates": {
+            "floor_1": 0.043463468571914604,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_03_HPHS/attempt_0001/trial/results/20261219T120547Z_52db61cb.json",
+          "source_sha256": "401da2014b42f7e72818402f9de8c8034fb9a7346dc8b173df66427e83dc6891"
+        },
+        {
+          "trial_id": 4,
+          "endpoint": "unfinished_observation_end",
+          "rates": {
+            "floor_1": 0.04354852428340563,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_04_HPHS/attempt_0001/trial/results/20261219T125954Z_0e1dbac8.json",
+          "source_sha256": "dd6a7712b26bd87980adc51b893d4676d380b134e3c08a22af84d52fa50a5b7f"
+        },
+        {
+          "trial_id": 5,
+          "endpoint": "unfinished_observation_end",
+          "rates": {
+            "floor_1": 0.04354852428340563,
+            "floor_2": 0.0,
+            "floor_3": 0.0,
+            "floor_4": 0.0
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_05_HPHS/attempt_0001/trial/results/20261219T135218Z_0a70e8f4.json",
+          "source_sha256": "28055674e4d95d3f28ed0061b42e39ef153ab8b122a4938b18fadaa4782da6f9"
+        }
+      ]
+    },
+    {
+      "scene": "BuildingCrossLayerTest.sdf",
+      "method": "ours",
+      "n": 5,
+      "floor_mean_percent": {
+        "floor_1": 96.35621331972442,
+        "floor_2": 78.99983440967048,
+        "floor_3": 97.78784446961117,
+        "floor_4": 97.35133020344287
+      },
+      "samples": [
+        {
+          "trial_id": 1,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.964871991154206,
+            "floor_2": 0.8469945355191257,
+            "floor_3": 0.9760286900717252,
+            "floor_4": 0.9743740219092332
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_01_ours/attempt_0003/trial/results/20261219T102635Z_f218aaa9.json",
+          "source_sha256": "f8036aa955d92365b47f34b7a14a50338d3210277b3659e063c82cd7356bfb23"
+        },
+        {
+          "trial_id": 2,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.9640214340392957,
+            "floor_2": 0.8615664845173042,
+            "floor_3": 0.9777274443186108,
+            "floor_4": 0.9702660406885759
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_02_ours/attempt_0001/trial/results/20261219T112308Z_24835b2b.json",
+          "source_sha256": "9c21778bc74a1d719edef7cfb1c3106ac5072f24ca8d579f9e77c2ac02bb5bdd"
+        },
+        {
+          "trial_id": 3,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.9630858212128944,
+            "floor_2": 0.4446100347739692,
+            "floor_3": 0.9771611929029823,
+            "floor_4": 0.9720266040688575
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_03_ours/attempt_0001/trial/results/20261219T121018Z_1d192deb.json",
+          "source_sha256": "fcd5be5986db8108886e678373e2fa52c02db7d9868f22e65ecedd742d1883c9"
+        },
+        {
+          "trial_id": 4,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.9625754869439482,
+            "floor_2": 0.898989898989899,
+            "floor_3": 0.9792374480936202,
+            "floor_4": 0.9784820031298904
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_04_ours/attempt_0001/trial/results/20261219T130656Z_18b2da36.json",
+          "source_sha256": "bffd69f2961754354a94405f8d13ebab45a9bd802df34aec16bc5d8420e2ae60"
+        },
+        {
+          "trial_id": 5,
+          "endpoint": "native_exploration_end",
+          "rates": {
+            "floor_1": 0.9632559326358765,
+            "floor_2": 0.8978307666832257,
+            "floor_3": 0.9792374480936202,
+            "floor_4": 0.9724178403755869
+          },
+          "source": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_05_ours/attempt_0001/trial/results/20261219T135757Z_2bb0d1a8.json",
+          "source_sha256": "cdcb2d57214f1c8918fbdf6be2eb953385ce618e25416b2c45d19bb22a63c970"
+        }
+      ]
+    }
+  ]
+}

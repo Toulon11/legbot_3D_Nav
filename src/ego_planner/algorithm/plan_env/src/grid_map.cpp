@@ -178,7 +178,7 @@ void GridMap::resetBuffer()
   Eigen::Vector3d max_pos = mp_.map_max_boundary_;
 
   resetBuffer(min_pos, max_pos);
-  cloud_obstacles_.clear();cloud_inflated_.clear();last_cloud_stamp_=0;map_stamp_={};
+  cloud_obstacles_.clear();cloud_hit_heights_.clear();cloud_inflated_.clear();last_cloud_stamp_=0;map_stamp_={};
 
   md_.local_bound_min_ = Eigen::Vector3i::Zero();
   md_.local_bound_max_ = mp_.map_voxel_num_ - Eigen::Vector3i::Ones();
@@ -186,6 +186,7 @@ void GridMap::resetBuffer()
 
 void GridMap::resetBuffer(Eigen::Vector3d min_pos, Eigen::Vector3d max_pos)
 {
+  cloud_hit_heights_.clear(); // Forgotten provenance falls back to full voxels.
 
   Eigen::Vector3i min_id, max_id;
   posToIndex(min_pos, min_id);
@@ -874,6 +875,7 @@ void GridMap::cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr 
         Eigen::Vector3i hit;
         posToIndex(p3d, hit);
         if (!isInMap(hit)) continue;
+        recordCloudHeight(toAddress(hit),p3d.z());
         // De-duplicate voxel hits before native visualization inflation.
         if (md_.occupancy_buffer_[toAddress(hit)] > mp_.min_occupancy_log_) continue;
         md_.occupancy_buffer_[toAddress(hit)] = mp_.clamp_max_log_;
@@ -969,10 +971,17 @@ bool GridMap::marginExitCorridor(const Eigen::Vector3d &origin,const Eigen::Vect
   Eigen::Vector3i low,high;
   posToIndex(origin.cwiseMin(target)-Eigen::Vector3d(mp_.body_radius_+.1,mp_.body_radius_+.1,0.),low);
   posToIndex(origin.cwiseMax(target)+Eigen::Vector3d(mp_.body_radius_+.1,mp_.body_radius_+.1,0.),high);
-  low.z()-=1;high.z()+=1;boundIndex(low);boundIndex(high);
+  const double lower=std::min(origin.z(),target.z())-mp_.resolution_;
+  const double upper=std::max(origin.z(),target.z())+mp_.resolution_;
+  Eigen::Vector3i zlow,zhigh;
+  posToIndex({origin.x(),origin.y(),lower},zlow);
+  posToIndex({origin.x(),origin.y(),upper},zhigh);
+  low.z()=zlow.z();high.z()=zhigh.z();boundIndex(low);boundIndex(high);
   bool overlap=false;
   for(int x=low.x();x<=high.x();++x)for(int y=low.y();y<=high.y();++y)for(int z=low.z();z<=high.z();++z) {
-    if(md_.occupancy_buffer_[toAddress(x,y,z)]<=mp_.min_occupancy_log_)continue;
+    const int address=toAddress(x,y,z);
+    if(md_.occupancy_buffer_[address]<=mp_.min_occupancy_log_ ||
+       !cloudHeightOverlap(address,lower,upper))continue;
     Eigen::Vector3d voxel,gradient;indexToPos({x,y,z},voxel);
     const double initial=ego_planner::voxelDistanceXY(origin,voxel,mp_.resolution_,gradient);
     overlap=overlap || initial<=mp_.body_radius_;
@@ -999,8 +1008,13 @@ double GridMap::bodyClearanceXY(const Eigen::Vector3d& pos, double extra,
       nearest = std::min(low,high);gradient.setZero();gradient[axis] = low < high ? 1. : -1.;
     }
   }
-  // Native cloud integration uses z +/- one voxel. Do not grow this by the
-  // horizontal radius, and do not import PCT support or floor evidence.
+  // Keep the native one-resolution vertical inflation in metres. Quantizing
+  // both query and hit Z first adds a phase-dependent extra height. Measured
+  // endpoint bounds remove that artifact without importing PCT ground data.
+  const double lower=pos.z()-mp_.resolution_,upper=pos.z()+mp_.resolution_;
+  Eigen::Vector3i low,high;
+  posToIndex({pos.x(),pos.y(),lower},low);
+  posToIndex({pos.x(),pos.y(),upper},high);
   for (int x = std::max(0, centre.x()-steps); x <= std::min(mp_.map_voxel_num_.x()-1, centre.x()+steps); ++x)
     for (int y = std::max(0, centre.y()-steps); y <= std::min(mp_.map_voxel_num_.y()-1, centre.y()+steps); ++y) {
       Eigen::Vector3d voxel;
@@ -1008,8 +1022,9 @@ double GridMap::bodyClearanceXY(const Eigen::Vector3d& pos, double extra,
       Eigen::Vector3d direction;
       const double distance = ego_planner::voxelDistanceXY(pos, voxel, mp_.resolution_, direction);
       if (distance >= nearest) continue;
-      for (int z = std::max(0, centre.z()-1); z <= std::min(mp_.map_voxel_num_.z()-1, centre.z()+1); ++z)
-        if (md_.occupancy_buffer_[toAddress(x,y,z)] > mp_.min_occupancy_log_) {
+      for (int z = std::max(0, low.z()); z <= std::min(mp_.map_voxel_num_.z()-1, high.z()); ++z)
+        if (md_.occupancy_buffer_[toAddress(x,y,z)] > mp_.min_occupancy_log_ &&
+            cloudHeightOverlap(toAddress(x,y,z),lower,upper)) {
           nearest = distance;
           gradient = direction;
           if (extra == 0. && nearest <= mp_.body_radius_) return nearest - mp_.body_radius_;

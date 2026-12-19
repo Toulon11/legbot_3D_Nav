@@ -1,0 +1,276 @@
+\relax 
+\citation{yamauchi1997frontier,bourgault2002information,stachniss2005information}
+\citation{cao2021tare,huang2023fael,long2024hphs,wang2025tips}
+\citation{elfes1989occupancy,hornung2013octomap,duberg2020ufomap}
+\citation{fankhauser2014elevation,fankhauser2018terrain,miki2022gpu}
+\citation{triebel2006mls,yang2025pct}
+\citation{yuan2026raem}
+\@writefile{toc}{\contentsline {section}{\numberline {I}引言}{1}{}\protected@file@percent }
+\newlabel{sec:introduction}{{I}{1}{}{}{}}
+\citation{bircher2016nbv,selin2019exploration,zhang2025fsmp}
+\citation{zhou2021fuel,zhang2025falcon}
+\citation{yang2021topological,musil2022spheremap}
+\citation{tang2023bubble,yu2023echo,geng2025epic}
+\citation{oleynikova2017voxblox,xu2022fastlio2}
+\citation{frey2022traversability,meng2023terrainnet,lee2025trg,li2025multilevel}
+\@writefile{toc}{\contentsline {section}{\numberline {II}相关工作}{2}{}\protected@file@percent }
+\newlabel{sec:related_work}{{II}{2}{}{}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-A}}三维探索与观测决策}{2}{}\protected@file@percent }
+\newlabel{subsec:ground_exploration}{{\mbox  {II-A}}{2}{}{}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-B}}多楼层环境表示与导航}{2}{}\protected@file@percent }
+\newlabel{subsec:multifloor_representation}{{\mbox  {II-B}}{2}{}{}{}}
+\citation{papachristos2017uncertainty,oleynikova2018safe,dang2020subterranean}
+\citation{hart1968astar,koenig2002dstarlite,likhachev2005adstar}
+\citation{zhou2021ego,wang2023beyond2d}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-C}}不完整观测下的探索与推进}{3}{}\protected@file@percent }
+\newlabel{subsec:incomplete_observation}{{\mbox  {II-C}}{3}{}{}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {III}问题定义与符号}{3}{}\protected@file@percent }
+\newlabel{sec:problem_and_notation}{{III}{3}{}{}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-A}}问题定义}{3}{}\protected@file@percent }
+\newlabel{subsec:problem_definition}{{\mbox  {III-A}}{3}{}{}{}}
+\newlabel{eq:reference_path_definition}{{1}{3}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {I}{\ignorespaces 主要符号定义}}{4}{}\protected@file@percent }
+\newlabel{tab:notation}{{I}{4}{}{}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-B}}符号说明}{4}{}\protected@file@percent }
+\newlabel{subsec:notation}{{\mbox  {III-B}}{4}{}{}{}}
+\newlabel{eq:effective_upper_bound}{{2}{4}{}{}{}}
+\newlabel{eq:interval_node_height}{{3}{4}{}{}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {IV}方法}{4}{}\protected@file@percent }
+\newlabel{sec:method}{{IV}{4}{}{}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-A}}系统总体框架}{4}{}\protected@file@percent }
+\newlabel{subsec:system_overview}{{\mbox  {IV-A}}{4}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces 系统总体框架。实线表示主要数据流，点线表示规划及安全检查使用的地图依据，虚线表示执行和感知反馈。平层探索、跨层通行与返航共用统一导航入口；局部执行接收整条参考路径及最终目标，并返回实际到达、失败与停车状态。分段推进仅在完整路径不可得时启用。}}{5}{}\protected@file@percent }
+\newlabel{fig:system_architecture}{{1}{5}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {II}{\ignorespaces 系统模块的主要输入与输出}}{5}{}\protected@file@percent }
+\newlabel{tab:module_interfaces}{{II}{5}{}{}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-B}}增量层析建图}{5}{}\protected@file@percent }
+\newlabel{subsec:incremental_mapping}{{\mbox  {IV-B}}{5}{}{}{}}
+\newlabel{subsubsec:mapping_input}{{\mbox  {IV-B}1}{5}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}1}观测输入与证据对应}{5}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}2}逐列证据组织与占据区间融合}{6}{}\protected@file@percent }
+\newlabel{eq:column_assignment}{{4}{6}{}{}{}}
+\newlabel{eq:ordered_occupied_intervals}{{5}{6}{}{}{}}
+\newlabel{subsubsec:welford_surface}{{\mbox  {IV-B}3}{6}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}3}Welford形式的表面累计更新与成熟冻结}{6}{}\protected@file@percent }
+\newlabel{eq:welford_surface_mean}{{6}{6}{}{}{}}
+\newlabel{eq:surface_full_span_gate}{{7}{6}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}4}墙柱区间合并、低净空排除与高通区间}{7}{}\protected@file@percent }
+\newlabel{eq:wall_continuity_merge}{{8}{7}{}{}{}}
+\newlabel{eq:wall_gap_clearance}{{9}{7}{}{}{}}
+\newlabel{eq:low_clearance_intervals}{{10}{7}{}{}{}}
+\newlabel{eq:candidate_high_pass_intervals}{{11}{7}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}5}有限间隙与支撑来源准入}{7}{}\protected@file@percent }
+\newlabel{eq:candidate_gap}{{12}{7}{}{}{}}
+\newlabel{eq:direct_support_source}{{13}{7}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces 表面统计的Welford形式累计更新与成熟冻结。（a）回波通过完整高度跨度检查后，更新数量、代表均值和实测范围；未匹配回波另建高度组。（b）达到成熟阈值后冻结代表均值及其样本数量，释放有界样本列表，但继续融合新命中与相关证据。（c）统计记录、原始墙柱区间及射线净空各自保留职责，证据变化仍可引起区间与节点更新。当前实现未维护二阶方差；图中为处理流程示意，不是实验统计曲线。}}{8}{}\protected@file@percent }
+\newlabel{fig:welford_update}{{2}{8}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces 同列墙柱区间的连续性合并与间隙分类。（a）相邻回波跨度满足竖向连续性条件时，归并为一个原始几何跨度。（b）原始跨度仍分离，但两者间距小于最小通行净空时，在导航排除层中合并为不可用范围，原始占据记录保持分离。（c）间距达到最小净空时，保留候选高通区间；只有进一步确认下边界支撑及相应准入条件后，才建立物理节点。颜色表示不同记录或判断，不表示实验测量值；图中假定 $\tau _z<h_{\min }$ 以说明两种阈值的不同作用。}}{8}{}\protected@file@percent }
+\newlabel{fig:wall_gap_classification}{{3}{8}{}{}{}}
+\newlabel{eq:support_provenance}{{14}{9}{}{}{}}
+\newlabel{eq:finite_gap_admission}{{15}{9}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}6}无顶面回波时的连续净空约束}{9}{}\protected@file@percent }
+\newlabel{eq:ray_clearance_connection}{{16}{9}{}{}{}}
+\newlabel{eq:ray_clearance_cap}{{17}{9}{}{}{}}
+\newlabel{eq:open_gap_admission}{{18}{9}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}7}单一区间节点及新旧状态比较}{9}{}\protected@file@percent }
+\newlabel{eq:node_signature}{{19}{9}{}{}{}}
+\newlabel{eq:passage_split}{{20}{9}{}{}{}}
+\newlabel{subsubsec:sparse_storage}{{\mbox  {IV-B}8}{9}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}8}物理节点、切片引用与稀疏存储}{9}{}\protected@file@percent }
+\newlabel{eq:physical_storage_address}{{21}{9}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces 实测证据、查询高度与物理导航节点的关系示意。（a）已有实测支撑但净空尚未确认时，保留未知状态，不建立节点或计算中点。（b）相邻实测上下边界、下边界支撑来源及几何净空满足准入时，建立一个对应的物理节点。（c）尚无实测顶面时，仅在连续净空已经由实际射线证据确认且满足例外条件后建立节点，有效上界取 $C_{\mathrm  {clear}}$，实测 $C$ 仍为未知。蓝色虚线为查询高度 $z_q$，蓝点为区间中点；两者不要求相等。有限区间的实色区域表示由相邻实测占据边界估计的几何净空，不要求逐高度射线覆盖；无顶面例外的斜线区域表示实际射线提供的连续净空证据，不能用量程或单条射线替代该证据。图中均为概念示意，不是实验测量结果。}}{10}{}\protected@file@percent }
+\newlabel{fig:evidence_and_nodes}{{4}{10}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces 有序区间插入、通行间隙拆分与节点复用示意。左图为同列两个已确认区间；中图在原间隙 $I_2$ 中插入新占据记录后，撤销原节点 $n_2$，对子区间 $I_{2a}$ 与 $I_{2b}$ 分别验收。示例假定两个子区间均满足各自准入条件；若不满足，则不建立对应节点。无关区间 $I_1$ 的原节点 $n_1$ 保持。右图表示变化依赖的传播，节点复用不排除因邻近证据变化而重新计算安全代价。图中为概念示意，无具体尺寸或实验数据。}}{10}{}\protected@file@percent }
+\newlabel{fig:interval_update_and_reuse}{{5}{10}{}{}{}}
+\newlabel{eq:sparse_block_address}{{22}{11}{}{}{}}
+\newlabel{subsubsec:traversability_cost}{{\mbox  {IV-B}9}{11}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}9}通行代价与安全约束}{11}{}\protected@file@percent }
+\newlabel{eq:clearance_cost}{{23}{11}{}{}{}}
+\newlabel{eq:terrain_height_features}{{24}{11}{}{}{}}
+\newlabel{eq:terrain_relief_cost}{{25}{11}{}{}{}}
+\newlabel{eq:base_terrain_cost}{{26}{11}{}{}{}}
+\newlabel{eq:inflated_terrain_cost}{{27}{11}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces 有序物理区间、切片引用、稀疏存储与一致提交。（a）每列保存独立有序的占据、射线证据及已确认物理节点，查询只引用对应区间。（b）切片地址由实际支撑高度确定，32$\times $32块只组织存储；空白单元不因块被分配就获得已知性，其他查询地址不复制物理节点。（c）写阶段完成融合和相关依赖更新后提交一致版本，按变化片段取得独立快照，再在地图锁外整理与发送消息。图中逐格绘出32行、32列，共1024个存储单元；着色布局和区间高度为概念示意，不表示实验地图或按比例高度。}}{12}{}\protected@file@percent }
+\newlabel{fig:storage_and_commit}{{6}{12}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {III}{\ignorespaces 区间证据与节点准入处理}}{12}{}\protected@file@percent }
+\newlabel{tab:interval_admission}{{III}{12}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {IV}{\ignorespaces 逐列区间证据与节点增量更新伪代码}}{12}{}\protected@file@percent }
+\newlabel{tab:incremental_mapping_pseudocode}{{IV}{12}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {V}{\ignorespaces 建图与安全代价的关键参数及作用边界}}{13}{}\protected@file@percent }
+\newlabel{tab:mapping_parameters}{{V}{13}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {7}{\ignorespaces 节点通行代价与安全约束示意。（a）有效净空与实测支撑高度差分别形成净空和地形起伏代价，得到基础地形代价，再进行空间膨胀。（b）中心节点已确认，仍可能因足迹覆盖缺测区域或已知不安全区域而不具备当前通行资格；实线圆为机器人等效范围，虚线圆包含安全余量；两者用于说明基本足迹约束，并非后述停车小圈与观测大圈。（c）导航同时保留代价与原因，区分可准入、代价超限、证据不足和已知不安全；终点停车仍需额外验收。图中颜色和几何布局为处理规则示意，不表示实验数据或实际机器人外形。}}{13}{}\protected@file@percent }
+\newlabel{fig:traversability_cost}{{7}{13}{}{}{}}
+\newlabel{eq:stop_disk_radius}{{28}{14}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}10}按实际依赖传播局部变化}{14}{}\protected@file@percent }
+\newlabel{eq:local_dependency_update}{{29}{14}{}{}{}}
+\newlabel{subsubsec:map_commit_export}{{\mbox  {IV-B}11}{14}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}11}一致提交与地图发布}{14}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}12}更新流程与计算范围}{15}{}\protected@file@percent }
+\newlabel{subsubsec:mapping_parameters}{{\mbox  {IV-B}13}{15}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-B}13}关键参数与作用边界}{15}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-C}}统一高度查询与探索前沿生成}{15}{}\protected@file@percent }
+\newlabel{subsec:height_query_frontiers}{{\mbox  {IV-C}}{15}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-C}1}有序区间的统一查询与引用}{15}{}\protected@file@percent }
+\newlabel{eq:radar_query_height}{{30}{15}{}{}{}}
+\newlabel{eq:shared_height_query}{{31}{15}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-C}2}未知侧前沿及实测支撑来源}{15}{}\protected@file@percent }
+\newlabel{eq:unknown_side_frontier}{{32}{15}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-C}3}辅助高度与障碍一致性筛选}{15}{}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {8}{\ignorespaces 统一高度查询与未知侧前沿增量维护。（a）同一查询高度分别命中已确认区间、未命中历史区间或命中占据范围，得到节点引用、未知及已知阻挡；未被命中的历史节点继续保留。（b）在查询视图中，未知格须邻接合格实测支撑，并通过障碍及辅助几何筛选，才形成前沿；示意前沿经八邻接形成两个簇，红叉表示邻接已知障碍而被排除的候选。（c）雷达高度变化时只检索跨越的端点事件，再更新相关列、必要邻域及受影响簇。俯视网格只展示局部邻域，不表示存储块边长。三个面板为规则示意，不共享按比例高度；查询线不是节点高度，前沿显示高度不是未知格实测G，簇存在也不代表观测站位可达。}}{16}{}\protected@file@percent }
+\newlabel{fig:query_and_frontiers}{{8}{16}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {VI}{\ignorespaces 统一查询、前沿资格与后续安全验收的区别}}{16}{}\protected@file@percent }
+\newlabel{tab:frontier_decisions}{{VI}{16}{}{}{}}
+\newlabel{eq:frontier_auxiliary_height}{{33}{16}{}{}{}}
+\newlabel{eq:frontier_display_height}{{34}{16}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-C}4}前沿聚类与任务表达}{17}{}\protected@file@percent }
+\newlabel{eq:frontier_connected_components}{{35}{17}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-C}5}高度事件与局部拓扑增量维护}{17}{}\protected@file@percent }
+\newlabel{eq:query_endpoint_events}{{36}{17}{}{}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-D}}观测站位选择}{17}{}\protected@file@percent }
+\newlabel{subsec:observation_selection}{{\mbox  {IV-D}}{17}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-D}1}基于实测节点的局部候选生成}{17}{}\protected@file@percent }
+\newlabel{eq:observer_candidate_set}{{37}{17}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {9}{\ignorespaces 安全站位的小圈停车验收与大圈观测证据检查。（a）小圈包含机器人等效范围、安全余量及停车误差，大圈进一步考虑辅助地面雷达最小量程，图中示意两圈不重合的情况。（b）小圈缺测或已知冲突直接拒绝停车；小圈通过、大圈仍缺少必要地面证据时，可满足纯导航停车，但观测任务仍需换位或补充证据。（c）纯导航及返航采用停车条件，观测站位另查大圈证据和目标可见性。图中圆盘不表示所有位置均可通行，也不替代三维视场、遮挡或路线检查；示意尺寸不代表实验参数。}}{18}{}\protected@file@percent }
+\newlabel{fig:dual_disk_safety}{{9}{18}{}{}{}}
+\newlabel{eq:observer_range_reserve}{{38}{18}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-D}2}停车小圈与观测大圈的分别验收}{18}{}\protected@file@percent }
+\newlabel{eq:dual_disk_radii}{{39}{18}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-D}3}观测朝向、可见性与预计收益}{19}{}\protected@file@percent }
+\newlabel{eq:observer_sensor_range}{{40}{19}{}{}{}}
+\newlabel{eq:observer_visible_gain}{{41}{19}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-D}4}完整路线代价与明显绕行比较}{19}{}\protected@file@percent }
+\newlabel{eq:observer_route_length}{{42}{19}{}{}{}}
+\newlabel{eq:observer_detour_metrics}{{43}{19}{}{}{}}
+\newlabel{eq:observer_detour_trigger}{{44}{19}{}{}{}}
+\newlabel{eq:observer_route_score}{{45}{19}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {10}{\ignorespaces 候选站位、可见性与实际路径代价的联合判断。（a）在物理前沿附近的局部范围提取实测支撑候选，未来站位预留停车及栅格余量，未知位置不直接作为站位。（b）同一站位中，目标可因近距盲区、视场或实际高度的墙柱遮挡而不可见；图中为视线关系的平面示意，完整判断使用三维传感器姿态与阻挡高度。（c）在收益相同的概念场景中，A站位欧氏距离较短但实际路线绕行，B站位稍远却可直接接近；两条完整路线分别保留并比较，不将成功长路线人为截短。全部位置、路径及着色为示意，不代表实验数据或已验收路线。}}{20}{}\protected@file@percent }
+\newlabel{fig:observer_selection}{{10}{20}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-D}5}失败分类与统一导航衔接}{20}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-D}6}缓存复用与到达后结算}{20}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-E}}在线层析图上的区间节点A*搜索}{20}{}\protected@file@percent }
+\newlabel{subsec:online_interval_astar}{{\mbox  {IV-E}}{20}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {VII}{\ignorespaces 观测站位失败分类与处理原则}}{21}{}\protected@file@percent }
+\newlabel{tab:observer_failure_policy}{{VII}{21}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-E}1}物理区间节点与搜索状态}{21}{}\protected@file@percent }
+\newlabel{eq:astar_interval_state}{{46}{21}{}{}{}}
+\newlabel{eq:astar_physical_key}{{47}{21}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-E}2}在线地图的按需访问}{21}{}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {VIII}{\ignorespaces 在线搜索中的两类复用机制}}{21}{}\protected@file@percent }
+\newlabel{tab:astar_reuse}{{VIII}{21}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-E}3}水平邻接与跨切片连接}{21}{}\protected@file@percent }
+\newlabel{eq:astar_node_admission}{{48}{21}{}{}{}}
+\newlabel{eq:navigation_support_step}{{49}{21}{}{}{}}
+\newlabel{eq:navigation_shared_clearance}{{50}{21}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {11}{\ignorespaces 在线层析图上的区间节点A*搜索。(a) 同一XY列的不同查询切片可以引用同一物理节点，并共享本次搜索状态；上方另一支撑保持独立。查询仅引用，不增加实测证据。(b) 相邻踏面可跨存储切片连接，实际判据是节点通行状态、真实支撑高度差及共同有效净空，而非切片编号差。图中假设两节点已经通过相应地图准入，虚线为各自切片查询高度，不代表另一地面。(c) 地图按需读取后建立局部父节点连接，完整成功时回溯路径，失败时保留连通信息供统一最大推进使用。图为机制示意，不表示实测搜索树、任意区间连接均已枚举或全局最优解。}}{22}{}\protected@file@percent }
+\newlabel{fig:online_interval_astar}{{11}{22}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {IX}{\ignorespaces 在线区间节点A*搜索与完整优先的请求级流程}}{22}{}\protected@file@percent }
+\newlabel{tab:online_astar_algorithm}{{IX}{22}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-E}4}搜索代价与启发式引导}{23}{}\protected@file@percent }
+\newlabel{eq:astar_search_index}{{51}{23}{}{}{}}
+\newlabel{eq:navigation_astar_cost}{{52}{23}{}{}{}}
+\newlabel{eq:navigation_astar_priority}{{53}{23}{}{}{}}
+\newlabel{eq:astar_diagonal_heuristic}{{54}{23}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-E}5}完整路径恢复与失败信息保留}{23}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-E}6}算法流程与结果接口}{23}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-F}}完整路径优先的统一导航与安全推进}{23}{}\protected@file@percent }
+\newlabel{subsec:unified_navigation}{{\mbox  {IV-F}}{23}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {12}{\ignorespaces 完整路径优先的统一导航流程。常规请求先在累计层析地图上搜索，完整路线通过终点及任务验收后整条执行；未得到完整可执行路线时，才利用已有搜索信息和重新验收的历史前段选择安全临时停点。临时到达后以实际位置及新地图重新完整规划，缺测时针对具体缺口补扫。起点盲区走专门的受限恢复状态，不被标记为已确认层析连接；无进展或明确不可用的目标允许暂缓或更换。箭头表示逻辑关系，不表示各阶段耗时。}}{24}{}\protected@file@percent }
+\newlabel{fig:unified_navigation}{{12}{24}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-F}1}统一请求与搜索调用}{24}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-F}2}完整路线优先与终点验收}{24}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-F}3}失败后的最大安全推进}{24}{}\protected@file@percent }
+\newlabel{eq:maximum_progress_remaining}{{55}{24}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {13}{\ignorespaces 最大推进与整条参考路径执行。(a) 最终目标附近仍有缺测，完整路线不可得；搜索已经建立的父节点连接保留。节点A虽更接近目标，但停车范围不合格；继续检查后选中安全节点B，沿父节点回溯得到本次分段路线。虚线只表示剩余距离，不是允许穿越未知区域的路线。(b) 一次执行接收整串参考点，普通中间点不逐点停车；完整路线以原任务目标为终点，分段路线以临时停点为终点。临时到达后仍需重新规划原任务。图为规则示意，不表示实测搜索树、最优解或实际执行结果。}}{25}{}\protected@file@percent }
+\newlabel{fig:maximum_progress_execution}{{13}{25}{}{}{}}
+\newlabel{eq:maximum_progress_selection}{{56}{25}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-F}4}历史路线复用与定向补扫闭环}{25}{}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {X}{\ignorespaces 统一导航返回状态与后续处理}}{26}{}\protected@file@percent }
+\newlabel{tab:navigation_outcomes}{{X}{26}{}{}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-F}5}无进展管理与启动盲区恢复}{26}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {\mbox  {IV-F}6}整条参考路径执行与结果反馈}{26}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {V}实验设置与阶段结果}{26}{}\protected@file@percent }
+\newlabel{sec:experiments}{{V}{26}{}{}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-A}}实验平台与设置}{26}{}\protected@file@percent }
+\newlabel{subsec:experiment_setup}{{\mbox  {V-A}}{26}{}{}{}}
+\citation{yuan2026raem}
+\@writefile{lot}{\contentsline {table}{\numberline {XI}{\ignorespaces Gazebo仿真的主要条件}}{27}{}\protected@file@percent }
+\newlabel{tab:experiment_settings}{{XI}{27}{}{}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-B}}实验场景与分层结构}{27}{}\protected@file@percent }
+\newlabel{subsec:benchmark_scenes}{{\mbox  {V-B}}{27}{}{}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-C}}独立覆盖指标与结算边界}{27}{}\protected@file@percent }
+\newlabel{subsec:experiment_metrics}{{\mbox  {V-C}}{27}{}{}{}}
+\newlabel{eq:experiment_3d_coverage}{{57}{27}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {XII}{\ignorespaces 两个仿真场景的几何与固定出生设置}}{28}{}\protected@file@percent }
+\newlabel{tab:benchmark_scenes}{{XII}{28}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {14}{\ignorespaces 单层场景及四层建筑的分层几何布局。(a)单层圆柱--拱门场景；(b)--(e)建筑一至四楼。灰色为名义地面附近的朝上水平几何面，深色为地面高程上方$0.35\,\mathrm  m$处的碰撞几何截线，橙色为相邻楼层之间的朝上水平构件投影（含台阶和栏顶等）；红星与箭头表示固定起点/返航点及初始朝向。建筑各层采用相同XY坐标范围。图由冻结实验资产的静态碰撞三角面生成，属于几何说明图，不是在线建图、覆盖结果、真实行走轨迹或可通行性证明；图中未对橙色构件作可站立判定。}}{28}{}\protected@file@percent }
+\newlabel{fig:benchmark_scene_layouts}{{14}{28}{}{}{}}
+\newlabel{eq:experiment_t95}{{58}{28}{}{}{}}
+\citation{yuan2026raem}
+\citation{cao2021tare}
+\citation{huang2023fael}
+\citation{long2024hphs}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-D}}共同平台正式批次阶段分析}{29}{}\protected@file@percent }
+\newlabel{subsec:formal_comparison}{{\mbox  {V-D}}{29}{}{}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-E}}单次流程验证的阶段测量}{29}{}\protected@file@percent }
+\newlabel{subsec:experiment_single_run}{{\mbox  {V-E}}{29}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {XIII}{\ignorespaces 两场景四方法的统一量化对比（每场景每方法5次，共40次有效试验）}}{30}{}\protected@file@percent }
+\newlabel{tab:formal_comparison}{{XIII}{30}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {15}{\ignorespaces 单层场景的代表轮次相对占据体积随仿真时间（左）和实际水平路程（右）的变化。}}{30}{}\protected@file@percent }
+\newlabel{fig:formal_flat}{{15}{30}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {XIV}{\ignorespaces 单次四层访问与返航的阶段统计}}{30}{}\protected@file@percent }
+\newlabel{tab:experiment_time_distance}{{XIV}{30}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {16}{\ignorespaces 四层场景的代表轮次相对占据体积随仿真时间（左）和实际水平路程（右）的变化。}}{31}{}\protected@file@percent }
+\newlabel{fig:formal_building}{{16}{31}{}{}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {17}{\ignorespaces 单次有效管线验证中的公共覆盖随(a)仿真时间和(b)实测水平路程变化。虚线为95\%阈值，竖向点线为探索阶段结束，灰色区域为返航。覆盖未平滑，无跨轮均值或标准差；三维覆盖约每5仿真秒采样，对应距离由实测位移曲线按时间插值。}}{31}{}\protected@file@percent }
+\newlabel{fig:experiment_measured_coverage}{{17}{31}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {XV}{\ignorespaces 单次运行的分层实测地面命中覆盖率(\%)}}{31}{}\protected@file@percent }
+\newlabel{tab:experiment_floor_coverage}{{XV}{31}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {XVI}{\ignorespaces 单次运行的公共表面几何指标(\%)}}{31}{}\protected@file@percent }
+\newlabel{tab:experiment_geometry}{{XVI}{31}{}{}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-F}}在线规划开销与统计范围}{31}{}\protected@file@percent }
+\newlabel{subsec:experiment_planning_cost}{{\mbox  {V-F}}{31}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {XVII}{\ignorespaces 一次运行内的在线规划耗时统计(ms)}}{32}{}\protected@file@percent }
+\newlabel{tab:experiment_planning_cost}{{XVII}{32}{}{}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {VI}结论与局限}{32}{}\protected@file@percent }
+\bibcite{yamauchi1997frontier}{1}
+\bibcite{bourgault2002information}{2}
+\bibcite{stachniss2005information}{3}
+\bibcite{cao2021tare}{4}
+\bibcite{huang2023fael}{5}
+\bibcite{long2024hphs}{6}
+\bibcite{wang2025tips}{7}
+\bibcite{elfes1989occupancy}{8}
+\bibcite{hornung2013octomap}{9}
+\bibcite{duberg2020ufomap}{10}
+\bibcite{fankhauser2014elevation}{11}
+\bibcite{fankhauser2018terrain}{12}
+\bibcite{miki2022gpu}{13}
+\bibcite{triebel2006mls}{14}
+\bibcite{yang2025pct}{15}
+\bibcite{yuan2026raem}{16}
+\bibcite{bircher2016nbv}{17}
+\bibcite{selin2019exploration}{18}
+\bibcite{zhang2025fsmp}{19}
+\bibcite{zhou2021fuel}{20}
+\bibcite{zhang2025falcon}{21}
+\bibcite{yang2021topological}{22}
+\bibcite{musil2022spheremap}{23}
+\bibcite{tang2023bubble}{24}
+\bibcite{yu2023echo}{25}
+\bibcite{geng2025epic}{26}
+\bibcite{oleynikova2017voxblox}{27}
+\bibcite{xu2022fastlio2}{28}
+\bibcite{frey2022traversability}{29}
+\bibcite{meng2023terrainnet}{30}
+\bibcite{lee2025trg}{31}
+\@writefile{toc}{\contentsline {section}{参考文献}{33}{}\protected@file@percent }
+\bibcite{li2025multilevel}{32}
+\bibcite{papachristos2017uncertainty}{33}
+\bibcite{oleynikova2018safe}{34}
+\bibcite{dang2020subterranean}{35}
+\bibcite{hart1968astar}{36}
+\bibcite{koenig2002dstarlite}{37}
+\bibcite{likhachev2005adstar}{38}
+\bibcite{zhou2021ego}{39}
+\bibcite{wang2023beyond2d}{40}
+\gdef \@abspage@last{34}

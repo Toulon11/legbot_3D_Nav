@@ -28,6 +28,7 @@
   <depend>std_srvs</depend>
   <depend>visualization_msgs</depend>
   <depend>scan_planner</depend>
+  <exec_depend>ego_planner</exec_depend>
   <depend>ament_index_cpp</depend>
   <build_depend>python3-dev</build_depend>
   <build_depend>pybind11-dev</build_depend>

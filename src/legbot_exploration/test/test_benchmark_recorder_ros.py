@@ -50,6 +50,8 @@ def main():
             backend='legbot_ego_bringup' if ego_comparison_test else 'legbot_scan_bringup'
             protocol=json.loads((script.parents[3]/backend/'config/paper_benchmark.json').read_text())
             protocol.update(world='fixture.sdf',metric_resolution=.1,map_resolution=.1,
+                localization_source='gazebo',sensor_profile={},voxel_evaluation={'enabled':False},free_ray_sources=[],
+                independent_stop_confirmation=False,
                 floors=json.loads(floors),target_floor='second',spawn_ground=[0.,0.,0.],
                 sensors=[dict(name=n,cloud_topic='/test/benchmark_surfaces',pose_topic='/test/metric_sensor_pose')
                          for n in ('main','ground')])

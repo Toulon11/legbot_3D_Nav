@@ -13,6 +13,7 @@ bool EGOReplanFSM::taskArrived() const {
 void EGOReplanFSM::taskRequestCallback(const ego_planner::msg::TaskRequest::ConstSharedPtr &m) {
   if(!m || !m->stamp_ns || m->stamp_ns<=task_stamp_)return;
   task_stamp_=m->stamp_ns;task_planning_failures_=0;task_failure_reason_="ego_local_replan_exhausted";
+  task_local_failure_active_=false;
   if(!have_odom_ || m->reference.header.frame_id!=task_frame_ || m->reference.poses.empty() ||
      !std::isfinite(m->z_tolerance) || m->z_tolerance<=0. ||
      (m->has_xy_tolerance && (!std::isfinite(m->xy_tolerance) || m->xy_tolerance<=0.))) {

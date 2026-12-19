@@ -1,0 +1,577 @@
+[
+  {
+    "name": "ctex-name-gbk.cfg",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/config/ctex-name-gbk.cfg",
+    "sha256": "38dc197ebda4b6b4a7f76f8587359e42beac46bc9ecf1f8c56bc5e459a860299"
+  },
+  {
+    "name": "ctex-name-utf8.cfg",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/config/ctex-name-utf8.cfg",
+    "sha256": "778bb83f395cf149e33db9980ff12946927c778faeaecd69fba0ebf50326f587"
+  },
+  {
+    "name": "ctex.cfg",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/config/ctex.cfg",
+    "sha256": "4a8ec7a1657410266fafa163ce656c923b714c53818e99dbeafbc08ac99709b8"
+  },
+  {
+    "name": "ctexbackend.cfg",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/config/ctexbackend.cfg",
+    "sha256": "ac452bc753fc440c29e73a0319f17148524412b3e67478e2012dbc50af0e605f"
+  },
+  {
+    "name": "ctexopts.cfg",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/config/ctexopts.cfg",
+    "sha256": "57def444aad796d361c44f4b3be4f8221042df015de9fdc97010fb7f842b39ef"
+  },
+  {
+    "name": "ctex-c5size.clo",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/ctex-c5size.clo",
+    "sha256": "bbcb9f53fee79765958176b580622721feb7b8691454f5ba0b68baae52d300e8"
+  },
+  {
+    "name": "ctex-cs4size.clo",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/ctex-cs4size.clo",
+    "sha256": "fd540d05bd7689c022b2410b4563fb5891c1eeffd5a017b3c9a7a9f9aa538a51"
+  },
+  {
+    "name": "ctex.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/ctex.sty",
+    "sha256": "dd868cf1e82815ff9544e222c5eebe528dfc7799b69f7fe1762646ebe23dcd6b"
+  },
+  {
+    "name": "ctexcap.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/ctexcap.sty",
+    "sha256": "30ef22fbaa8ee3864e752ab089433e06dbdfed2c16256b1113063afaded21491"
+  },
+  {
+    "name": "ctexheading.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/ctexheading.sty",
+    "sha256": "c5f40e1dfa9e63e30d04620035cc4a6c0f025e4bf729196b54725d1e2618fa23"
+  },
+  {
+    "name": "ctexhook.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/ctexhook.sty",
+    "sha256": "40e83f5ed34900870bb14fbe09dc24440bb98bc01813e28c59575c69134ffae6"
+  },
+  {
+    "name": "ctexpatch.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/ctexpatch.sty",
+    "sha256": "9f7980ed971ea9ee22583726d4760ebcba5a6e4cc2edc1576f2b71b613d64c29"
+  },
+  {
+    "name": "ctexsize.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/ctexsize.sty",
+    "sha256": "a6032914268ff42c0d721bbb4070ad5598f7f8aa36046f8315a14b3932770fad"
+  },
+  {
+    "name": "ctexspa.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/ctexspa.def",
+    "sha256": "87b85009ae75ed01e10f018c29a38c488df9eb988bcf09401e4b614fb7326294"
+  },
+  {
+    "name": "ctex-engine-aptex.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/engine/ctex-engine-aptex.def",
+    "sha256": "14fd2307f8f81d8cd4e601186dd0a5fcedf54642d86c7a0745be8ab080bfdd72"
+  },
+  {
+    "name": "ctex-engine-luatex.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/engine/ctex-engine-luatex.def",
+    "sha256": "bf13ba55952bcf8785777dab84c8a9f00b65029aee8049b533f50bcfeb4049ff"
+  },
+  {
+    "name": "ctex-engine-pdftex.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/engine/ctex-engine-pdftex.def",
+    "sha256": "ef2c0374bf6748a86790c903d1bf809269146a2a1720519cd5fe7d61c2cdc106"
+  },
+  {
+    "name": "ctex-engine-uptex.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/engine/ctex-engine-uptex.def",
+    "sha256": "2530bcc8a42d5063db0eafd48df2300456f0066e643b0d721e4eca99cc311fea"
+  },
+  {
+    "name": "ctex-engine-xetex.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/engine/ctex-engine-xetex.def",
+    "sha256": "23ca571bb8631b994e041e09b9a8dadf3ba5b75240e1774f6f61b97589287d0e"
+  },
+  {
+    "name": "c19rm.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fd/c19rm.fd",
+    "sha256": "15dbc27abc9cc59f7088cb38f3bb2219527eabdf4d41e41d5ad206379fbe2025"
+  },
+  {
+    "name": "c19sf.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fd/c19sf.fd",
+    "sha256": "f607aefc069d2a85b7af531d12de2952e67143be1c3f9623fa2918a87c4e10c0"
+  },
+  {
+    "name": "c19tt.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fd/c19tt.fd",
+    "sha256": "ce1ed4e7e671e526cb872d1ea5a20efc80e83aeb845bc22a6e6a9021539877b9"
+  },
+  {
+    "name": "c70rm.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fd/c70rm.fd",
+    "sha256": "b131d54e23a2d6a2c0fb207f1b336d04da293d8dfbd56846d615fcc3b41eb64b"
+  },
+  {
+    "name": "c70sf.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fd/c70sf.fd",
+    "sha256": "f08707e8fb2a4b86c5e17d9de561db307e6f90760ccdfb0e9238e95e0cb9494d"
+  },
+  {
+    "name": "c70tt.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fd/c70tt.fd",
+    "sha256": "1838b28607b682895568973b39944dc1e720e5dab716c744621c3ba8aaff5790"
+  },
+  {
+    "name": "jt2zhrm.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fd/jt2zhrm.fd",
+    "sha256": "60da18a1863ea71ccabece1877639c92a3fd433b04772b68d3ce0f30c012eed7"
+  },
+  {
+    "name": "jt2zhsf.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fd/jt2zhsf.fd",
+    "sha256": "2fbda08a2c6e8c3e5997149d37fa8eecfd7bc5c7eeacafbbb281054cf1256157"
+  },
+  {
+    "name": "jt2zhtt.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fd/jt2zhtt.fd",
+    "sha256": "4e8e13172ec5472ea88aed1f8aae2b1d0224b889d577bc3e05f104b9052ed8f3"
+  },
+  {
+    "name": "jy2zhrm.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fd/jy2zhrm.fd",
+    "sha256": "254208299993bcefe804bd2b28f79178d98b4c12daba33850fd061e7c2388405"
+  },
+  {
+    "name": "jy2zhsf.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fd/jy2zhsf.fd",
+    "sha256": "9423fcde946caf95e6fcb18d967554027204b80af0ae1e80714b2c5dd49b88e8"
+  },
+  {
+    "name": "jy2zhtt.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fd/jy2zhtt.fd",
+    "sha256": "7b7c8cc5e84f3782d4fa43a8189ff6417c491607a3ae3a55a4cc7403f7f5f5ed"
+  },
+  {
+    "name": "ctex-fontset-adobe.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fontset/ctex-fontset-adobe.def",
+    "sha256": "f150471619d50e26ab4cead5a40608ea65b9c7d4ce5a593ced7671b33da63108"
+  },
+  {
+    "name": "ctex-fontset-fandol.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fontset/ctex-fontset-fandol.def",
+    "sha256": "b40e53afbc885efc048c7a54cb3cea41f236eebe3c5164b12b60cacfa1193897"
+  },
+  {
+    "name": "ctex-fontset-founder.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fontset/ctex-fontset-founder.def",
+    "sha256": "329b6479fb33e4fc2f99de5cdbf0ea37331ea406bab5dff227a9fb4b89bd5faa"
+  },
+  {
+    "name": "ctex-fontset-mac.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fontset/ctex-fontset-mac.def",
+    "sha256": "8b76f3297eab28b12e1f035642a8f72414b12a4274d73a2f969df78949f087f1"
+  },
+  {
+    "name": "ctex-fontset-macnew.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fontset/ctex-fontset-macnew.def",
+    "sha256": "1e158c46ab8e2e6b25de021b2c0185b8a5320b6341ef22c813dfd5c0db274b7f"
+  },
+  {
+    "name": "ctex-fontset-macold.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fontset/ctex-fontset-macold.def",
+    "sha256": "722acd8b61e0a783288f96be56dcfb50794b88b8596978b8b7beed1cf36bda8c"
+  },
+  {
+    "name": "ctex-fontset-ubuntu.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fontset/ctex-fontset-ubuntu.def",
+    "sha256": "c37bb5d74fb723fc04fc840d4e7d74e2018b21d998abb861eaa795b346f20678"
+  },
+  {
+    "name": "ctex-fontset-windows.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/fontset/ctex-fontset-windows.def",
+    "sha256": "2b96fb8a96e08299b552cf32b6e8a173f66143dfc7142d294ea280329d924b7d"
+  },
+  {
+    "name": "ctex-heading-article.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/heading/ctex-heading-article.def",
+    "sha256": "1c4d48dee90c9b50179287e6b5c50d150fbd6a4bbb71a9f693dd2841bc71aec6"
+  },
+  {
+    "name": "ctex-heading-beamer.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/heading/ctex-heading-beamer.def",
+    "sha256": "64f95fe9222915613d639231866c25acbc4229cfe838c6605150d0a4d66e3f75"
+  },
+  {
+    "name": "ctex-heading-book.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/heading/ctex-heading-book.def",
+    "sha256": "6763abf46497a8b827d548c0b8d5fd58dc6a036782d07592738924c86088af20"
+  },
+  {
+    "name": "ctex-heading-report.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/heading/ctex-heading-report.def",
+    "sha256": "04942ad3f262c1fe911a5545213895a1f21f37b860d82026bd9d8289e511fea9"
+  },
+  {
+    "name": "ctex-scheme-chinese-article.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/scheme/ctex-scheme-chinese-article.def",
+    "sha256": "cb6461f507b40cbc30f910403081fec6932ce412abcf6e4865e0c88e35596fc4"
+  },
+  {
+    "name": "ctex-scheme-chinese-beamer.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/scheme/ctex-scheme-chinese-beamer.def",
+    "sha256": "bef8408806f6f508c78fcbfaebd017459dad13985e11d8f8805a835ba7d771f6"
+  },
+  {
+    "name": "ctex-scheme-chinese-book.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/scheme/ctex-scheme-chinese-book.def",
+    "sha256": "88f02b637c6861f82036dafaec946870373d9955a7b4d58c45ae4ec299c5f98a"
+  },
+  {
+    "name": "ctex-scheme-chinese-report.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/scheme/ctex-scheme-chinese-report.def",
+    "sha256": "e714dd8d4e0996ea205e6df90ac0da4c9751e55d10ca1a0afc35f6b3fc7af8e2"
+  },
+  {
+    "name": "ctex-scheme-chinese.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/scheme/ctex-scheme-chinese.def",
+    "sha256": "06dff6fd73d34cfa6d65d6c20f2ef043844f4076b9ea7cff91554f582587f4b9"
+  },
+  {
+    "name": "ctex-scheme-plain-article.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/scheme/ctex-scheme-plain-article.def",
+    "sha256": "096c5920e40dbbbc3986d7212bdffb76c490dc9532f0b6c380346c0fb747172f"
+  },
+  {
+    "name": "ctex-scheme-plain-beamer.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/scheme/ctex-scheme-plain-beamer.def",
+    "sha256": "c8f37202a337aba58589513d4d95609af4ea662593be00238adb043c17b4b5ed"
+  },
+  {
+    "name": "ctex-scheme-plain-book.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/scheme/ctex-scheme-plain-book.def",
+    "sha256": "97e21f0ed3fc14703dadf956dcde4df130bacf427c34542bbff82f1c7d2b9d75"
+  },
+  {
+    "name": "ctex-scheme-plain-report.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/scheme/ctex-scheme-plain-report.def",
+    "sha256": "d17e99bf07e99ea134038fe3967fbdef9b9c23fc24da0eec2c105a6cca7409d2"
+  },
+  {
+    "name": "ctex-scheme-plain.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/ctex/scheme/ctex-scheme-plain.def",
+    "sha256": "8d49bcc2f5f63ce60f5c292cb840bb1a8f6c49e348db8892d67cf36529e5eabf"
+  },
+  {
+    "name": "fontspec-luatex.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/fontspec/fontspec-luatex.sty",
+    "sha256": "275eed9a2309c63b86f0de4d49a1fa1e6bfc665359cd2a16bad1dd21a5eb45ca"
+  },
+  {
+    "name": "fontspec-xetex.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/fontspec/fontspec-xetex.sty",
+    "sha256": "7d9dbc9c795bcfe13930a88fc0d6066f064eea04fb1006c6ded73d54c863e12b"
+  },
+  {
+    "name": "fontspec.cfg",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/fontspec/fontspec.cfg",
+    "sha256": "f31d038ca5322ef4fc3fbe391f42695bf1305567a04b6ac1005964703dd1232a"
+  },
+  {
+    "name": "fontspec.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/fontspec/fontspec.sty",
+    "sha256": "a13fef368454be939bc947e688700508adbf75b2b3d3dbe9730521808945fe7e"
+  },
+  {
+    "name": "zhnumber-big5.cfg",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/zhnumber/zhnumber-big5.cfg",
+    "sha256": "5a39a2d3295836f7911b3b4bef1404ebf67762c415a8c6f51df2e627a978fc90"
+  },
+  {
+    "name": "zhnumber-gbk.cfg",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/zhnumber/zhnumber-gbk.cfg",
+    "sha256": "9b25259f0a0ccc18796d0266e0f0f7947d72bc4befa556e3758aeeb2e1d37aee"
+  },
+  {
+    "name": "zhnumber-utf8.cfg",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/zhnumber/zhnumber-utf8.cfg",
+    "sha256": "55de8dddc989474abc973f76fb08a19321650046584f6b54e7e746a0cb30ba54"
+  },
+  {
+    "name": "zhnumber.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/zhnumber/zhnumber.sty",
+    "sha256": "eb315870e85d0bbce058f52ac9dfd16c177a98ffba1abedd0eca29a7fdd952ae"
+  },
+  {
+    "name": "everysel-2011-10-28.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/everysel/everysel-2011-10-28.sty",
+    "sha256": "342742b9dbf2f541726c0f9c7791b3633190be5c02c80ee85e018d74982b1a1d"
+  },
+  {
+    "name": "everysel.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/everysel/everysel.sty",
+    "sha256": "a827cd85aa3b6de76157aea5edec9dffde7e93be8f26e5c961ef89a21f4085cd"
+  },
+  {
+    "name": "etoolbox.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/etoolbox/etoolbox.def",
+    "sha256": "3fd0b904b67a988234ff96ecd9f4c883f6459fe1bb5ed812cf97e531f74a249b"
+  },
+  {
+    "name": "etoolbox.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/etoolbox/etoolbox.sty",
+    "sha256": "b10381f0017ae75bd03dc9175b35ad56b93fdd24f2a47dd4aa9c6987ef35ccdb"
+  },
+  {
+    "name": "amsbsy.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsbsy.sty",
+    "sha256": "f69355f4b0a8b650296fe2fd9471783a6940e6525efd5d7d306b5477daef494d"
+  },
+  {
+    "name": "amscd.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsmath/amscd.sty",
+    "sha256": "5cdbf01c4cf314151162de6538c603fc253eea56b11d2a599046d66596f3b2a8"
+  },
+  {
+    "name": "amsgen.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsgen.sty",
+    "sha256": "1232e78c8af6c4bc16c024fe33b9c4c3322679ad6887be22bc013ddb8d254ed9"
+  },
+  {
+    "name": "amsmath-2018-12-01.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsmath-2018-12-01.sty",
+    "sha256": "2c7d8369913381ec25fb3e9b38a996254ec7ea4f5504ab9046b7414d33f96c6a"
+  },
+  {
+    "name": "amsmath.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsmath.sty",
+    "sha256": "da22219a49c094141141bb29034c438d1ccba8a9afe6cdd5d15b96c15bf56901"
+  },
+  {
+    "name": "amsopn.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsopn.sty",
+    "sha256": "981dbcccfc3a2449768ae5b1cb7b8b1468bb1f7842429067cd6f6ef0ade42fc2"
+  },
+  {
+    "name": "amstex.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsmath/amstex.sty",
+    "sha256": "e1f1f5d851532bd0d1255f0077da2a3bcc1218aa0c0cfe8c8c0cfc74cd3d4595"
+  },
+  {
+    "name": "amstext.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsmath/amstext.sty",
+    "sha256": "2bf2e4f0efe99c33bfd757e1dee1b4267742f8af3e449d6bdb4342c2917b1bce"
+  },
+  {
+    "name": "amsxtra.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsxtra.sty",
+    "sha256": "b3ebddc46dbfbdbf13fe1ecb9720d3e89d10e7da362d4d4c1aa61a24fc6d72ca"
+  },
+  {
+    "name": "amsfonts.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsfonts/amsfonts.sty",
+    "sha256": "dab8b0e621267acfd89736cf97bdcc02647c545c0719c4997be8a7d1bf98f9c3"
+  },
+  {
+    "name": "amssymb.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsfonts/amssymb.sty",
+    "sha256": "70838b061b56569dd3ed9f339b1bdd1c78ba185de49f27ceae331c97f48b5986"
+  },
+  {
+    "name": "cmmib57.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsfonts/cmmib57.sty",
+    "sha256": "292f19bf69e7860c0130b47c8f0a7465faefc44b938a2a4dacc68373a78defbd"
+  },
+  {
+    "name": "eucal.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsfonts/eucal.sty",
+    "sha256": "0cf8e3e63f4a2d5a3548aabf02856a65152c7f1d18651ee6f9d4f0e57cdd2764"
+  },
+  {
+    "name": "eufrak.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsfonts/eufrak.sty",
+    "sha256": "a6d27c368a0697ce0d49149b4b51beca3ada63967db3e3f6f65c2c22df6c1c5c"
+  },
+  {
+    "name": "euscript.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsfonts/euscript.sty",
+    "sha256": "8281bcb8a516e0b4468b7a7e620fc266a7852f3dd0aa744f7860fde14b095141"
+  },
+  {
+    "name": "ueuex.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsfonts/ueuex.fd",
+    "sha256": "3c21e58fd3335a42e07cc5c5fbbd65fee0ec03a6e147aa9bf8eb9123dafe0d5d"
+  },
+  {
+    "name": "ueuf.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsfonts/ueuf.fd",
+    "sha256": "97ae9b28e952c5f06675b3d55c1b08be62ccabe070b9bab99163a85628686091"
+  },
+  {
+    "name": "ueur.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsfonts/ueur.fd",
+    "sha256": "09f73db4894a0d33d69ca040cc7dd035b08c9971aa249fed953759da03586bdc"
+  },
+  {
+    "name": "ueus.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsfonts/ueus.fd",
+    "sha256": "5d8f3989248f93de60df5eebbaba8b6d9c27f144668155a656b09215db3ca4cf"
+  },
+  {
+    "name": "umsa.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsfonts/umsa.fd",
+    "sha256": "48355e960333be747dd7b4500e76fde7c3ef0b1fa9c74ec0f1438af0d3a661a4"
+  },
+  {
+    "name": "umsb.fd",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/amsfonts/umsb.fd",
+    "sha256": "e20f21f6ed631cbe3a627d5da5fef82367732a7d51207f8df5ee7e9c77ee342e"
+  },
+  {
+    "name": "color.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/color.sty",
+    "sha256": "db5153a66a97071b91dc2a2ed59f9b8c87f90082e08573c8c94dba2a46b002bf"
+  },
+  {
+    "name": "dvipdf.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/dvipdf.def",
+    "sha256": "5e4079725c30d88e5a7670876e5e93acbad07d7ad578232fe8e27a11c8b20f7b"
+  },
+  {
+    "name": "dvipsnam.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/dvipsnam.def",
+    "sha256": "673defc8ad33067cca34b0c3084a677eaadafd520253fd9a603598199884b287"
+  },
+  {
+    "name": "dvipsone.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/dvipsone.def",
+    "sha256": "3bfa82fa339b92c6a49cde6659b3e6ea85cf6f1ce6632b9f6c9609ec00f78cc6"
+  },
+  {
+    "name": "dviwin.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/dviwin.def",
+    "sha256": "d25fc79e8319ed7c3d24d8f8660f809b15386ddc9ef86e98f74369a299d96a12"
+  },
+  {
+    "name": "emtex.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/emtex.def",
+    "sha256": "9e35075c39cdd546c837bbf5c220583b413dfac296f45573d4dba2726d54c21a"
+  },
+  {
+    "name": "epsfig.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/epsfig.sty",
+    "sha256": "0be25d97e81931d2df18b976bc5bc7ccbb6664e76e647457a8503df6218381c9"
+  },
+  {
+    "name": "graphics-2017-06-25.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/graphics-2017-06-25.sty",
+    "sha256": "5d58e91684d669a7eee3e318728120d9f431119d3826e8ff45057171f126e9d0"
+  },
+  {
+    "name": "graphics.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/graphics.sty",
+    "sha256": "36e2e612e708d04785971d6bcfed324d0a0f9ce337ea73680e69dd2603d0327a"
+  },
+  {
+    "name": "graphicx.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/graphicx.sty",
+    "sha256": "e9fe8e56401707f18a3d18716dadfd1dab999d02118c82af05691599cedec445"
+  },
+  {
+    "name": "keyval.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/keyval.sty",
+    "sha256": "8434ad08617159240fd19b4fcae8bf79a6137af413f3798c8a750e9839f8902e"
+  },
+  {
+    "name": "lscape.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/lscape.sty",
+    "sha256": "896544568d8c02e64ccd9cc5083d1b86b22c50625a1dc1c28f7b5b393fe1f6b6"
+  },
+  {
+    "name": "mathcolor.ltx",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/mathcolor.ltx",
+    "sha256": "0804bb6e9e1eeeaeda861f29206d308194ea7cc846e38abaa344cdefa1d408cd"
+  },
+  {
+    "name": "pctex32.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/pctex32.def",
+    "sha256": "2ee71d4829db56b004438480fc344527e20f764a22003511f4fdbc8bbb8cc244"
+  },
+  {
+    "name": "pctexhp.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/pctexhp.def",
+    "sha256": "ac248688659492c97baf1e21d339b71195b1d69bdfabfae42a9c452359f7762c"
+  },
+  {
+    "name": "pctexps.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/pctexps.def",
+    "sha256": "1da43ba4e7f6e6cad180d9af54fc33093d95ba09f74860b60f67fad1cf570b30"
+  },
+  {
+    "name": "pctexwin.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/pctexwin.def",
+    "sha256": "a86fd67a543c7aef3c79b3ac43fa0f2f13740f5ed72b84bad2cb8339fa752d7f"
+  },
+  {
+    "name": "rotating.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/rotating.sty",
+    "sha256": "33ef1c29014dd316d1093ca719c3839fb42a515eade4e593e49310b63b500ba4"
+  },
+  {
+    "name": "tcidvi.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/tcidvi.def",
+    "sha256": "01e3993d33ac0fa68680086d787d986288bf23a0190e822fdaab8c8a4320f75b"
+  },
+  {
+    "name": "trig.sty",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/trig.sty",
+    "sha256": "c2a4f1d01abaf7ad739f1af03238ebb6ab35a7bbfbd5d713acceddda4fb043d5"
+  },
+  {
+    "name": "truetex.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics/truetex.def",
+    "sha256": "0394249b8864b0d39e973563e251ad2cb1fe8ddb9cf665ddfb8ef7b41807784e"
+  },
+  {
+    "name": "color.cfg",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics-cfg/color.cfg",
+    "sha256": "a3529ccdadc8248b4c5d7c34ceea53bdc1509b54f18a192ad51b924bd297d8df"
+  },
+  {
+    "name": "graphics.cfg",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics-cfg/graphics.cfg",
+    "sha256": "feb91e48789a21e4acced98e952c77a2e2cf4a77e01bf147b59fa56a1b3f2008"
+  },
+  {
+    "name": "dvipdfmx.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics-def/dvipdfmx.def",
+    "sha256": "8ac2e99f15c6e4e45362031e81dd56921a3355e99b98a518f1a42d2a35793b02"
+  },
+  {
+    "name": "dvips.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics-def/dvips.def",
+    "sha256": "f5eeb986870191dcd150b5c3a66df9d9bc62eec145087ad721b4326dc9b789ab"
+  },
+  {
+    "name": "dvisvgm.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics-def/dvisvgm.def",
+    "sha256": "61ca8d6afb3592eaa0bbd1f4be75cb387358ec8e0c64f9f9504be02b8d004a0b"
+  },
+  {
+    "name": "luatex.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics-def/luatex.def",
+    "sha256": "13a061e52073fad9e8acb60d2d7174821dec95b554c8678b24c4fdd85bc4aa77"
+  },
+  {
+    "name": "pdftex.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics-def/pdftex.def",
+    "sha256": "6b0d3c7739f5344c3356bb0cef98bc17d8710e1e060914f42390d6503141c249"
+  },
+  {
+    "name": "xetex.def",
+    "source": "/usr/share/texlive/texmf-dist/tex/latex/graphics-def/xetex.def",
+    "sha256": "41c25e424976a246eb523e4707b88f2b3361c0972a6a49a12ca8d8f676028d9a"
+  }
+]

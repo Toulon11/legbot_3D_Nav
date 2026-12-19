@@ -1,0 +1,11 @@
+{
+  "pid": 5589,
+  "start_ticks": "17347",
+  "batch": "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3",
+  "command": [
+    "python",
+    "benchmarks/run_raem_preexperiments.py",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3",
+    "--resume"
+  ]
+}

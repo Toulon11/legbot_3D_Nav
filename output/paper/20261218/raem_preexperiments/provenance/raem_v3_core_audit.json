@@ -1,0 +1,41 @@
+[
+  {
+    "method": "TARE",
+    "boundary": "native_core_v1",
+    "passed": true,
+    "identical_source_files": 36,
+    "reviewed_output_wiring_files": [
+      "src/sensor_coverage_planner/sensor_coverage_planner_ground.cpp"
+    ],
+    "upstream_commit": "44500592b86138257273e0cab264e6a847ccefc7",
+    "source_digest": "509b4a3bd6346cbd3a05e980089e65081a94696cc4de56f733af89baf0e5e291",
+    "reviewed_patch_sha256": "27d519f319ede15d7bacdc291e140e409edd5958ce4bb287bb1a32bfd0900a70",
+    "caveat": "Native sensor assumptions retained; common EGO execution and disclosed native parameter configuration are adaptations."
+  },
+  {
+    "method": "FAEL",
+    "boundary": "native_core_v1",
+    "passed": true,
+    "identical_source_files": 26,
+    "reviewed_output_wiring_files": [
+      "src/topo_planner/topo_planner.cpp"
+    ],
+    "upstream_commit": "a180b4129efe8fa3b27e877cb3417d1189b622ee",
+    "source_digest": "4ead56012c7f79e65d84caeba27b927465e3c2c8b0adc9f13fd6bccd34166907",
+    "reviewed_patch_sha256": "2eba5a2c1923c21cd83772d262134268a7c91c40ba0a9b508ae8646696da7f20",
+    "caveat": "Native sensor assumptions retained; common EGO execution and disclosed native parameter configuration are adaptations."
+  },
+  {
+    "method": "HPHS",
+    "boundary": "native_core_v1",
+    "passed": true,
+    "identical_source_files": 2,
+    "reviewed_output_wiring_files": [
+      "scripts/explorer.py"
+    ],
+    "upstream_commit": "62914f8771af7588ed538a341e57c593e707ebde",
+    "source_digest": "9824542ad8c08e7882e3eee902f60da75725b4f18b85c905778c43e118d492cf",
+    "reviewed_patch_sha256": "344a28ade502620a39c07da24ce7b0bccc0d49f09038db59e5cfc11315f3c6e5",
+    "caveat": "Native sensor assumptions retained; common EGO execution and disclosed native parameter configuration are adaptations."
+  }
+]

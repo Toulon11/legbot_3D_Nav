@@ -1,0 +1,9 @@
+{
+  "verified_at": "2026-12-19T22:39:48",
+  "table_pdf_page": 29,
+  "valid_measured_trials": 40,
+  "repetitions_per_group": 5,
+  "original_measurements_unchanged": true,
+  "pdf_sha256": "4cfd682aef826fe2442dabb6f7235e77968fadd697bfddae41648da4b727786e",
+  "layout": "One RAEM-style grouped table; source tables XII/XIII combined; no overflow or missing references."
+}

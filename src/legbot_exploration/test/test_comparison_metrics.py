@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 import numpy as np
-from legbot_exploration.comparison_metrics import ComparisonTrial, SensorPairs, load_protocol, digest, parameter_audit
+from legbot_exploration.comparison_metrics import ComparisonTrial, SensorPairs, load_protocol, digest, protocol_digest, parameter_audit
 from legbot_exploration.benchmark_metrics import ExperimentMetrics, ResultWriter
 
 PROTOCOL=Path(__file__).resolve().parents[2]/'legbot_scan_bringup/config/paper_benchmark.json'
@@ -27,6 +27,14 @@ class ComparisonTest(unittest.TestCase):
         p=copy.deepcopy(self.p);p['sensor_min_range']=p['sensor_max_range']
         f=Path(self.tmp.name)/'bad.json';f.write_text(json.dumps(p))
         with self.assertRaises(ValueError):load_protocol(f)
+
+    def test_repetitions_and_paired_seeds_do_not_split_condition_groups(self):
+        p=copy.deepcopy(self.p);q=copy.deepcopy(self.p)
+        p.update(trial_id=1,random_seed=17,random_seed_schedule=[17,23])
+        q.update(trial_id=2,random_seed=23,random_seed_schedule=[17,23])
+        self.assertEqual(protocol_digest(p),protocol_digest(q))
+        q['sensor_max_range']+=1
+        self.assertNotEqual(protocol_digest(p),protocol_digest(q))
 
     def test_parameter_audit_keeps_pct_and_scan_resolution_independent(self):
         p=self.p
@@ -103,11 +111,26 @@ class ComparisonTest(unittest.TestCase):
         t.observe('ground',1,self.xyz,[-1,0,1],1)
         for i,floor in enumerate(self.p['floors']):t.odometry([0,0,floor['height']+.32],i+1,i+1)
         home=np.asarray(self.p['spawn_ground'])+[0,0,.32]
+        t.mark_return_start(6)
         t.odometry(home,6,6,speed=.2);self.assertFalse(t.home)
         for i in (7,8,9):t.odometry(home,i,i,speed=0,angular_speed=0)
         self.assertTrue(t.home);t.finish(9,9)
         self.assertTrue(t.summary()['success']);self.assertEqual(t.summary()['elapsed_sim_seconds'],9)
         self.assertEqual(t.summary()['coverage_threshold_sim_seconds']['0.95'],1)
+
+    def test_return_does_not_require_visiting_every_floor(self):
+        t=self.trial;t.start(0,0)
+        t.odometry([0,0,.32],.1,.1)
+        home=np.asarray(self.p['spawn_ground'])+[0,0,.32]
+        for i in (1,2,3):t.odometry(home,i,i,speed=0,angular_speed=0)
+        self.assertFalse(t.home,'initial stationary spawn is not a return attempt')
+        t.mark_return_start(4)
+        for i in (4,5,6,7):t.odometry(home,i,i,speed=0,angular_speed=0)
+        self.assertTrue(t.home)
+        t.finish(7,7);r=t.summary()
+        self.assertTrue(r['return_attempted'])
+        self.assertEqual(sum(f['visited'] for f in r['floors']),1)
+        self.assertFalse(r['success'],'return alone cannot imply complete exploration')
 
     def test_missing_sensor_or_clock_reset_invalidates_measurement(self):
         t=self.trial;t.start(5,5);t.observe('main',6,self.xyz,[-1,0,1],6)

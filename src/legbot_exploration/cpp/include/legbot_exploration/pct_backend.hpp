@@ -91,6 +91,7 @@ struct PctFrontiers {
   std::string observer_progress="[]";
   bool support_query_pending=false;
   bool support_progress_only=false;
+  std::optional<XY> platform_floor;
   std::size_t query_checked_clusters=0;
   double observer_prepare_ms=0.,observer_geometry_ms=0.,observer_visibility_ms=0.;
   bool observer_batch_prepared=false;
@@ -212,7 +213,8 @@ class PctBackend {
                         std::optional<XY> platform_floor=std::nullopt,
                         std::optional<FloorViewLimits> floor_selection=std::nullopt,
                         std::optional<double> stair_heading=std::nullopt,bool seek_ascent=false,
-                        const std::vector<std::uint64_t> &excluded_clusters={},bool nearby_review=false);
+                        const std::vector<std::uint64_t> &excluded_clusters={},bool nearby_review=false,
+                        bool connected_platform=false);
   bool complete_observation(std::uint64_t version,const PctFrontier &frontier,const Point &point);
   bool refresh_frontier_displays(std::uint64_t version,std::vector<PctFrontier> &clusters);
   std::vector<Point> recovery_targets(std::uint64_t version, const Point &start);

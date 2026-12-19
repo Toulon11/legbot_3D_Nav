@@ -1,0 +1,29 @@
+{
+  "destination": "/home/likai/Desktop/论文撰写/中文初稿",
+  "files": [
+    "main.tex",
+    "main.pdf",
+    "main.aux",
+    "main.log",
+    "sections/abstract.tex",
+    "sections/experiments.tex",
+    "写作说明.txt",
+    "编译验证.json",
+    "实验数据核对记录.json",
+    "experiments/voxel_diagnostic_curve.csv",
+    "experiments/trial_v15_excerpt.json",
+    "experiments/export_v15.py",
+    "experiments/v15_floor_rows.tex",
+    "experiments/derived_values.json",
+    "experiments/ground_curve.csv",
+    "experiments/v15_values.tex",
+    "experiments/v15_timing_rows.tex",
+    "figures/experiment_ground_coverage.pdf",
+    "figures/experiment_ground_coverage.svg",
+    "figures/experiment_voxel_diagnostic.svg",
+    "figures/experiment_ground_coverage.png",
+    "figures/experiment_voxel_diagnostic.pdf",
+    "figures/experiment_voxel_diagnostic.png"
+  ],
+  "pdf_sha256": "3e610e06f6444f982fca0975b2a26adbf7b435ffbae98d285d77b75731ee4990"
+}

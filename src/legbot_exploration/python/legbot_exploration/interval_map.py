@@ -60,6 +60,8 @@ class IntervalLayerMap(FixedLayerMap):
         self._native_column_inputs={}
         self._native_query_type=None
         self.query_batch_stats={}
+        from .surface_retirement import SurfaceRetirement
+        self.surface_retirement=SurfaceRetirement()
         self._ray_kernel=trace_free_columns
         self._ray_batch_enabled=kwargs.get('native_updates',True)
         if kwargs.get('native_updates',True):
@@ -255,7 +257,12 @@ class IntervalLayerMap(FixedLayerMap):
                     self._top_observed[xy]=h
                     walls=self.columns[xy]._obstacle_samples
                     if walls and previous<walls[-1][1]<=h:self.dirty.add(xy)
-        return count
+        if sensor_origin is not None and len(points) and s.reliable_observation_range>0:
+            import time
+            started=time.perf_counter()
+            self.surface_retirement.observe(self,points,rays,origin)
+            self.surface_retirement.last_ms=1000*(time.perf_counter()-started)
+        return self.surface_records
 
     def indices_array(self, points):
         s=self.settings
@@ -312,17 +319,31 @@ class IntervalLayerMap(FixedLayerMap):
                 nodes[k]=node
                 trusted[support.id]=g
             def support_evidence(ground):
-                support=endpoint(ground)
-                previous=trusted.get(support.id,math.nan)
-                confirmed=(math.isfinite(previous) and
-                           abs(previous-ground)<=s.surface_noise_tolerance+1e-7)
                 # Free rays through this column prove headroom, not a hit on
                 # its lower surface. Only that surface's own return from
                 # above may establish new support provenance. Every return
                 # still participates in the ordered occupied intervals.
-                hit=support.support_hit_z
-                direct=(hit is not None and abs(hit-ground)<=s.surface_noise_tolerance+1e-7)
-                return confirmed,direct,support
+                # A raw span's highest endpoint can be an underside-only
+                # noise group. Do not let that group mask a measured upper
+                # face within the SAME existing surface-noise tolerance.
+                # Record means can be one noise band away from their hits.
+                pad=s.surface_noise_tolerance+1e-7
+                lo=bisect_left(heights,ground-2*pad)
+                hi=bisect_right(heights,ground+2*pad)
+                matches=[]
+                for support in records[lo:hi]:
+                    previous=trusted.get(support.id,math.nan)
+                    confirmed=math.isfinite(previous) and abs(previous-ground)<=pad
+                    hit=support.support_hit_z
+                    direct=hit is not None and abs(hit-ground)<=pad
+                    if confirmed or direct:
+                        distance=abs((previous if confirmed else hit)-ground)
+                        matches.append((not confirmed,distance,support.id,
+                                        confirmed,direct,support))
+                if matches:
+                    _,_,_,confirmed,direct,support=min(matches,key=lambda item:item[:3])
+                    return confirmed,direct,support
+                return False,False,endpoint(ground)
             # Linear scan of ordered occupied spans. Only internal spaces
             # with sufficient clearance receive navigation nodes.
             for (_,ground),(ceiling,_) in zip(walls,walls[1:]):
@@ -417,6 +438,9 @@ class IntervalLayerMap(FixedLayerMap):
             interval_nodes=self._interval_node_count,pending_open_intervals=len(self._pending_open),
             pending_ground_intervals=self._pending_ground_count,
             free_evidence_columns=len(self._free_columns),
+            retired_underside_records=self.surface_retirement.retired,
+            underside_conflict_candidates=self.surface_retirement.last_candidates,
+            surface_retirement_ms=self.surface_retirement.last_ms,
             column_continuity_threshold=self.settings.column_continuity_threshold,
             node_height_kind='per_column_interval_midpoint')
         self.stats['query_address_spacing']=self.settings.slice_dh

@@ -90,7 +90,7 @@ void ExplorationController::on_forwarded_request(const scan_planner::msg::GoalRe
 }
 
 void ExplorationController::on_raw_occupancy(const sensor_msgs::msg::PointCloud2 &msg) {
-  if (read_occupancy_points(msg, raw_obstacles_))
+  if (read_occupancy_points(msg, raw_obstacles_,nullptr,options_.raw_projection_resolution_))
     raw_occupancy_wall_ = wall_now();
 }
 
@@ -570,7 +570,7 @@ void ExplorationController::on_base(const nav_msgs::msg::Odometry &msg) {
 }
 
 bool ExplorationController::read_occupancy_points(const sensor_msgs::msg::PointCloud2 &msg,
-    std::vector<XY> &output, std::vector<Point> *nearby) {
+    std::vector<XY> &output, std::vector<Point> *nearby,double raw_resolution) {
   // 只有表达式为真，才执行下面缩进或花括号内的代码。
   if (msg.header.frame_id != options_.frame_id_ || !base_) return false;
   bool x_found = false, y_found = false, z_found = false;
@@ -594,7 +594,11 @@ bool ExplorationController::read_occupancy_points(const sensor_msgs::msg::PointC
   for (std::size_t i = 0; i < total; ++i, ++x, ++y, ++z) {
     // 过滤包含无穷大或 NaN 的无效坐标。
     if (std::isfinite(*x) && std::isfinite(*y) && std::isfinite(*z) &&
-        std::abs(*z - (*base_)[2]) <= options_.occupancy_height_tolerance_) {
+        // EGO checks z-index +/-1. Every such raw voxel center lies
+        // within 1.5 resolutions of the query; two resolutions conservatively
+        // contain that stencil for every grid phase. A floor below that body
+        // stencil must not turn into a 2D wall. Support is checked separately.
+        std::abs(*z - (*base_)[2]) <= (raw_resolution>0.?2.*raw_resolution:options_.occupancy_height_tolerance_)) {
       // 把本次结果放入容器，供下一轮处理。
       output.push_back({*x, *y});
       if(nearby && std::hypot(*x-(*base_)[0],*y-(*base_)[1])<1.)
@@ -1306,6 +1310,15 @@ void ExplorationController::on_scan_failure(const std_msgs::msg::String &msg) {
         return (ch >= 'a' && ch <= 'z') || ch == '_' || ch == ':';
       })) return;
   if (!active_->stamp) {
+    if(stamp==active_->input_stamp) {
+      // A backend may reject the atomic input before it ever forwards an
+      // admitted request (busy, stale pose, invalid tolerance). This exact
+      // input identity is already ours; waiting for admission after terminal
+      // rejection would leave the transaction active forever.
+      pending_scan_failure_=std::make_pair(stamp,reason);
+      bind_scan_goal(stamp);
+      return;
+    }
     pending_scan_failure_ = std::make_pair(stamp, reason);
     return;
   }
@@ -1742,7 +1755,7 @@ bool ExplorationController::handle_observation(double current) {
     if(!view.ready) {end_observation(view.reason=="frontier_resolved",view.reason,!view.floor_attempt.empty()&&view.floor_attempt!="untracked");return true;}
     task.center=view.yaw;task.initialized=true;task.headings={task.center};
     if(!directional && !policy_.cross_task_.engaged() && view.side_yaw)task.headings.push_back(*view.side_yaw);
-    shared_layer_->pct->observation_task(shared_layer_->current_version.load(),"arm",task.frontier.id,*base_,*base_yaw_);
+    shared_layer_->pct->observation_task(shared_layer_->current_version.load(),"arm_scan",task.frontier.id,*base_,*base_yaw_);
   }
   scan_planner::msg::ObservationRequest request;request.header.frame_id=options_.frame_id_;request.header.stamp=clock_->now();
   request.request_id=std::max<std::uint64_t>(1,stamp_ns(request.header.stamp));

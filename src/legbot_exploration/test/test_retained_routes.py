@@ -16,6 +16,16 @@ class RetainedRoutesTest(unittest.TestCase):
         a.integrate(points.tobytes());a.prepare(b'',1)
         return a
 
+    def test_complete_route_preserves_native_start_cell_for_offgrid_body(self):
+        a=self.fixture();start=(-.73,.03,.32);target=(.7,.5,.32)
+        reason,path,_=a.plan_navigation(b'',1,start,target,{'allow_partial':False})
+        self.assertEqual(reason,'ok')
+        anchor=a.map.position((0,*a.map.indices(start)))
+        # Native A* does not export the start vertex. The adapter must restore
+        # it, or the body is connected diagonally straight to the next vertex.
+        np.testing.assert_allclose(path[0][:2],anchor,atol=1e-7)
+        self.assertTrue(a.route_ready(b'',1,start,path),a.route_validation_reason)
+
     def test_cached_geometry_and_actual_connection_are_checked_without_astar(self):
         a=self.fixture();start=(-.7,0.,.32);target=(.7,0.,.32)
         reason,path,_=a.plan_navigation(b'',1,start,target)

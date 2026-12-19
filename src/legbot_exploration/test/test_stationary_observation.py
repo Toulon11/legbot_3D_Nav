@@ -42,6 +42,54 @@ def dispatched(m,keys):
 
 
 class StationaryObservationTest(unittest.TestCase):
+    def test_owned_scan_uses_measured_G_when_body_height_varies(self):
+        m=room();a,cid=dispatched(m,members(m));self.addCleanup(a.close)
+        ready=a.observation_task(b'',1,'begin_floor',cid,(0.,0.,.42),0.,0.)
+        self.assertTrue(ready['ready'],ready)
+        self.assertTrue(a.observation_task(b'',1,'arm_scan',cid,(0.,0.,.45),0.,0.)['ready'])
+        self.assertAlmostEqual(m.frontier_index.observation_model.task['point'][2],.1,places=6)
+
+    def test_owned_scan_baselines_requested_heading_before_turn_not_initial_yaw(self):
+        import numpy as np
+        m=room(holes=((-13,0),));keys=members(m,(-13,0))
+        a=OnlinePct(str(PCT));a.map=m;a.prepare(b'',1);self.addCleanup(a.close)
+        index=m.frontier_index;cid=index.task_id(next(iter(keys)))
+        index.floor_query_members[cid]=keys
+        index.floor_query=(FLOOR,lambda key:True,True,0,2,False)
+        index.floor_query_local=True
+        pose=(0.,0.,.42)
+        self.assertTrue(a.observation_task(b'',1,'floor_attempt',cid,pose,np.pi,0.)['ready'])
+        begin=a.observation_task(b'',1,'begin_floor',cid,pose,0.,0.)
+        self.assertTrue(begin['ready'],begin)
+        self.assertAlmostEqual(abs(begin['yaw']),np.pi)
+        self.assertTrue(a.observation_task(b'',1,'arm_scan',cid,pose,0.,0.)['ready'])
+        model=index.observation_model
+        self.assertTrue(model.task['floor_view'][1],
+                        'the starting heading faces away, but the requested view needs a baseline')
+        self.assertEqual(model.task['view_yaws'],[begin['yaw']])
+        m.integrate([(-1.3,0.,.1)]*3,sensor_origin=(0.,0.,.42));m.build()
+        result=a.observation_task(b'',2,'finish',cid,pose,np.pi,0.)
+        self.assertGreater(result['covered_frontier_cells'],0,result)
+        self.assertGreater(result['resolved_frontier_cells'],0,result)
+
+    def test_unseen_new_members_do_not_reopen_a_failed_visible_station(self):
+        m=room(holes=((13,0),(-13,0)))
+        visible=members(m,(13,0));hidden=members(m,(-13,0))
+        a,cid=dispatched(m,visible|hidden);self.addCleanup(a.close)
+        index=m.frontier_index;model=index.observation_model;pose=(0.,0.,.42)
+        attempt=model.floor_attempt
+        self.assertTrue(attempt.members)
+        self.assertFalse(set(attempt.members)&hidden)
+        self.assertTrue(a.observation_task(b'',1,'floor_preview_attempt',cid,pose,0.,0.)['ready'])
+        index.settle_floor_attempt(attempt,True,BASE,
+                                 failure_reason='frontier_outside_lidar_view')
+        # The full component has an untried member; this exact view does not.
+        self.assertFalse(index.failed_floor_stance(visible|hidden,BASE))
+        for operation in ('floor_view_available','validate_fast_view','floor_attempt'):
+            result=a.observation_task(b'',1,operation,cid,pose,0.,0.)
+            self.assertFalse(result['ready'],(operation,result))
+            self.assertEqual(result['reason'],'failed_observation_station')
+
     def test_execution_retry_retains_only_the_same_dispatched_view_scope(self):
         m=room();keys=members(m);a,cid=dispatched(m,keys);self.addCleanup(a.close)
         index=m.frontier_index;pose=(0.,0.,.42)

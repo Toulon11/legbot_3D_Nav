@@ -1,0 +1,2 @@
+PASS immediate validated dispatch despite unresolved observer; no intervening discovery
+PASS distance-band native route comparison; Distance band selected reason=first_acceptable_complete_route converged=false cluster=33554433 proposal=2 predicted=1.487 length=1.607 cells=3 band=0 upper=2.487 partial=false clusters=2 cached=1 compute_ms=319.7 wait_ms=869.9

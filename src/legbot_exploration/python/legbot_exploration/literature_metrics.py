@@ -3,7 +3,36 @@ import math
 from collections import Counter
 import numpy as np
 
-MEASUREMENT_SCHEMA='exploration_pct_literature_v1'
+MEASUREMENT_SCHEMA='public_ray_voxel_surface_and_ground_v3_return_attempt'
+
+
+def mission_outcomes(comparison,voxel,protocol):
+    """Strict exploration-before-return success, independent of final coverage.
+
+    No phase declaration means no demonstrated completed exploration phase.
+    A return attempt may succeed after visiting only a subset of the floors;
+    it does not make that partial exploration a full mission success.
+    """
+    phase=comparison.get('exploration_phase') or {}
+    phase3d=voxel.get('exploration_phase') or {}
+    floors={f['name'] for f in protocol['floors']}
+    visited=set(phase.get('physically_visited_floors',[]))
+    floor_cover=phase.get('floor_coverage_ratio',{})
+    threshold=protocol['success_coverage_ratio']
+    per_floor={name:bool(name in visited and floor_cover.get(name) is not None and
+        floor_cover[name]+1e-12>=threshold) for name in sorted(floors)}
+    valid=bool(comparison.get('measurement_valid') and voxel.get('measurement_valid') and
+        phase3d.get('sensor_window_valid'))
+    coverage=phase3d.get('coverage_ratio')
+    explored=bool(valid and floors<=visited and coverage is not None and coverage+1e-12>=threshold)
+    returned=bool(comparison.get('return_attempted') and comparison.get('returned_home'))
+    return_ok=returned or not protocol['return_home']
+    finalized=comparison.get('finalized',False)
+    return dict(exploration_3d_success=explored if finalized else None,
+        per_floor_exploration_success=per_floor if finalized else None,
+        return_attempted=comparison.get('return_attempted',False),
+        return_success=returned if finalized else None,
+        strict_task_success=bool(explored and all(per_floor.values()) and return_ok) if finalized else None)
 
 
 def statistics(values):

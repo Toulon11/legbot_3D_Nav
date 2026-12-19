@@ -1,0 +1,32 @@
+\subsection{实验场景与分层结构}
+\label{subsec:benchmark_scenes}
+参照RAEM的场景说明方式\cite{yuan2026raem}，本文分别设置单层圆柱--拱门场景和四层建筑场景。两个场景使用不同的固定几何参考；场景信息见表~\ref{tab:benchmark_scenes}，静态分层布局见图~\ref{fig:benchmark_scene_layouts}。图中保留世界坐标与楼层高程，使结构差异、层间连接及固定起点能够与后续量化结果对应。
+
+单层场景采用项目内的\path{ExplorationFlatCentered.sdf}。原始\path{ExplorationFlat.sdf}由SDF几何原语定义，包含有限平面、四面边界墙、30根不同尺寸的圆柱及3组拱门。居中版本将全部场景模型和出生点共同平移$(16,0,0)\,\mathrm m$，相对几何、碰撞尺寸与距离不变。这一变换将实验区域置于共同局部执行地图的坐标范围内，不改变探索算法或安全阈值。该场景用于观察单层分散障碍绕行、拱门遮挡、站位选择与返航表现；拱门具有竖向几何，但没有第二个任务楼层，不用于说明跨层能力。
+
+四层场景采用\path{BuildingCrossLayerTest.sdf}，通过\texttt{model://Building}加载\path{Building.dae}。网格与公开\texttt{legbot-3d-navi}工程提交\texttt{c68b8a1}中的同名文件逐字节一致\footnote{公开副本：\url{https://github.com/atom-1024/legbot-3d-navi}；路径\path{src/unitree_guide/unitree_ros/unitree_gazebo/models/Building.dae}。网格SHA-256为\texttt{40656559}开头的已归档校验值；完整哈希与几何依赖见实验清单。该副本不能证明原始模型作者或RAEM场景资产身份。}；原始模型作者尚未确认。本文另行设置有限地面、边界墙和楼体世界平移$(-1.45,0,0)\,\mathrm m$，模型内部链接还包含约$-0.10\,\mathrm m$的Z偏置。楼体网格经节点变换后的包围尺寸约为$18.43\times17.94\times7.16\,\mathrm m$。不同楼层的平面轮廓、隔断和侧边楼梯并不相同，楼梯、平台边缘与墙柱形成不同的支撑及遮挡关系；该场景用于检查逐层探索、层间连接和跨层后的返航。两个场景均不标作标准公开数据集，也不视为RAEM原始场景的复现。
+
+\begin{table*}[!t]
+\caption{两个仿真场景的几何与固定出生设置}
+\label{tab:benchmark_scenes}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.4}\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}p{.09\textwidth}p{.11\textwidth}p{.20\textwidth}p{.23\textwidth}p{.19\textwidth}p{.08\textwidth}@{}}
+\hline
+场景 & 地面范围（m） & 完整碰撞几何包围尺寸（m） & 楼层与名义地面高程（m） & 出生地面点（m） & 初始偏航 \\
+\hline
+\shortstack[l]{单层\\圆柱--拱门} & $32\times32$ & $32.20\times32.20\times2.40$ & 1层；$z=0$；无层间高差 & $(-11,6,0)$ & $0^\circ$ \\
+四层建筑 & $22\times23$ & $22.00\times23.00\times7.27$ & 4层；$z=0,1.46,2.96,4.43$；相邻高差$1.46,1.50,1.47$ & $(-6.75,9.60,0)$ & $-90^\circ$ \\
+\hline
+\end{tabular}
+\par\smallskip
+\parbox{\textwidth}{\scriptsize
+尺寸由实际实验资产中的碰撞几何计算，包含SDF及网格节点变换。完整包围盒计入边界墙、地下地面厚度等：四层场景世界Z范围约为$[-0.20,7.07]\,\mathrm m$；楼体网格自身尺寸另见正文。名义地面高程取冻结评测协议，不等同于屋顶高度或模型总高。坐标均为Gazebo世界坐标，出生点亦为独立返航目标；仿真插入时两场景的机身Z初值均为$0.50\,\mathrm m$，不将其写作地面高程。}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/benchmark_scene_layouts.pdf}
+\caption{单层场景及四层建筑的分层几何布局。(a)单层圆柱--拱门场景；(b)--(e)建筑一至四楼。灰色为名义地面附近的朝上水平几何面，深色为地面高程上方$0.35\,\mathrm m$处的碰撞几何截线，橙色为相邻楼层之间的朝上水平构件投影（含台阶和栏顶等）；红星与箭头表示固定起点/返航点及初始朝向。建筑各层采用相同XY坐标范围。图由冻结实验资产的静态碰撞三角面生成，属于几何说明图，不是在线建图、覆盖结果、真实行走轨迹或可通行性证明；图中未对橙色构件作可站立判定。}
+\label{fig:benchmark_scene_layouts}
+\end{figure*}

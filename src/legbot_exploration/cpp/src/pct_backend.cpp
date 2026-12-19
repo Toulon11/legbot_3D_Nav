@@ -596,7 +596,7 @@ PctFrontiers PctBackend::frontiers(std::uint64_t version,const Point &base,doubl
     std::optional<XY> floor,bool geometry_only,std::optional<XY> platform_floor,
     std::optional<FloorViewLimits> floor_selection,
     std::optional<double> stair_heading,bool seek_ascent,
-    const std::vector<std::uint64_t> &excluded_clusters,bool nearby_review) {
+    const std::vector<std::uint64_t> &excluded_clusters,bool nearby_review,bool connected_platform) {
   PctFrontiers out;
   Gil gil;
   try {
@@ -615,10 +615,11 @@ PctFrontiers PctBackend::frontiers(std::uint64_t version,const Point &base,doubl
     Object excluded(PyList_New(excluded_clusters.size()));
     for(std::size_t i=0;i<excluded_clusters.size();++i)
       PyList_SET_ITEM(excluded.p,i,PyLong_FromUnsignedLongLong(excluded_clusters[i]));
-    Object answer(PyObject_CallMethod(impl_->backend,"frontiers","OK(ddd)dOdOOOOOOOOOO",buffer.p,
+    Object answer(PyObject_CallMethod(impl_->backend,"frontiers","OK(ddd)dOdOOOOOOOOOOO",buffer.p,
         static_cast<unsigned long long>(version),base[0],base[1],base[2],minimum_distance,
         bounds.p,query_budget,forward.p,floor_scope.p,geometry_only?Py_True:Py_False,platform.p,selection.p,heading.p,
-        seek_ascent?Py_True:Py_False,review.p,excluded.p,nearby_review?Py_True:Py_False));
+        seek_ascent?Py_True:Py_False,review.p,excluded.p,nearby_review?Py_True:Py_False,
+        connected_platform?Py_True:Py_False));
     if(!answer.p) throw std::runtime_error(python_error());
     const auto conversion_started=std::chrono::steady_clock::now();
     const auto field=[](PyObject *dict,const char *key)->PyObject* {
@@ -644,6 +645,15 @@ PctFrontiers PctBackend::frontiers(std::uint64_t version,const Point &base,doubl
     };
     out.extraction_ms=PyFloat_AsDouble(field(answer.p,"extraction_ms"));
     out.version=count(answer.p,"version");
+    if(auto *band=PyDict_GetItemString(answer.p,"platform_floor");band && band!=Py_None) {
+      if(!PySequence_Check(band) || PySequence_Size(band)!=2)
+        throw std::runtime_error("invalid platform observation band");
+      Object height(PySequence_GetItem(band,0)),tolerance(PySequence_GetItem(band,1));
+      XY values{PyFloat_AsDouble(height.p),PyFloat_AsDouble(tolerance.p)};
+      if(PyErr_Occurred() || !std::isfinite(values[0]) || !std::isfinite(values[1]) || values[1]<0.)
+        throw std::runtime_error("invalid platform observation band");
+      out.platform_floor=values;
+    }
     out.frontier_cells=count(answer.p,"frontier_cells");
     out.known_surface_cells=count(answer.p,"known_surface_cells");
     out.safe_cells=count(answer.p,"safe_cells");

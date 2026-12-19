@@ -1,0 +1,43 @@
+.................
+----------------------------------------------------------------------
+Ran 17 tests in 3.024s
+
+OK
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 0.902000 ms
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 1.152000 ms
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 3.510000 ms
+Diagonal heuristic is used
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 0.296000 ms
+start searching
+path found, time elapsed: 0.004000 ms
+Diagonal heuristic is used
+Diagonal heuristic is used
+Diagonal heuristic is used
+Diagonal heuristic is used
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 0.290000 ms
+Diagonal heuristic is used
+Diagonal heuristic is used
+Diagonal heuristic is used
+Diagonal heuristic is used
+start searching
+path not found
+, time elapsed: 8.560000 ms
+Diagonal heuristic is used
+start searching
+path not found
+, time elapsed: 31.575000 ms
+Diagonal heuristic is used
+start searching
+path not found
+, time elapsed: 16.098000 ms
+Diagonal heuristic is used

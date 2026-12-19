@@ -1,0 +1,21 @@
+{
+  "upstream_commit": "44500592b86138257273e0cab264e6a847ccefc7",
+  "patch_sha256": "c6f9a29c1682f1045cfe475cecb4afc572d6018140e4f0ece5b10907e6decea2",
+  "stage": "interface_validation",
+  "scope": "physical_single45_sensor_and_native_stopped_feedback",
+  "candidate_heading_assumption": "current-to-candidate bearing; no yaw decision added to native TARE",
+  "pending": [
+    "sensor model synthetic and live qualification",
+    "complete exploration and return trial"
+  ],
+  "files": {
+    "include/utils/benchmark_sensor_model.hpp": "3f503926b592658b45255f3a6ad3d295ded8eaf2a9025310a99ef095a5b4e291",
+    "include/lidar_model/lidar_model.h": "1939b712fb5c29cc9b1cddb10d319797e6f0044da74a641dedc27aa241d8ae3b",
+    "src/utils/misc_utils.cpp": "8b16a9498caba529b20c151b3fd7a340c32e220e97027716bdd6dce660146090",
+    "src/viewpoint_manager/viewpoint_manager.cpp": "b49c6dea33418533ab827cdd672f615f43760f7c570bd1d16801efafc6a16b9b",
+    "src/planning_env/planning_env.cpp": "878d17c644b79ee352135163e0544ed692f2f3e6f60501c1483393f8a25d19e3",
+    "src/sensor_coverage_planner/sensor_coverage_planner_ground.cpp": "14a1460a3e364fea10908ceb4fdcd05c69b28b28af30aec18d4fa071d6e13efe",
+    "include/planning_env/planning_env.h": "e56f1e36375a4e8602589841ba3b4e44d61085f35a73f0ef76573bfe62b1562d",
+    "include/rolling_occupancy_grid/rolling_occupancy_grid.h": "5afadff5e5a0e08a763f8c2b271bfbede77e194ac091e2c3a9f6f6411b9b2a11"
+  }
+}

@@ -29,9 +29,12 @@ find_package(ament_index_cpp REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter Development)
 find_package(pybind11 REQUIRED)
 pybind11_add_module(_legbot_layer_kernels cpp/src/layer_kernels.cpp)
+pybind11_add_module(_legbot_voxel_eval cpp/src/voxel_evaluation.cpp)
+target_compile_features(_legbot_voxel_eval PRIVATE cxx_std_17)
 target_compile_features(_legbot_layer_kernels PRIVATE cxx_std_17)
 ament_get_python_install_dir(PYTHON_INSTALL_DIR)
 install(TARGETS _legbot_layer_kernels LIBRARY DESTINATION "${PYTHON_INSTALL_DIR}")
+install(TARGETS _legbot_voxel_eval LIBRARY DESTINATION "${PYTHON_INSTALL_DIR}")
 add_library(exploration_pct_backend STATIC cpp/src/pct_backend.cpp)
 target_include_directories(exploration_pct_backend PUBLIC cpp/include)
 target_compile_features(exploration_pct_backend PUBLIC cxx_std_17)
@@ -101,6 +104,14 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --first-acceptable)
   add_test(NAME exploration_first_acceptable_retry_ros COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --first-acceptable-retry)
+  add_test(NAME exploration_cached_station_revalidation_ros COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --first-acceptable)
+  set_tests_properties(exploration_cached_station_revalidation_ros PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
+    ENVIRONMENT "EXPLORATION_TEST_REJECT_CACHED_STATION=1;PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
+  add_test(NAME exploration_cached_geometry_revalidation_ros COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --first-acceptable)
+  set_tests_properties(exploration_cached_geometry_revalidation_ros PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
+    ENVIRONMENT "EXPLORATION_TEST_REJECT_CACHED_GEOMETRY=1;PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
   add_test(NAME exploration_observer_reopen_ros COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --first-acceptable)
   set_tests_properties(exploration_observer_reopen_ros PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
@@ -156,6 +167,21 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_stationary_observation.py)
   set_tests_properties(exploration_stationary_observation PROPERTIES TIMEOUT 60
     ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:_legbot_layer_kernels>:${CMAKE_CURRENT_SOURCE_DIR}/python:$ENV{PYTHONPATH}")
+  add_test(NAME exploration_ascent_observer_ros COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_ascent_observer_ros.py $<TARGET_FILE:combined_exploration_cpp>)
+  add_test(NAME exploration_ascent_observer_exhausted_ros COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_ascent_observer_ros.py $<TARGET_FILE:combined_exploration_cpp> --exhausted)
+  add_test(NAME exploration_platform_observer_settlement_ros COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_ascent_observer_ros.py $<TARGET_FILE:combined_exploration_cpp> --settle)
+  add_test(NAME exploration_platform_observer_rejected_ros COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_ascent_observer_ros.py $<TARGET_FILE:combined_exploration_cpp> --reject-route)
+  add_test(NAME exploration_platform_observer_warped_ros COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_ascent_observer_ros.py $<TARGET_FILE:combined_exploration_cpp> --warped)
+  set_tests_properties(exploration_ascent_observer_ros exploration_ascent_observer_exhausted_ros
+    exploration_platform_observer_settlement_ros exploration_platform_observer_rejected_ros
+    exploration_platform_observer_warped_ros PROPERTIES
+    TIMEOUT 45 RUN_SERIAL TRUE ENVIRONMENT
+    "PYTHONPATH=$<TARGET_FILE_DIR:_legbot_layer_kernels>:${CMAKE_CURRENT_SOURCE_DIR}/python:$ENV{PYTHONPATH}")
   add_test(NAME exploration_map_update_locality COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_map_update_locality.py)
   set_tests_properties(exploration_map_update_locality PROPERTIES TIMEOUT 90
@@ -178,9 +204,15 @@ if(BUILD_TESTING)
     "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_BINARY_DIR}:$ENV{PYTHONPATH}")
   add_test(NAME exploration_interval_mapping COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_interval_mapping.py)
+  add_test(NAME exploration_surface_retirement COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_surface_retirement.py)
+  set_tests_properties(exploration_surface_retirement PROPERTIES TIMEOUT 30
+    ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:_legbot_layer_kernels>:${CMAKE_CURRENT_SOURCE_DIR}/python:$ENV{PYTHONPATH}")
   add_test(NAME exploration_radar_height_frontiers COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_radar_height_frontiers.py)
-  set_tests_properties(exploration_interval_mapping exploration_radar_height_frontiers PROPERTIES TIMEOUT 90
+  add_test(NAME exploration_platform_evidence COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_platform_evidence.py)
+  set_tests_properties(exploration_interval_mapping exploration_radar_height_frontiers exploration_platform_evidence PROPERTIES TIMEOUT 90
     ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:_legbot_layer_kernels>:${CMAKE_CURRENT_SOURCE_DIR}/python:$ENV{PYTHONPATH}")
   add_test(NAME exploration_benchmark_surface_updates_ros COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_benchmark_recorder_ros.py --updates)
@@ -358,6 +390,18 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --floor-exploration)
   add_test(NAME exploration_pct_preserve_floor_on_tread COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --preserve-floor-on-tread)
+  add_test(NAME exploration_pct_same_floor_height_reference COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --same-floor-height-reference)
+  set_tests_properties(exploration_pct_same_floor_height_reference PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
+  add_test(NAME exploration_pct_same_floor_contact_reference COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --same-floor-contact-reference)
+  set_tests_properties(exploration_pct_same_floor_contact_reference PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
+  add_test(NAME exploration_pct_evidence_delegate_lifecycle COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --stair-gap-local-owner)
+  set_tests_properties(exploration_pct_evidence_delegate_lifecycle PROPERTIES TIMEOUT 75 RUN_SERIAL TRUE
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
   set_tests_properties(exploration_pct_preserve_floor_on_tread PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE
     ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/../../.pct_runtime:$ENV{PYTHONPATH};AMENT_PREFIX_PATH=${CMAKE_CURRENT_SOURCE_DIR}/../../install/pct_planner:$ENV{AMENT_PREFIX_PATH}")
   add_test(NAME exploration_pct_fast_floor COMMAND ${Python3_EXECUTABLE}
@@ -469,6 +513,9 @@ if(BUILD_TESTING)
   add_test(NAME exploration_pct_native_completion COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --native-completion)
   set_tests_properties(exploration_pct_native_completion PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE)
+  add_test(NAME exploration_pct_admission_rejection COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --admission-rejection)
+  set_tests_properties(exploration_pct_admission_rejection PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE)
   add_test(NAME exploration_pct_home_retry COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_pct_controller_ros.py $<TARGET_FILE:combined_exploration_cpp> --home-retry)
   add_test(NAME exploration_pct_home_progress COMMAND ${Python3_EXECUTABLE}
@@ -605,6 +652,25 @@ install(DIRECTORY config launch rviz DESTINATION share/${PROJECT_NAME}
 install(CODE "file(REMOVE
   \"\${CMAKE_INSTALL_PREFIX}/share/${PROJECT_NAME}/launch/paper_benchmark.launch.py\"
   \"\${CMAKE_INSTALL_PREFIX}/share/${PROJECT_NAME}/config/paper_benchmark.json\")")
-install(FILES requirements-pct.txt DESTINATION share/${PROJECT_NAME})
+install(FILES requirements-pct.txt requirements-evaluation.txt DESTINATION share/${PROJECT_NAME})
 # 完成 ament 包注册，让其他 ROS 2 包可以查找本包。
 ament_package()
+
+# Public 3D measurement regressions use the optional evaluation environment.
+if(BUILD_TESTING)
+  set(LEGBOT_EVALUATION_PYTHON "${CMAKE_CURRENT_SOURCE_DIR}/../../.venv-jazzy/bin/python")
+  if(NOT EXISTS "${LEGBOT_EVALUATION_PYTHON}")
+    set(LEGBOT_EVALUATION_PYTHON "${Python3_EXECUTABLE}")
+  endif()
+  add_test(NAME exploration_public_voxel_metrics COMMAND ${LEGBOT_EVALUATION_PYTHON}
+    -m pytest -q ${CMAKE_CURRENT_SOURCE_DIR}/test/test_voxel_evaluation.py
+      ${CMAKE_CURRENT_SOURCE_DIR}/test/test_evaluation_runtime.py
+      ${CMAKE_CURRENT_SOURCE_DIR}/test/test_reference_preparation.py
+      ${CMAKE_CURRENT_SOURCE_DIR}/test/test_voxel_settlement.py
+      ${CMAKE_CURRENT_SOURCE_DIR}/test/test_far_free_evidence.py)
+  add_test(NAME exploration_public_voxel_recorder_ros COMMAND ${LEGBOT_EVALUATION_PYTHON}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_voxel_recorder_ros.py)
+  set_tests_properties(exploration_public_voxel_metrics exploration_public_voxel_recorder_ros PROPERTIES
+    TIMEOUT 60 RUN_SERIAL TRUE
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python:$ENV{PYTHONPATH}")
+endif()

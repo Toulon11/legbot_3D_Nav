@@ -1,0 +1,76 @@
+% !TeX program = xelatex
+% XeLaTeX 使用 Unicode/OpenType 字体，不预加载传统 T1 字体编码。
+% IEEEtran 在加载阶段使用 ptm；为 Unicode 编译预先绑定工程内的字体。
+\DeclareFontFamily{TU}{ptm}{}
+\DeclareFontShape{TU}{ptm}{m}{n}{<->\UnicodeFontFile{fonts/texgyretermes-regular}{\UnicodeFontTeXLigatures}}{}
+\DeclareFontShape{TU}{ptm}{m}{it}{<->\UnicodeFontFile{fonts/texgyretermes-italic}{\UnicodeFontTeXLigatures}}{}
+\DeclareFontShape{TU}{ptm}{b}{n}{<->\UnicodeFontFile{fonts/texgyretermes-bold}{\UnicodeFontTeXLigatures}}{}
+\DeclareFontShape{TU}{ptm}{bx}{n}{<->\UnicodeFontFile{fonts/texgyretermes-bold}{\UnicodeFontTeXLigatures}}{}
+\DeclareFontShape{TU}{ptm}{b}{it}{<->\UnicodeFontFile{fonts/texgyretermes-bolditalic}{\UnicodeFontTeXLigatures}}{}
+\DeclareFontShape{TU}{ptm}{bx}{it}{<->\UnicodeFontFile{fonts/texgyretermes-bolditalic}{\UnicodeFontTeXLigatures}}{}
+\documentclass[journal]{IEEEtran}
+\usepackage[UTF8,fontset=none]{ctex}
+% 明确使用工程内的字体文件，避免按系统字体名称检索时触发联网下载。
+\setmainfont[
+  Path=fonts/,
+  BoldFont=texgyretermes-bold.otf,
+  ItalicFont=texgyretermes-italic.otf,
+  BoldItalicFont=texgyretermes-bolditalic.otf
+]{texgyretermes-regular.otf}
+\setCJKmainfont[
+  Path=fonts/,
+  Script=Default,
+  BoldFont=FandolSong-Bold.otf,
+  ItalicFont=FandolKai-Regular.otf,
+  BoldItalicFont=FandolKai-Regular.otf
+]{FandolSong-Regular.otf}
+\setCJKsansfont[Path=fonts/,Script=Default,BoldFont=FandolHei-Bold.otf]{FandolHei-Regular.otf}
+\setCJKmonofont[Path=fonts/,Script=Default]{FandolFang-Regular.otf}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{url}
+% 双栏方法图允许占据页顶较大区域；正文按自然行距排版。
+\setcounter{dbltopnumber}{3}
+\renewcommand{\dbltopfraction}{0.95}
+\renewcommand{\dblfloatpagefraction}{0.75}
+% IEEE 数字引用：排序并压缩连续编号。
+\usepackage[sort,compress]{cite}
+% 模板样式：两篇为[1], [2]；连续三篇及以上为[1]--[3]。
+\renewcommand{\citepunct}{], [}
+\renewcommand{\citedash}{]--[}
+\renewcommand{\abstractname}{摘要}
+\renewcommand{\IEEEkeywordsname}{关键词}
+\renewcommand{\refname}{参考文献}
+\begin{document}
+\raggedbottom
+\title{基于增量层析表征的\\四足机器人多楼层自主探索}
+% 作者与单位信息待确认，当前不填入占位姓名。
+\author{}
+\markboth{中文讨论稿，v0.8，2026年12月19日}{多楼层自主探索}
+\maketitle
+\begin{abstract}
+\input{sections/abstract}
+\end{abstract}
+\begin{IEEEkeywords}
+四足机器人；多楼层自主探索；增量层析建图；前沿探索；分段导航
+\end{IEEEkeywords}
+\section{引言}
+\label{sec:introduction}
+\input{sections/introduction}
+\section{相关工作}
+\label{sec:related_work}
+\input{sections/related_work}
+\section{问题定义与符号}
+\label{sec:problem_and_notation}
+\input{sections/problem_definition}
+\section{方法}
+\label{sec:method}
+\input{sections/method}
+\section{实验设置与阶段结果}
+\label{sec:experiments}
+\input{sections/experiments}
+\input{sections/conclusion}
+% 必须在参考文献开始前排完全部方法与实验图表，含双栏浮动体。
+\clearpage
+\input{references}
+\end{document}

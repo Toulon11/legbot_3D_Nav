@@ -14,8 +14,10 @@ def digest(value):
 
 
 def protocol_digest(protocol):
-    # Repetition IDs identify trials, not different experimental conditions.
-    return digest({k:v for k,v in protocol.items() if k!='trial_id'})
+    # Trial index and the ACTUAL per-trial RNG seed are identities. Keep the
+    # seed schedule/policy and all sensor/algorithm settings in the condition
+    # digest, otherwise 20 seeded repetitions become 20 one-sample groups.
+    return digest({k:v for k,v in protocol.items() if k not in ('trial_id','random_seed')})
 
 
 def load_protocol(path):
@@ -46,6 +48,10 @@ def load_protocol(path):
         if isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or v<0 or key in positive and v==0:
             raise ValueError('invalid protocol parameter: '+key)
     if value['sensor_min_range']>=value['sensor_max_range']:raise ValueError('invalid sensor range')
+    if 'localization_max_range' in value:
+        extent=value['localization_max_range']
+        if not isinstance(extent,(int,float)) or not math.isfinite(extent) or not value['sensor_max_range']<=extent<=40.:
+            raise ValueError('invalid localization_max_range')
     for key in ('spawn_body_z','spawn_yaw'):
         if isinstance(value[key],bool) or not isinstance(value[key],(int,float)) or not math.isfinite(value[key]):
             raise ValueError('invalid '+key)
@@ -73,8 +79,39 @@ def load_protocol(path):
         raise ValueError('floor bands must be ordered and disjoint')
     if value['target_floor'] not in {f['name'] for f in floors}:raise ValueError('unknown target floor')
     sensors=value['sensors']
+    free_sources=value.get('free_ray_sources',[])
+    names=[s['name'] for s in sensors+free_sources]
+    if len(names)!=len(set(names)):raise ValueError('duplicate physical/free ray input names')
+    if any(not s.get('cloud_topic') or not s.get('pose_topic') for s in free_sources):
+        raise ValueError('free ray source needs its own paired origin topic')
     if not sensors or len({s['name'] for s in sensors})!=len(sensors):raise ValueError('invalid sensors')
     if len(value['spawn_ground'])!=3 or not all(math.isfinite(v) for v in value['spawn_ground']):raise ValueError('invalid spawn')
+    if value.get('sensor_profile'):
+        from legbot_bringup.sensor_profile import sensor_profile
+        profile=sensor_profile(value['sensor_profile'])
+        auxiliary=profile.get('auxiliary')
+        expected_names={'main','ground'} if auxiliary else {'main'}
+        if value['enable_ground_lidar']!=bool(auxiliary) or {s['name'] for s in sensors}!=expected_names:
+            raise ValueError('physical sensor profile differs from enabled measurement sensors')
+        if auxiliary and (auxiliary['min_range']!=profile['min_range'] or auxiliary['max_range']!=profile['max_range']):
+            raise ValueError('public evaluator requires identical range bounds for both sensors')
+        if profile['min_range']!=value['sensor_min_range'] or profile['max_range']!=value['sensor_max_range']:
+            raise ValueError('measurement range differs from physical sensor profile')
+    if value.get('voxel_evaluation',{}).get('enabled'):
+        cfg=value['voxel_evaluation']
+        if not value.get('sensor_profile'):raise ValueError('voxel survey requires a physical sensor profile')
+        for key in ('resolution','surface_sample_resolution','survey_pose_spacing','reference_build_timeout_seconds'):
+            if not math.isfinite(cfg[key]) or cfg[key]<=0:raise ValueError('invalid voxel '+key)
+        if cfg['resolution']!=value['metric_resolution']:raise ValueError('common voxel resolution differs')
+        for key in ('survey_yaw_count','survey_ray_azimuth_count','survey_ray_elevation_count'):
+            if type(cfg[key]) is not int or cfg[key]<1:raise ValueError('invalid survey count')
+        if not (cfg['hit_log_odds']>0>cfg['miss_log_odds'] and
+                cfg['min_log_odds']<0<cfg['occupied_log_odds']<cfg['max_log_odds']):
+            raise ValueError('invalid Bayesian voxel thresholds')
+        if not cfg['geometry_thresholds_m'] or any(not math.isfinite(x) or x<=0 for x in cfg['geometry_thresholds_m']):
+            raise ValueError('invalid geometry thresholds')
+        if value.get('fastlio_alignment_mode')!='spawn_pose' and value['localization_source']=='fastlio':
+            raise ValueError('paper navigation must not align using runtime truth')
     return value
 
 
@@ -112,11 +149,15 @@ def parameter_audit(protocol,snapshots,method):
                 checks['/scan_go2_cmd_adapter'][adapter_key]=protocol[key]
                 checks['/go2_command_adapter'][control_key]=protocol[key]
     if method in ('legbot_online_pct','legbot_online_pct_ego_native'):
-        checks['/online_layer_map']={'xy_resolution':protocol['map_resolution'],
+        checks.setdefault('/online_layer_map',{}).update({'xy_resolution':protocol['map_resolution'],
             'robot_radius':protocol['robot_radius'] if ego else protocol['scan_robot_radius'],
             'robot_reference_height':protocol['robot_reference_height'],
             'pct_traversability_kernel_size':protocol['map_traversability_kernel_size'],
-            'pct_inflation_kernel_size':protocol['map_inflation_kernel_size']}
+            'pct_inflation_kernel_size':protocol['map_inflation_kernel_size']})
+        if protocol.get('sensor_profile'):
+            from legbot_bringup.sensor_profile import observation_parameters
+            checks['/online_layer_map'].update({k:v for k,v in observation_parameters(protocol['sensor_profile']).items()
+                if k not in ('ground_lidar_min_range','lidar_max_range')})
     mismatches=[];missing=[]
     for node,expected in checks.items():
         if node not in snapshots:missing.append(node);continue
@@ -167,6 +208,7 @@ class ComparisonTrial:
         self.coverage_complete_sim=None;self.coverage_complete_path=None
         self.path_xy=self.path_xyz=0.;self.anchor=None;self.anchor_stamp=None;self.last_pose_stamp=None
         self.return_since=None;self.home=False;self.visited=set();self.arrivals={};self.quality=Counter()
+        self.return_started_sim=None
         self.sensor_frames=Counter();self.pose_frames=0
         self.floor_masks={f['name']:abs(self.coverage.reference[:,2]-f['height'])<=protocol['floor_height_tolerance']+1e-7
                           for f in protocol['floors']}
@@ -208,6 +250,9 @@ class ComparisonTrial:
             errors[candidates<0]=np.inf
             best=errors.argmin(axis=1)
             rows=np.arange(len(best));valid=errors[rows,best]<=self.coverage.tolerance+1e-7
+            # A downward measurement from above the matched ground is required;
+            # a slab underside observed from below is not floor exploration.
+            if self.p.get('sensor_profile'):valid &= o[2]>a[same,2]+.05
             self.coverage.seen[candidates[rows[valid],best[valid]]]=True
         self._thresholds(max(sim,self.last_sim))
 
@@ -246,12 +291,11 @@ class ComparisonTrial:
         floor=self.coverage.floor_at(ground,self.p['floors'],plane_tolerance=self.p['floor_height_tolerance'])
         if floor:
             self.visited.add(floor);self.arrivals.setdefault(floor,max(0.,stamp-self.start_sim))
-        all_floors=len(self.visited)==len(self.p['floors'])
         near=(np.linalg.norm(ground[:2]-self.p['spawn_ground'][:2])<=self.p['return_xy_tolerance'] and
               abs(ground[2]-self.p['spawn_ground'][2])<=self.p['return_z_tolerance'])
         stable=(math.isfinite(speed) and math.isfinite(angular_speed) and
                 speed<=self.p['return_speed_tolerance'] and angular_speed<=self.p['return_angular_speed_tolerance'])
-        if all_floors and near and stable and (gap is None or gap<=self.p['path_gap_seconds']):
+        if self.return_started_sim is not None and near and stable and (gap is None or gap<=self.p['path_gap_seconds']):
             if self.return_since is None:self.return_since=stamp
             if stamp-self.return_since>=self.p['return_dwell_seconds']:self.home=True
         else:self.return_since=None;self.home=False
@@ -276,6 +320,12 @@ class ComparisonTrial:
         if self.finished:return
         self.sample(sim,wall,force=True);self.end_sim=sim;self.end_wall=wall;self.finished=True
 
+    def mark_return_start(self,sim):
+        """Declared return attempt, independent of floors visited or covered."""
+        if self.start_sim is None or self.return_started_sim is not None:return
+        self.return_started_sim=sim
+        self.return_since=None;self.home=False
+
     def mark_exploration_end(self,sim,wall,reason):
         """Declared phase boundary, not evidence of objective coverage success.
 
@@ -285,6 +335,7 @@ class ComparisonTrial:
         if self.start_sim is None or self.exploration_phase is not None:return
         elapsed=max(0.,sim-self.start_sim)
         self.exploration_phase=dict(boundary=reason,elapsed_sim_seconds=elapsed,
+            physically_visited_floors=sorted(self.visited),
             elapsed_wall_seconds=max(0.,wall-self.start_wall),path_length_xy_m=self.path_xy,
             body_path_length_xyz_m=self.path_xyz,coverage_ratio=float(self.coverage.seen.mean()),
             occupied_hit_volume_m3=self.occupied_hits.volume,
@@ -316,7 +367,9 @@ class ComparisonTrial:
             occupied_hit_efficiency_m3_per_sim_s=self.occupied_hits.volume/elapsed if elapsed else None,
             occupied_volume_estimator='unique range-filtered measured hit voxels; static-scene union, not solid volume or RAEM internal occupancy',
             raem_reference_coverage_ratio=None,
-            returned_home=self.home,all_floors_coverage_reached=complete,
+            returned_home=self.home,return_attempted=self.return_started_sim is not None,
+            return_started_sim_seconds=(None if self.return_started_sim is None else self.return_started_sim-self.start_sim),
+            all_floors_coverage_reached=complete,
             all_floors_coverage_sim_seconds=self.coverage_complete_sim,
             path_at_all_floors_coverage_m=self.coverage_complete_path,
             coverage_threshold_sim_seconds=dict(self.thresholds),floors=floors,curve=list(self.curve),

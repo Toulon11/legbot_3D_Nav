@@ -1,0 +1,174 @@
+{
+  "stage": "interface_validation_not_formal_experiment",
+  "tests": {
+    "voxel_unit_regressions": {
+      "passed": true,
+      "log": "output/paper/20261214/interface_verification/voxel_deferred_geometry_test.log",
+      "sha256": "f86001e78c966bcc13ce59e10d30534ce5760cb6c752c0e4380a1f219437fba7"
+    },
+    "voxel_recorder_real_ros": {
+      "passed": true,
+      "log": "output/paper/20261214/interface_verification/voxel_recorder_deferred_geometry_ros.log",
+      "sha256": "aaeefdb102b761324b88771015dd813f99f8bb25da3cfbc62ad8eb6ab73a46a7"
+    },
+    "baseline_transport_regressions": {
+      "passed": true,
+      "log": "output/paper/20261214/interface_verification/baseline_transport_v4_tests.log",
+      "sha256": "f4447be7171377720c1b0a3ce92f4210ae00013f3b1e87f03e723097fed2f487"
+    },
+    "ego_streaming_real_ros": {
+      "passed": true,
+      "log": "output/paper/20261214/interface_verification/ego_streaming_reference_ros.log",
+      "sha256": "ab3b076bb9f071ff82b0bc02840d57374d9969d263b899248bba7c536133e4d4"
+    },
+    "ego_identified_task_real_ros": {
+      "passed": true,
+      "log": "output/paper/20261214/interface_verification/ego_task_after_streaming_ros.log",
+      "sha256": "c58b406b2054fe82b0c4b95bfe72a3e557bd37c553e0b5602ed04c7d92d9ce92"
+    },
+    "ego_safe_prefix_and_late_stop": {
+      "passed": true,
+      "log": "output/paper/20261214/interface_verification/ego_stop_epoch_ros.log",
+      "sha256": "ab3b076bb9f071ff82b0bc02840d57374d9969d263b899248bba7c536133e4d4"
+    },
+    "ego_input_stop_barrier": {
+      "passed": true,
+      "log": "output/paper/20261214/interface_verification/ego_input_stop_epoch_ros.log",
+      "sha256": "3dccc8cc2a12534ba57a7851a19a6cb2c2076ac5cf289e8f9d4d1fa605615ec8"
+    },
+    "ego_original_task_after_stop_barrier": {
+      "passed": true,
+      "log": "output/paper/20261214/interface_verification/ego_task_stop_epoch_ros.log",
+      "sha256": "68cdb3810cf80dac49e8e23d551147d593a504eae5d9741a76ca866282a0ffa7"
+    },
+    "baseline_native_recorder_finish": {
+      "passed": true,
+      "log": "output/paper/20261214/interface_verification/voxel_baseline_native_finish_ros.log",
+      "sha256": "aaeefdb102b761324b88771015dd813f99f8bb25da3cfbc62ad8eb6ab73a46a7"
+    },
+    "controller_recorder_finish": {
+      "passed": true,
+      "log": "output/paper/20261214/interface_verification/voxel_controller_finish_after_baseline_ros.log",
+      "sha256": "aaeefdb102b761324b88771015dd813f99f8bb25da3cfbc62ad8eb6ab73a46a7"
+    },
+    "bounded_geometry_and_grouping": {
+      "passed": true,
+      "log": "output/paper/20261214/interface_verification/voxel_bounded_recall_tests.log",
+      "sha256": "135490f94e4819e60c973ba25f586f41d841e02cbdcec1912ccbf8870853b7cf"
+    },
+    "bounded_geometry_native_recorder_ROS": {
+      "passed": true,
+      "log": "output/paper/20261214/interface_verification/voxel_bounded_geometry_recorder_ros.log",
+      "sha256": "aaeefdb102b761324b88771015dd813f99f8bb25da3cfbc62ad8eb6ab73a46a7"
+    }
+  },
+  "real_sensor_replay": "output/paper/20261214/voxel_phase_replay_verification.json",
+  "FAEL_latest_diagnostic": {
+    "stage": "single_floor_interface_complete_not_formal_comparison",
+    "formal_eligible": false,
+    "result": "log/fael_flat_continuity_v6_20261214_01/trial/results/20261214T150325Z_db9c1ec2.json",
+    "native_events": [
+      {
+        "kind": "finished",
+        "wall": 1797261625.2223747,
+        "sim": 1011.08,
+        "native": true
+      },
+      {
+        "kind": "native_complete_independently_stopped",
+        "wall": 1797261627.694054,
+        "sim": 1013.5400000000001,
+        "native_finish_sim": 1011.08,
+        "stop_dwell_sim_seconds": 2.0,
+        "unpaired_clouds": 0,
+        "late_evidence": 0
+      }
+    ],
+    "exploration_phase": {
+      "boundary": "baseline_native_finish",
+      "elapsed_sim_seconds": 992.33,
+      "elapsed_wall_seconds": 996.783212426999,
+      "path_length_xy_m": 265.8912384472103,
+      "body_path_length_xyz_m": 270.88954281983143,
+      "coverage_ratio": 0.9935827582031723,
+      "occupied_hit_volume_m3": 467.6960000000001,
+      "occupied_hit_efficiency_m3_per_sim_s": 0.4713109550250421,
+      "floor_coverage_ratio": {
+        "floor_1": 0.9935827582031723
+      }
+    },
+    "voxel_exploration_phase": {
+      "boundary_stamp": 1011.08,
+      "coverage_ratio": 0.9187541621843144,
+      "geometry_status": "complete",
+      "sensor_window_valid": true,
+      "surface_geometry": {
+        "0.05": {
+          "precision": 1.0,
+          "recall": 0.964002009845828,
+          "f1": 0.9816711031996358
+        },
+        "0.1": {
+          "precision": 1.0,
+          "recall": 0.971674868166801,
+          "f1": 0.9856339742974283
+        },
+        "0.2": {
+          "precision": 1.0,
+          "recall": 0.9811340323488512,
+          "f1": 0.9904771876394547
+        }
+      }
+    },
+    "final": {
+      "path_length_xy_m": 266.00963408609147,
+      "ground_coverage": 0.9937038382370748,
+      "voxel_coverage": 0.916619708689787,
+      "geometry_status": "complete",
+      "returned_home": false
+    },
+    "evaluator_dropped": 0,
+    "measurement_valid": true,
+    "raw_termination_label": "manual_finish",
+    "termination_label_note": "This recorder version labels every Trigger finish as manual_finish. Transport and upstream logs prove native completion; raw results are retained unchanged. New recorder distinguishes baseline_native_finish.",
+    "common_execution_snapshot": "log/fael_flat_continuity_v6_20261214_01/trial/common_execution_snapshot/manifest.json"
+  },
+  "TARE": "Official core and CMU terrain dependencies built; physical sensor FOV and execution/end semantics pending.",
+  "HPHS": "Built and runtime imports verified; 2D projection, missing-angle range semantics and move_base execution/end transport pending.",
+  "next_gate": "Complete baseline scene interfaces, then 3 preexperiments per method/scene. Freeze revisions and only then 20 formal repetitions. No diagnostic data enter comparison tables.",
+  "remaining_gate": "Single-floor: complete TARE/HPHS interfaces before preexperiments. Multilevel: prioritize TARE physical sensor and native execution validation; do not require planar methods to pass multilevel before single-floor comparison. Cross-floor ablation only planned. No formal repeats completed.",
+  "FAEL_four_floor_diagnostic": {
+    "stage": "multi_floor_interface_diagnostic_only",
+    "formal_eligible": false,
+    "result": "log/fael_building_interface_v8_20261214_01/trial/results/20261214T153220Z_9ed2dc4e.json",
+    "termination": "baseline_native_finish",
+    "settlement": "failed",
+    "visited_floors": [
+      "floor_1"
+    ],
+    "evaluator_dropped_frames": 0,
+    "measurement_valid": false,
+    "evaluator_error": "final scoring: TimeoutExpired(['/home/likai/legbot_3D_Nav/.venv-jazzy/bin/python', '-m', 'legbot_exploration.voxel_geometry', '/home/likai/legbot_3D_Nav/src/legbot_exploration/result/.reference_cache/voxel_52a31e2cd61bf96bfaaf53d989c356031001d8b09f6b1f3abe13b16505730db2.npz', '/tmp/legbot_surface_score_o07faf16/points.npy', '/tmp/legbot_surface_score_o07faf16/result.json', '[0.05, 0.1, 0.2]'], 20.0)",
+    "native_events": [
+      {
+        "kind": "finished",
+        "wall": 1797262770.3611972,
+        "sim": 422.86,
+        "native": true
+      },
+      {
+        "kind": "native_complete_independently_stopped",
+        "wall": 1797262772.6469362,
+        "sim": 425.14000000000004,
+        "native_finish_sim": 422.86,
+        "stop_dwell_sim_seconds": 2.0,
+        "unpaired_clouds": 0,
+        "late_evidence": 0
+      }
+    ],
+    "native_end_evidence": "ros1.log: sim422.836 tour points detection finished, get 0 points to view, followed by native exploration process finished",
+    "limits": "No upstairs traversal verified. Source indicates planar sampling/execution limitations; this trial does not prove original FAEL cannot traverse floors. Geometry timeout invalidates whole 3D measurement; raw result unchanged."
+  },
+  "experiment_tracks": "benchmarks/实验分组与跨层能力边界.md",
+  "bounded_geometry_verification": "output/paper/20261214/interface_verification/bounded_geometry_verification.json"
+}

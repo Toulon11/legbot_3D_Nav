@@ -1,0 +1,15 @@
+{
+  "desktop": "/home/likai/Desktop/论文撰写/中文初稿",
+  "selected_figure": "final v1; not final_v2",
+  "word_visual_parts_equal_to_rendered_version": true,
+  "word_objects": {
+    "w:tbl": 17,
+    "w:drawing": 18,
+    "m:oMathPara": 66,
+    "w:framePr": 2
+  },
+  "pdf_pages": 33,
+  "word_rendered_pages": 33,
+  "source_and_asset_checks_passed": true,
+  "latex_unresolved_references_or_missing_glyphs": false
+}

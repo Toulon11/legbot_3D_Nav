@@ -2,6 +2,8 @@
 
 # 导入 拼接安装后的启动文件路径。
 import os
+import json
+import math
 import tempfile
 import yaml
 
@@ -21,6 +23,7 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.utilities import evaluate_parameters, normalize_parameters
 from launch.event_handlers import OnShutdown
+from legbot_bringup.sensor_profile import observation_parameters
 
 
 class RosParameterDumper(yaml.SafeDumper):
@@ -57,6 +60,7 @@ def setup(context):
             }.items()))
     # 把本次结果放入容器，供下一轮处理。
     overrides = {
+        **observation_parameters(LaunchConfiguration('sensor_profile_json').perform(context)),
         'use_sim_time': ParameterValue(use_sim_time, value_type=bool),
         **({target:convert(LaunchConfiguration(source).perform(context))
             for target,source,convert in (('xy_resolution','mapping_resolution',float),
@@ -72,6 +76,7 @@ def setup(context):
         'cloud_topic': cloud,
         'frame_id': 'map',
         'mission_return_home': ParameterValue(LaunchConfiguration('mission_return_home'),value_type=bool),
+        'mission_target_height': ParameterValue(LaunchConfiguration('mission_target_height'),value_type=float),
         'auxiliary_cloud_topic': ParameterValue('/ground_lidar/points_registered' if
             LaunchConfiguration('enable_ground_lidar').perform(context) == 'true' else '', value_type=str),
         # Standalone flat mode has no shared PCT map. Combined mode
@@ -98,6 +103,19 @@ def setup(context):
     if LaunchConfiguration('local_backend').perform(context)=='ego':
         overrides.update(planner_occupancy_topic='/ego/grid_map/occupancy_inflate',
                          planner_raw_occupancy_topic='/ego/grid_map/occupancy')
+        if observation_parameters(LaunchConfiguration('sensor_profile_json').perform(context)):
+            with open(os.path.join(share('legbot_bringup'),'config','ego.yaml')) as stream:
+                ego_map=yaml.safe_load(stream)['ego_planner_node']['ros__parameters']
+            overrides['planner_raw_occupancy_body_resolution']=float(ego_map['grid_map.resolution'])
+    home=LaunchConfiguration('mission_home').perform(context)
+    if home:
+        home=json.loads(home)
+        if (not isinstance(home,list) or len(home)!=3 or
+                any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in home)):
+            raise ValueError('mission_home must be three finite ground coordinates')
+        overrides['mission_home']=[float(v) for v in home]
+    if observation_parameters(LaunchConfiguration('sensor_profile_json').perform(context)):
+        overrides.update(free_ray_cloud_topic='/slam/global_free_rays',free_ray_origin_topic='/slam/free_ray_origin')
     parameter_override = overrides
     if combined_layer_map:
         # A named /online_layer_map section beats a wildcard inline dictionary
@@ -144,6 +162,10 @@ def generate_launch_description():
         DeclareLaunchArgument('mapping_terrain_kernel',default_value='',description='Empty: use multi_layer_map.yaml'),
         DeclareLaunchArgument('mapping_inflation_kernel',default_value='',description='Empty: use multi_layer_map.yaml'),
         DeclareLaunchArgument('mission_return_home',default_value='false',choices=['true','false']),
+        DeclareLaunchArgument('mission_home',default_value=''),
+        DeclareLaunchArgument('mission_target_height',default_value='4.43'),
+        DeclareLaunchArgument('sensor_profile_json',default_value=''),
+        DeclareLaunchArgument('fastlio_alignment_mode',default_value='gazebo_truth',choices=['gazebo_truth','spawn_pose']),
         DeclareLaunchArgument('use_sim_time', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('observation_only', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('start_waypoint_coordinator', default_value='true',

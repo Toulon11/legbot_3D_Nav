@@ -1,0 +1,33 @@
+{
+  "status": "success",
+  "date": "2026-12-14",
+  "main_document": "/home/likai/Desktop/论文撰写/中文初稿/main.tex",
+  "new_section": "V. 实验设置与初步结果",
+  "source_result": {
+    "original_result": "/home/likai/legbot_3D_Nav/log/ego_v26_gazebo_single_20261214/results/20261214T100133Z_32312617.json",
+    "sha256": "f9831559540f2f3e68b079d876fab8cfd6de17d240b3c246ea4b4bb7811d345d",
+    "run_id": "20261214T100133Z_32312617",
+    "protocol_id": "building_four_floors_pct020_ego010_single45_4m_gazebo_pose_v15",
+    "localization_source": "gazebo",
+    "note": "Selected unmodified fields; omitted per-request details. Voxel measurements are invalid because evaluator_dropped_frames=33."
+  },
+  "sample_size": 1,
+  "localization": "Gazebo continuous ground-truth poses",
+  "added_tables": 4,
+  "added_figures": 2,
+  "pdf_pages": 31,
+  "compiler": "latexmk / XeLaTeX, no shell escape",
+  "unresolved_references": 0,
+  "overfull_boxes": 0,
+  "visual_review": "Previous complete PDF reviewed; scene additions and final experiment pages re-rendered, no clipping or overfull boxes.",
+  "voxel_measurement_valid": false,
+  "voxel_evaluator_dropped_frames": 33,
+  "formal_coverage_success": false,
+  "baseline_results_fabricated": false,
+  "summary": "单次流程结果与诊断数据分开；无多轮方差、无正式基线或95%三维达标声明。",
+  "scene_provenance": "experiments/scene_provenance.json",
+  "scene_world": "BuildingCrossLayerTest.sdf",
+  "building_mesh": "Building.dae",
+  "scene_identity_claim": "local_four_floor_test_world_not_verified_RAEM_original",
+  "baseline_status": "FAEL built and closed-loop integration tested; no formal comparison data"
+}

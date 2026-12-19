@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "group": "official_native_demo",
+  "date": "2026-12-18",
+  "formal_comparison_eligible": false,
+  "shared_coverage_computed": false,
+  "protocol": "benchmarks/protocols/native_official_demo.json",
+  "documentation": "benchmarks/官方原配探索复现.md",
+  "runtime": "Ubuntu 20.04, ROS Noetic, Gazebo Classic 11.15.1; Xvfb/Mesa llvmpipe; isolated ports, overlapping runs",
+  "source_identity_evidence": "log/native_official_20261218/artifact_sha256.txt",
+  "garage_assets_evidence": "log/native_official_20261218/cmu-garage-preview-fetch.log",
+  "method_specific_finished_criterions": true,
+  "methods": {
+    "HPHS": {
+      "commit": "62914f8771af7588ed538a341e57c593e707ebde",
+      "world": "indoor_1.world",
+      "platform": "CMU vehicleSimulator with default VLP-16",
+      "exploration_native_finished": true,
+      "exploration_sim_s": 242.08299999999986,
+      "observed_sim_s_from_start": 246.09400000000005,
+      "peak_recorded_model_height_m": null,
+      "sampled_xy_exploration_m": 279.54770357532857,
+      "original_observer_end_reason": "native_finish",
+      "total_observed_xy_path_m": 286.27470751950676,
+      "native_return": {
+        "result": "not_provided"
+      },
+      "native_metric": {
+        "kind": "known_projected_grid_cells",
+        "count": 75910
+      },
+      "physical_decks": null,
+      "result": "log/native_official_20261218/hphs/result.json",
+      "sampled_trajectory": "log/native_official_20261218/hphs/trajectory.csv",
+      "native_log": "log/native_official_20261218/hphs/explore.log",
+      "native_log_events": [
+        "no more frontiers, end exploration!"
+      ]
+    },
+    "FAEL": {
+      "commit": "a180b4129efe8fa3b27e877cb3417d1189b622ee",
+      "world": "scene_1.world",
+      "platform": "Jackal with GPU-ray VLP-16 and RotorS odometry",
+      "exploration_native_finished": true,
+      "exploration_sim_s": 305.9659999999999,
+      "observed_sim_s_from_start": 311.01800000000003,
+      "peak_recorded_model_height_m": null,
+      "sampled_xy_exploration_m": 416.8197073910431,
+      "original_observer_end_reason": "native_finish",
+      "total_observed_xy_path_m": 420.3621800319793,
+      "native_return": {
+        "result": "not_provided"
+      },
+      "native_metric": {
+        "kind": "known_xy_projected_area",
+        "area_m2": 4363.52,
+        "native_threshold_m2": 4352.9,
+        "native_area_log": "log/native_official_20261218/fael/time_distance_volume.txt"
+      },
+      "physical_decks": null,
+      "result": "log/native_official_20261218/fael/result.json",
+      "sampled_trajectory": "log/native_official_20261218/fael/trajectory.csv",
+      "native_log": "log/native_official_20261218/fael/explore.log",
+      "native_log_events": [
+        "the exploration process has finished"
+      ]
+    },
+    "TARE": {
+      "commit": "44500592b86138257273e0cab264e6a847ccefc7",
+      "world": "garage.world",
+      "platform": "CMU vehicleSimulator with default VLP-16",
+      "exploration_native_finished": false,
+      "exploration_sim_s": null,
+      "observed_sim_s_from_start": 1800.019,
+      "peak_recorded_model_height_m": 18.139406204223633,
+      "sampled_xy_exploration_m": null,
+      "original_observer_end_reason": "simulation_time_limit",
+      "total_observed_xy_path_m": 3436.8980814030815,
+      "native_return": {
+        "result": "not_confirmed"
+      },
+      "native_metric": null,
+      "physical_decks": [
+        {
+          "median_body_z_m": 0.8393724411636352,
+          "plateau_trace_sim_s": [
+            2.212,
+            118.954
+          ],
+          "plateau_xy_path_m": 214.2270454908581
+        },
+        {
+          "median_body_z_m": 4.339369525482178,
+          "plateau_trace_sim_s": [
+            191.629,
+            503.93
+          ],
+          "plateau_xy_path_m": 580.1084345897073
+        },
+        {
+          "median_body_z_m": 7.839356422424316,
+          "plateau_trace_sim_s": [
+            543.642,
+            770.82
+          ],
+          "plateau_xy_path_m": 434.5733117365086
+        },
+        {
+          "median_body_z_m": 11.339364215722656,
+          "plateau_trace_sim_s": [
+            876.498,
+            1218.18
+          ],
+          "plateau_xy_path_m": 653.5098682532564
+        },
+        {
+          "median_body_z_m": 14.839372371630859,
+          "plateau_trace_sim_s": [
+            1259.858,
+            1341.209
+          ],
+          "plateau_xy_path_m": 154.54554140543905
+        }
+      ],
+      "result": "log/native_official_20261218/tare/result.json",
+      "sampled_trajectory": "log/native_official_20261218/tare/trajectory.csv",
+      "native_log": "log/native_official_20261218/tare/explore.log",
+      "native_log_events": []
+    }
+  }
+}

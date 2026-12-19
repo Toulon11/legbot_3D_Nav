@@ -1,0 +1,11 @@
+{
+  "verified_at": "2026-12-19T23:20:01",
+  "pdf_sha256": "852260b90f6228e555ccc092df4050e17aa1ffd3d09d321c5131eb9e04e45ae7",
+  "pages_rendered": 33,
+  "table_page": 30,
+  "all_eight_data_rows_identical": true,
+  "source_statistics_unchanged": true,
+  "provenance_footnote_and_paragraph_removed": true,
+  "visual_review": "All 33 pages rendered; contact sheets and full-size scene/table pages inspected; no overflow or unresolved references.",
+  "last_text_edit": "Publication scope: five independent runs per scene and method, 40 total. Build and visual inspection passed."
+}

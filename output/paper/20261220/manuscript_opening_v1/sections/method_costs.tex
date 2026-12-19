@@ -1,0 +1,80 @@
+% !TeX program = xelatex
+% !TeX root = ../main.tex
+% 对照map_costs.py、layer_kernels.cpp及fixed_layer_map.py。
+\subsubsection{通行代价与安全约束}
+\label{subsubsec:traversability_cost}
+物理节点建立后，系统依据其有效净空、邻接实测支撑及足迹邻域计算通行代价。区间中点用于节点表达，地形计算则使用真实支撑高度 $G$，避免把不同净空造成的中点差异解释为地面起伏。图~\ref{fig:traversability_cost} 给出代价计算与安全状态之间的关系。
+
+\begin{figure*}[!tp]
+\centering
+\includegraphics[width=\textwidth]{figures/traversability_cost.pdf}
+\caption{节点通行代价与安全约束示意。（a）有效净空与实测支撑高度差分别形成净空和地形起伏代价，得到基础地形代价，再进行空间膨胀。（b）中心节点已确认，仍可能因足迹覆盖缺测区域或已知不安全区域而不具备当前通行资格；实线圆为机器人等效范围，虚线圆包含安全余量；两者用于说明基本足迹约束，并非后述停车小圈与观测大圈。（c）导航同时保留代价与原因，区分可准入、代价超限、证据不足和已知不安全；终点停车仍需额外验收。图中颜色和几何布局为处理规则示意，不表示实验数据或实际机器人外形。}
+\label{fig:traversability_cost}
+\end{figure*}
+
+\textit{净空与地形代价：}记节点有效净空为 $h(n)=U(n)-G(n)$，期望净空为 $h_{\mathrm{des}}$，则当前实现的净空代价为
+\begin{equation}
+c_{\mathrm{clr}}(n)=
+\begin{cases}
+50, & h(n)<h_{\min},\\
+20\max\{0,h_{\mathrm{des}}-h(n)\}, & h(n)\ge h_{\min}.
+\end{cases}
+\label{eq:clearance_cost}
+\end{equation}
+其中，$c_{\mathrm{clr}}(n)$ 为节点 $n$ 的净空代价，$h(n)=U(n)-G(n)$ 为有效净空，$h_{\min}$ 与 $h_{\mathrm{des}}$ 分别为最低要求和期望值。高度以米计，系数用于映射至实现中的代价尺度。未获得有效支撑或净空时，保留未评估状态，不赋予零代价。已准入节点通常满足最小净空；地图变化使条件失效时，重新验收或撤销节点。
+
+在水平四邻域中，分别沿 $x,y$ 轴取绝对值较大的有效单侧支撑高度差，记为 $\delta_x,\delta_y$。相邻切片中的真实踏面可在局部高度匹配范围内参与计算，不能仅因存储地址不同而忽略。定义
+\begin{equation}
+\begin{aligned}
+q&=\delta_x^2+\delta_y^2,\quad m=\max(\delta_x^2,\delta_y^2),\\
+S&=(1.2r s_{\max})^2,
+\end{aligned}
+\label{eq:terrain_height_features}
+\end{equation}
+其中，$q$ 为两轴有效高度差的平方和，$m$ 为两轴平方高度差中的较大者，$S$ 为坡度分支的比较尺度，$s_{\max}$ 为坡度参数的正切值；本小节 $m$ 是局部标量，不是占据跨度数量。两轴均有有效高度差时，按以下规则计算地形起伏代价：
+\begin{equation}
+c_{\mathrm{rel}}(n)=
+\begin{cases}
+15q/S, & q\le S,\\
+20m/h_{\mathrm{step}}^2,
+ & \substack{q>S,\ m\le h_{\mathrm{step}}^2,\\N_f\ge N_{\mathrm{req}}},\\
+50, & \text{其余已完成地形判断的情况}.
+\end{cases}
+\label{eq:terrain_relief_cost}
+\end{equation}
+其中，$c_{\mathrm{rel}}(n)$ 为地形起伏代价，$h_{\mathrm{step}}$ 为允许的单步支撑高度差，$N_f$ 为局部方形窗口内满足平缓性条件的支撑数量，$N_{\mathrm{req}}$ 为所需数量下限。若窗口边长为 $K$ 个栅格、所需比例为 $\eta$，则当前计数阈值为 $N_{\mathrm{req}}=\lfloor\eta K^2\rfloor-1$。该分支允许在邻域支撑足够时保留可跨越台阶，而不是把较大的局部高度梯度一律作为障碍。缺少必要梯度证据时不将其当作平地；若净空已明确不足，则无需补造梯度即可保留不可通行判定。
+
+在两项均可评估时，基础地形代价为
+\begin{equation}
+T(n)=c_{\mathrm{clr}}(n)+c_{\mathrm{rel}}(n).
+\label{eq:base_terrain_cost}
+\end{equation}
+其中，$T(n)$ 为基础地形代价，$c_{\mathrm{clr}}$ 与 $c_{\mathrm{rel}}$ 分别为净空和起伏项。式~\eqref{eq:terrain_relief_cost} 是节点地形评价，不替代运动边的单步高度与连接验收；足迹横跨多个踏面也不能据此放宽单次跨步能力。
+
+\textit{空间膨胀与足迹约束：}为保留机器人外形及安全余量，在有限膨胀核 $\mathcal B(n)$ 内对有效邻域代价取加权最大值：
+\begin{equation}
+\begin{aligned}
+w(d)=\operatorname{clip}
+\left(1-\frac{d-R}{\epsilon_s+r},0,1\right),\\
+\widetilde T(n)=\max_{u\in\mathcal B(n)}
+\{w(d_{nu})T(u)\}.
+\end{aligned}
+\label{eq:inflated_terrain_cost}
+\end{equation}
+其中，$\widetilde T(n)$ 为膨胀后的代价，$u$ 为有限膨胀邻域 $\mathcal B(n)$ 内的已评估节点，$d_{nu}$ 为 $n$ 与 $u$ 的水平中心距离，$d$ 为计算权重时的距离自变量；$R$ 为机器人等效水平半径，$\epsilon_s$ 为安全余量。截断算子定义为 $\operatorname{clip}(x,a,b)=\min(\max(x,a),b)$，其中 $x$ 为待截断值，$a\le b$ 分别为下、上限，将输入限制在闭区间 $[a,b]$；本式因此有 $0\le w(d)\le1$。仅已评估记录参与该最大值；中心节点尚未评估时仍保持未评估，不能由周边代价填成已知。
+
+软代价之外，系统分别保留半径 $R+\epsilon_s$ 足迹中的缺测约束与已知不可通行约束。缺少支撑、净空尚未评估和明确实体占据均可阻止当前路线准入，但它们对应不同原因：前两者可能需要补充证据，已知实体冲突则不能靠反复扫描消除。当前导航使用代价不超过20且通过相关硬约束的节点；代价大于20的节点暂不准入，地形或净空代价达到50的记录用于标记已知不满足模型约束，不能一概解释为物理墙体。
+
+对于切片交界及楼梯踏面，系统按真实支撑关系复核足迹，避免查询平面与台阶立面相交后误拒已确认踏面。统一查询同时返回代价和拒绝原因；即使搜索内部将不同拒绝状态编码为相同的阻断代价，恢复模块仍区分缺测、未评估、净空不足、地形超限与已知障碍。终点还需单独检查停车范围及观测来源，不能仅凭中心节点代价合格就判定可停车。
+
+\textit{停车小圈与观测准入的区别：}终点停车验收在机器人半径和安全余量之外，再计入允许的水平停车误差 $e_{xy}$，得到小圈半径
+\begin{equation}
+R_{\mathrm{stop}}=R+\epsilon_s+e_{xy}.
+\label{eq:stop_disk_radius}
+\end{equation}
+其中，$R_{\mathrm{stop}}$ 为停车验收的水平圆盘半径，$e_{xy}$ 为允许的水平停车误差，$R$ 与 $\epsilon_s$ 沿用前述机器人半径及安全余量。按栅格与圆盘是否相交检查完整范围；其中需要有可引用的实测支撑及有效来源，且无已知足迹冲突，不能只检查中心格。小圈内缺测和明确冲突分别记录，外围遮挡不能豁免脚下支撑。纯导航、返航及只承担推进的临时停点使用相应停车条件。观测任务还需检查近距盲区的大圈证据以及目标可见性，这些属于站位选择条件，详见第~\ref{subsec:observation_selection}节及图~\ref{fig:dual_disk_safety}，不并入地图节点地形代价。
+
+\textit{代价缓存与更新：}基础地形、膨胀结果及导航状态按节点和相关空间邻域缓存。支撑高度变化首先更新必要的局部特征；平缓性、净空或占据状态变化再传播至起伏窗口、膨胀核与足迹依赖，撤销相关缓存后重新计算，无关节点继续复用。更新阈值用于抑制微小数值变化的重复传播；已知性或准入类别发生变化时仍需传播，不以数值阈值掩盖状态切换。此处定义的是地图节点通行代价，后续统一路径规划再说明它如何参与累计路径代价；观测选点中的实际路线长度另行计算。
+
+
+

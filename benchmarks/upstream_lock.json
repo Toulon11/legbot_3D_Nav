@@ -14,8 +14,9 @@
         "files/exploration_data"
       ],
       "upstream_commit_date": "2024-07-17T18:47:48+08:00",
-      "status": "downloaded_not_built",
-      "interface_audit": "STATUS.txt"
+      "status": "native_core_v1_audited_built_retested_early_finish_sensor_startup_qualification_pending",
+      "interface_audit": "STATUS.txt",
+      "validation_date": "2026-12-18"
     },
     {
       "method": "TARE",
@@ -25,8 +26,9 @@
       "directory": "upstream/TARE",
       "sparse_paths": [],
       "upstream_commit_date": "2024-06-01T10:13:54-04:00",
-      "status": "downloaded_not_built",
-      "interface_audit": "STATUS.txt"
+      "status": "native_core_v1_audited_built_retested_early_finish_sensor_startup_qualification_pending",
+      "interface_audit": "STATUS.txt",
+      "validation_date": "2026-12-18"
     },
     {
       "method": "HPHS",
@@ -36,8 +38,22 @@
       "directory": "upstream/HPHS",
       "sparse_paths": [],
       "upstream_commit_date": "2025-04-28T11:12:32+08:00",
-      "status": "downloaded_not_built",
-      "interface_audit": "STATUS.txt"
+      "status": "native_core_v1_audited_built_retested_early_finish_sensor_startup_qualification_pending",
+      "interface_audit": "STATUS.txt",
+      "validation_date": "2026-12-18"
+    },
+    {
+      "method": "CMU_ENV_dependency",
+      "url": "https://github.com/HongbiaoZ/autonomous_exploration_development_environment.git",
+      "branch_at_download": "noetic",
+      "commit": "bf0cba71365271ebff09831a05afd78578150300",
+      "directory": "upstream/CMU_ENV",
+      "sparse_paths": [
+        "src/terrain_analysis",
+        "src/terrain_analysis_ext",
+        "src/sensor_scan_generation"
+      ],
+      "status": "official_TARE_perception_dependencies_release_built"
     }
   ],
   "raem": {

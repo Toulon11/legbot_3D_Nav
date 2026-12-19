@@ -1,0 +1,94 @@
+{
+  "definition": "Static collision geometry; horizontal faces and height sections. Not observed maps, trajectories, or a traversability certificate.",
+  "flat_bounds": [
+    [
+      -16.100000381469727,
+      -16.100000381469727,
+      0.0
+    ],
+    [
+      16.100000381469727,
+      16.100000381469727,
+      2.4000000953674316
+    ]
+  ],
+  "building_bounds": [
+    [
+      -11.0,
+      -11.0,
+      -0.20000000298023224
+    ],
+    [
+      11.0,
+      12.0,
+      7.06702995300293
+    ]
+  ],
+  "source_reference_assets": {
+    "flat": {
+      "/home/likai/legbot_3D_Nav/src/legbot_bringup/worlds/ExplorationFlatCentered.sdf": "51690b455505ac0aaf20809661ea92b860bae0c8b15132fea1c28f549358a708"
+    },
+    "building": {
+      "/home/likai/legbot_3D_Nav/src/legbot_bringup/models/Building/model.sdf": "e2e141cea16a52c8b4b90e7be81b9ce3c2279bfdadac3d4c11ceede1890333f3",
+      "/home/likai/legbot_3D_Nav/src/legbot_bringup/models/Building.dae": "40656559c56f37320789c779e59f7db4d4d3d7fcb4387cbaff3010d2cbe9fdc0",
+      "/home/likai/legbot_3D_Nav/src/legbot_bringup/worlds/BuildingCrossLayerTest.sdf": "e1d48d123395bfbfa4ccb69a22730170043f9ec0d499c3fb6f784925a15a000f"
+    }
+  },
+  "panels": {
+    "flat": {
+      "floor_triangles": 2,
+      "intermediate_triangles": 1946,
+      "section_z": 0.35
+    },
+    "floor_1": {
+      "floor_triangles": 6,
+      "intermediate_triangles": 74,
+      "section_z": 0.35
+    },
+    "floor_2": {
+      "floor_triangles": 49,
+      "intermediate_triangles": 294,
+      "section_z": 1.81
+    },
+    "floor_3": {
+      "floor_triangles": 106,
+      "intermediate_triangles": 199,
+      "section_z": 3.31
+    },
+    "floor_4": {
+      "floor_triangles": 63,
+      "intermediate_triangles": 80,
+      "section_z": 4.779999999999999
+    }
+  },
+  "floor_heights": [
+    {
+      "name": "floor_1",
+      "height": 0.0
+    },
+    {
+      "name": "floor_2",
+      "height": 1.46
+    },
+    {
+      "name": "floor_3",
+      "height": 2.96
+    },
+    {
+      "name": "floor_4",
+      "height": 4.43
+    }
+  ],
+  "spawns": {
+    "flat": [
+      -11.0,
+      6.0,
+      0.0
+    ],
+    "building": [
+      -6.75,
+      9.6,
+      0.0
+    ]
+  }
+}

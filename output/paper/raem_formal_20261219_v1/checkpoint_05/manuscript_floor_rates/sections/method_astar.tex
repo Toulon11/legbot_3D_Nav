@@ -1,0 +1,141 @@
+% !TeX program = xelatex
+% !TeX root = ../main.tex
+% 用户已审核的在线层析A*算法方案；与统一导航调度分开介绍。
+\subsection{在线层析图上的区间节点A*搜索}
+\label{subsec:online_interval_astar}
+在线层析地图在同一水平栅格列中保存多个沿高度分离的通行区间。不同查询切片可能引用同一物理区间，而相邻踏面也可能位于不同存储切片。因此，路径搜索需要将物理支撑身份、切片访问地址和实际通行高度分别处理。本文通过在线地图访问器按需取得节点，结合真实支撑高度与共同净空构建局部连接，在累计层析地图上执行A*搜索。节点引用、连接和搜索信息保留的关系如图~\ref{fig:online_interval_astar} 所示。
+
+\subsubsection{物理区间节点与搜索状态}
+对于已确认通行区间对应的节点 $n_{ij}^{k}$，规划器读取
+\begin{equation}
+n_{ij}^{k}=\left(i,j,\mathrm{id}_{G},G,U,T_{\mathrm{nav}},\sigma_{\mathrm{nav}}\right),
+\label{eq:astar_interval_state}
+\end{equation}
+其中，$\mathrm{id}_{G}$ 为该列中的支撑来源身份，$G$ 为真实地面高度，$U$ 为有效通行上界，$T_{\mathrm{nav}}$ 为结合膨胀和足迹硬约束后的最终导航代价，$\sigma_{\mathrm{nav}}$ 为相应的通行状态及拒绝原因。这里的 $k$ 仍是本列物理区间索引，不等同于存储地址 $s$；$\sigma_{\mathrm{nav}}$ 与式~\eqref{eq:node_signature} 的区间比较签名 $\sigma(I)$ 分别使用，最终导航代价也不直接等于基础地形代价 $T$。
+
+搜索状态依据水平位置和物理支撑身份区分：
+\begin{equation}
+\operatorname{Key}(n)=\left(i,j,\mathrm{id}_{G}\right).
+\label{eq:astar_physical_key}
+\end{equation}
+其中，$\operatorname{Key}$ 为搜索状态键的构造算子，$i,j$ 是节点所在列的水平索引，$\mathrm{id}_{G}$ 是该列内部的支撑身份。同一物理节点被多个切片引用时，引用映射到同一搜索状态，共享累计代价、父节点和访问记录；同一XY位置的不同支撑面则保持独立。支撑身份只在其所属XY列内解释，不能将不同列中数值相同的身份编号视为同一表面。存储切片地址也不直接表示节点地面高度。
+
+\begin{figure*}[!tp]
+\centering
+\includegraphics[width=\textwidth]{figures/online_interval_astar.pdf}
+\caption{在线层析图上的区间节点A*搜索。(a) 同一XY列的不同查询切片可以引用同一物理节点，并共享本次搜索状态；上方另一支撑保持独立。查询仅引用，不增加实测证据。(b) 相邻踏面可跨存储切片连接，实际判据是节点通行状态、真实支撑高度差及共同有效净空，而非切片编号差。图中假设两节点已经通过相应地图准入，虚线为各自切片查询高度，不代表另一地面。(c) 地图按需读取后建立局部父节点连接，完整成功时回溯路径，失败时保留连通信息供统一最大推进使用。图为机制示意，不表示实测搜索树、任意区间连接均已枚举或全局最优解。}
+\label{fig:online_interval_astar}
+\end{figure*}
+
+\subsubsection{在线地图的按需访问}
+搜索通过地图访问器读取节点，无需在每次规划前将累计地图转换为完整的多层稠密矩阵。访问器根据查询地址，在对应XY列的有序区间中定位可引用记录，返回物理节点及其所属地址。规划器仅为实际读取的状态分配搜索记录，并保存切片引用到物理节点的映射。
+
+地图规划记录与本次搜索状态分别复用，见表~\ref{tab:astar_reuse}。前者保存支撑、有效净空、通行代价及拒绝原因，相关证据或安全邻域变化时失效；后者随本次搜索建立，保存累计代价、父节点及访问状态，供路径回溯和失败后的推进选择使用。地图缓存可以跨规划请求复用，但本次父节点树不因此成为自动跨版本修复的增量搜索树。历史路线另行按当前地图重新验收，不能直接沿用旧安全结论。
+
+搜索读取与同一地图提交状态对应，避免一次规划混用更新前后的节点属性。缓存命中仍登记相应空间块及安全邻域依赖；其他楼层或无关区域更新不要求重算所有已缓存规划记录。
+
+\begin{table}[!tp]
+\caption{在线搜索中的两类复用机制}
+\label{tab:astar_reuse}
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.17}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.21\columnwidth}p{0.37\columnwidth}p{0.34\columnwidth}@{}}
+\hline
+对象 & 复用内容 & 更新或使用边界 \\
+\hline
+地图规划记录 & 支撑、有效净空、通行代价及拒绝原因 & 相关证据或安全邻域变化时失效，可跨请求复用 \\
+本次搜索状态 & 累计代价、父节点及访问记录 & 本次搜索建立，供完整回溯及失败后推进使用 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table*}[!tp]
+\caption{在线区间节点A*搜索与完整优先的请求级流程}
+\label{tab:online_astar_algorithm}
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}p{0.055\textwidth}p{0.885\textwidth}@{}}
+\hline
+ & \textbf{输入：}已提交地图、实际起点、最终目标、任务约束与预算；\textbf{输出：}完整路线，或可供最大推进使用的连通信息与失败原因。 \\
+\hline
+1 & 验收实际起点，确定可用的起点支撑及目标引用；起点不合格时返回起点恢复状态。 \\
+2 & 建立按需地图访问器，初始化切片引用映射、物理节点状态及搜索记录。 \\
+3 & \textbf{对共享预算内的合格起终点引用组合：} \\
+4 & \quad 将起点加入开放集；\textbf{当开放集非空且搜索预算允许时：} \\
+5 & \qquad 取出当前 $f$ 值最小的状态。 \\
+6 & \qquad \textbf{若与目标支撑对应一致：}回溯完整候选路径，交由统一导航验收；通过则返回完整结果。 \\
+7 & \qquad \textbf{否则：}沿XY八邻域读取候选及必要的相邻切片引用，按物理支撑身份去重。 \\
+8 & \qquad 检查通行代价、真实支撑高度差及共同净空，记录受阻连接及可复查缺项。 \\
+9 & \qquad 对更低代价的连接更新累计代价、父节点和开放集。 \\
+10 & \quad 保留该组合已获得的连通信息及失败原因；已找到的部分结果不抢先下发。 \\
+11 & 未获完整可执行结果时，将保留的搜索信息交由统一最大推进及后续恢复流程处理。 \\
+\hline
+\end{tabular}
+\end{table*}
+
+\subsubsection{水平邻接与跨切片连接}
+对当前节点，沿XY八邻域检查相邻位置。首先读取当前存储切片在邻列中的区间引用；必要时检查相邻存储切片所引用的实测支撑节点，以处理踏面跨越切片边界的情况。多个地址返回同一物理支撑时，按式~\eqref{eq:astar_physical_key} 合并搜索状态，不构造重复的地面副本。
+
+候选连接需要同时满足
+\begin{equation}
+0\le T_{\mathrm{nav}}(n_b)\le T_{\mathrm{adm}},
+\label{eq:astar_node_admission}
+\end{equation}
+\begin{equation}
+|G_b-G_a|\le h_{\mathrm{step}},
+\label{eq:navigation_support_step}
+\end{equation}
+\begin{equation}
+\min(U_a,U_b)-\max(G_a,G_b)\ge h_{\min}.
+\label{eq:navigation_shared_clearance}
+\end{equation}
+其中，$n_a,n_b$ 分别为当前节点和候选邻接节点；$G_a,G_b$ 为其真实支撑高度，$U_a,U_b$ 为有效上界，$T_{\mathrm{adm}}$ 为最终导航代价准入上限。第一项要求节点通过第~\ref{subsubsec:traversability_cost} 节的地图侧通行判定，当前准入阈值 $T_{\mathrm{adm}}=20$；后两项分别约束真实支撑高度差与共同净空。跨切片不等于跨越一个固定高度，切片编号相同也不代表两处地面能够连接。
+
+对于台阶立面，只有邻近存在独立确认、且满足连接条件的踏面节点时，才允许沿该踏面继续搜索；不能将立面直接改写为可通行地面。已确认节点也可能因足迹缺测、净空不足或地形超限而暂不允许展开，拒绝原因继续与数值代价分别保存。
+
+当前原生搜索主要检查当前地址及局部相邻切片，未实现对邻列所有可能通行区间的完整枚举。因此，本节描述的是已实现的局部连接机制，不据此声称任意跨层连接都能被发现。离散连接检查也不能替代SCAN对连续轨迹和实际运动的安全检查。
+
+\subsubsection{搜索代价与启发式引导}
+设 $\xi(n)$ 为离散搜索索引向量。当前在线节点的高度索引由真实 $G$ 按水平分辨率 $r$ 量化得到，而不是直接采用存储切片编号。以 $q_r$ 表示实现中的高度量化操作，可写为
+\begin{equation}
+\xi(n)=\left(q_r(G_n),i_n,j_n\right).
+\label{eq:astar_search_index}
+\end{equation}
+其中，$q_r(G)=\operatorname{trunc}(G/r)$，$\operatorname{trunc}$ 表示朝零截断至整数，与当前实现的整数转换一致；$i_n,j_n$ 为节点的水平格索引。该量化不是物理支撑高度的修改，也不等于存储地址计算。采用最终导航代价 $T_{\mathrm{nav}}$，对候选连接执行松弛：
+\begin{equation}
+\begin{aligned}
+g(n_b)={}&g(n_a)+\|\xi(n_b)-\xi(n_a)\|_2\\
+&+\lambda_T T_{\mathrm{nav}}(n_b),
+\end{aligned}
+\label{eq:navigation_astar_cost}
+\end{equation}
+\begin{equation}
+f(n)=g(n)+h(n,n_g).
+\label{eq:navigation_astar_priority}
+\end{equation}
+其中，$g(n)$ 为从起点到节点 $n$ 的累计搜索代价，$n_s$ 为起点搜索节点且 $g(n_s)=0$；$\lambda_T\ge0$ 为最终导航代价的权重，$h(n,n_g)$ 为相对目标节点 $n_g$ 的启发式估计，$f(n)$ 为开放集排序优先值。此处 $g(n)$ 不同于式~\eqref{eq:observer_visible_gain} 的观测收益 $g(\mathbf v,\psi)$，两者自变量及用途均不同。发现更低累计代价时，更新对应状态的代价和父节点。当前实现的默认启发式为索引空间中的三维对角距离。设索引差绝对值按大小排列为 $d_1\le d_2\le d_3$，则
+\begin{equation}
+h=\sqrt{3}\,d_1+\sqrt{2}\,(d_2-d_1)+(d_3-d_2).
+\label{eq:astar_diagonal_heuristic}
+\end{equation}
+其中，$d_1,d_2,d_3$ 是 $|\xi(n)-\xi(n_g)|$ 三个分量按升序排列后的值，$d_1$ 最小、$d_3$ 最大；本式 $h$ 是 $h(n,n_g)$ 的简写，不是净空 $U-G$。开放集优先处理 $f$ 较小的状态。搜索步长采用离散索引尺度，连接安全使用真实支撑高度和净空；第~\ref{subsec:observation_selection} 节的绕行比较则使用以米计量的实际水平路线长度，三者不能混同。
+
+目标已确认时，终点匹配还需核对其XY位置和支撑对应关系，不能仅因到达相同水平格就将其他楼层记为成功。目标尚未确认时，其位置仅提供搜索引导，不能使未知位置成为可通行节点或可接受终点。未知目标提示与实测节点索引的量化一致性需单独核查，本节不将其作为已经证明的启发式性质。考虑局部邻接范围、启发式配置及预算截断，本研究暂不声称搜索结果具有全局最短路径保证。
+
+\subsubsection{完整路径恢复与失败信息保留}
+搜索到达与目标支撑对应一致的节点后，沿父节点回溯，得到完整参考路径，再由第~\ref{subsec:unified_navigation} 节完成终点停车及必要观测条件验收。路线保留原始搜索几何，不通过有误差的折线简化改变绕障与踏面过渡关系。
+
+若搜索失败或达到预算边界，则保留已建立父节点关系的连通状态、受阻连接及其来源位置、可供后续核查的缺测项，以及本次搜索结束原因。已确认障碍、证据不足和计算预算耗尽分别处理；搜索遇到未知格不能单独证明目标仅因缺测而受阻。
+
+完整路线不可执行时，统一最大推进模块直接使用这些连通状态，按剩余距离检查安全停点，并沿同一父节点关系回溯。这样能够利用已经完成的搜索工作，不必为每个临时停点再启动一套独立的分段搜索算法。完整失败后的临时停车验收仍是必要步骤，不能把所有已展开节点都解释为可停车点。
+
+\subsubsection{算法流程与结果接口}
+表~\ref{tab:online_astar_algorithm} 给出按需地图访问、完整优先及搜索信息保留的请求级流程。起终点引用组合共享预算，已保存的部分结果不能抢先于后续得到的完整可执行结果。搜索阶段尽量保留原始连通信息，由统一导航执行最终停车验收、最大推进、历史前段复查与补扫调度。
+
+
+
+算法接口区分完整结果、预算内部分结果、起点无效及暂时不可用等情况，具体状态与任务响应在第~\ref{subsec:unified_navigation} 节展开。地图增量维护、搜索状态按需分配和失败后的连通信息复用分别作用于不同环节，不将它们合并表述为具有跨地图版本最优性保证的增量A*。

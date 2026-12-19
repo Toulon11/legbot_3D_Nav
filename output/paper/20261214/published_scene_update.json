@@ -1,0 +1,18 @@
+{
+  "destination": "/home/likai/Desktop/论文撰写/中文初稿",
+  "files": [
+    "main.tex",
+    "main.pdf",
+    "main.aux",
+    "main.log",
+    "sections/experiments.tex",
+    "写作说明.txt",
+    "编译验证.json",
+    "实验数据核对记录.json",
+    "experiments/scene_provenance.json"
+  ],
+  "pdf_sha256": "642b33769be1e14c52d01389c9278fe5c61c83d9a3707a55aa5652d06a61702f",
+  "pages": 31,
+  "visual_review": true,
+  "formal_baseline_comparison_available": false
+}

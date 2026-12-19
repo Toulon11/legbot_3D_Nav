@@ -1,0 +1,226 @@
+{
+  "scope": "recorded_sensor_window_only_not_full_exploration",
+  "bag": "log/ego_v26_gazebo_single_20261214/inputs",
+  "window": [
+    1123.0,
+    1138.0
+  ],
+  "boundary": 1126.646,
+  "paired_frames": 105,
+  "unmatched_messages": 3,
+  "evaluator_dropped": 0,
+  "serial_map_exact_match": true,
+  "phase_reference_hits_exact_match": true,
+  "evaluator": {
+    "schema_version": 1,
+    "elapsed_sim_seconds": 15.0,
+    "occupied_efficiency_m3_per_sim_s": 2.0608000000000004,
+    "coverage_threshold_sim_seconds": {},
+    "coverage_sampling_period_sim_s": 5.0,
+    "coverage_success": false,
+    "definition": "Bayesian ray-updated occupied surface voxels / fixed GT survey surface voxels",
+    "resolution_m": 0.2,
+    "occupied_voxels": 3864,
+    "occupied_volume_m3": 30.912000000000006,
+    "reference_occupied_voxels": 87780,
+    "reference_matched_voxels": 3790,
+    "coverage_ratio": 0.04317612212349054,
+    "reference_signature": "52a31e2cd61bf96bfaaf53d989c356031001d8b09f6b1f3abe13b16505730db2",
+    "map_statistics": {
+      "frames": 105,
+      "rejected_frames": 0,
+      "allocated_voxels": 10458
+    },
+    "ray_model": "deskewed hit endpoints plus finite far-return free-only prefixes; one frame-stamp origin; no NaN/Inf/max-range no-return inference",
+    "occupancy_threshold_log_odds": 0.5,
+    "sensor_stamp": 1138.0,
+    "geometry_status": "complete",
+    "geometry_backend": "isolated_cpu_process_after_recording",
+    "geometry_definition": "fine-grid measured hit samples vs full static mesh precision; fixed survey sample recall",
+    "geometry_sample_copy_wall_seconds": 0.005080672999611124,
+    "surface_geometry": {
+      "0.05": {
+        "precision": 1.0,
+        "recall": 0.036591912607843204,
+        "f1": 0.0706004207881302
+      },
+      "0.1": {
+        "precision": 1.0,
+        "recall": 0.051396510903024294,
+        "f1": 0.0977680834395785
+      },
+      "0.2": {
+        "precision": 1.0,
+        "recall": 0.05565694314793939,
+        "f1": 0.10544513254840525
+      }
+    },
+    "geometry_snapshot_wall_seconds": 6.6845688260000315,
+    "exploration_phase": {
+      "schema_version": 1,
+      "elapsed_sim_seconds": 3.645999999999958,
+      "occupied_efficiency_m3_per_sim_s": 3.394404827207939,
+      "coverage_threshold_sim_seconds": {},
+      "coverage_sampling_period_sim_s": 5.0,
+      "coverage_success": false,
+      "definition": "Bayesian ray-updated occupied surface voxels / fixed GT survey surface voxels",
+      "resolution_m": 0.2,
+      "occupied_voxels": 1547,
+      "occupied_volume_m3": 12.376000000000003,
+      "reference_occupied_voxels": 87780,
+      "reference_matched_voxels": 1524,
+      "coverage_ratio": 0.017361585782638415,
+      "reference_signature": "52a31e2cd61bf96bfaaf53d989c356031001d8b09f6b1f3abe13b16505730db2",
+      "map_statistics": {
+        "frames": 26,
+        "rejected_frames": 0,
+        "allocated_voxels": 4281
+      },
+      "ray_model": "deskewed hit endpoints plus finite far-return free-only prefixes; one frame-stamp origin; no NaN/Inf/max-range no-return inference",
+      "occupancy_threshold_log_odds": 0.5,
+      "sensor_stamp": 1126.646,
+      "geometry_status": "complete",
+      "geometry_backend": "isolated_cpu_process_after_recording",
+      "geometry_definition": "fine-grid measured hit samples vs full static mesh precision; fixed survey sample recall",
+      "geometry_sample_copy_wall_seconds": 0.004928219997964334,
+      "boundary_stamp": 1126.646,
+      "sensor_window_valid": true,
+      "surface_geometry": {
+        "0.05": {
+          "precision": 1.0,
+          "recall": 0.014668936313159535,
+          "f1": 0.02891373883280532
+        },
+        "0.1": {
+          "precision": 1.0,
+          "recall": 0.018693575113132403,
+          "f1": 0.03670107590706335
+        },
+        "0.2": {
+          "precision": 1.0,
+          "recall": 0.020750469164354492,
+          "f1": 0.04065728067965921
+        }
+      },
+      "geometry_snapshot_wall_seconds": 6.924148742000398
+    },
+    "curve": [
+      {
+        "sensor_stamp": 1123.0,
+        "coverage_ratio": 0.013397129186602871,
+        "occupied_volume_m3": 9.504000000000003
+      },
+      {
+        "sensor_stamp": 1126.646,
+        "coverage_ratio": 0.017361585782638415,
+        "occupied_volume_m3": 12.376000000000003
+      },
+      {
+        "sensor_stamp": 1128.0,
+        "coverage_ratio": 0.019036226930963775,
+        "occupied_volume_m3": 13.600000000000003
+      },
+      {
+        "sensor_stamp": 1133.1,
+        "coverage_ratio": 0.03209159261790841,
+        "occupied_volume_m3": 22.952000000000005
+      },
+      {
+        "sensor_stamp": 1138.0,
+        "coverage_ratio": 0.04317612212349054,
+        "occupied_volume_m3": 30.912000000000006
+      }
+    ],
+    "reference_metadata": {
+      "builder_version": 4,
+      "assets": {
+        "/home/likai/legbot_3D_Nav/src/legbot_bringup/models/Building/model.sdf": "e2e141cea16a52c8b4b90e7be81b9ce3c2279bfdadac3d4c11ceede1890333f3",
+        "/home/likai/legbot_3D_Nav/src/legbot_bringup/models/Building.dae": "40656559c56f37320789c779e59f7db4d4d3d7fcb4387cbaff3010d2cbe9fdc0",
+        "/home/likai/legbot_3D_Nav/src/legbot_bringup/worlds/BuildingCrossLayerTest.sdf": "e1d48d123395bfbfa4ccb69a22730170043f9ec0d499c3fb6f784925a15a000f"
+      },
+      "sensor": {
+        "schema_version": 1,
+        "frame_id": "livox_link",
+        "mount_xyz": [
+          0.15,
+          0.0,
+          0.15
+        ],
+        "mount_rpy": [
+          0.0,
+          0.7853981633974483,
+          0.0
+        ],
+        "horizontal_half_angle": 3.141592653589793,
+        "elevation_min": -0.122173,
+        "elevation_max": 0.907571,
+        "scan_rate_hz": 10,
+        "min_range": 0.7,
+        "max_range": 4.0,
+        "simulation_model": "regular_gpu_lidar_approximation_not_livox_point_timing"
+      },
+      "evaluation": {
+        "enabled": true,
+        "resolution": 0.2,
+        "hit_log_odds": 0.85,
+        "miss_log_odds": -0.4,
+        "min_log_odds": -2.0,
+        "max_log_odds": 3.5,
+        "occupied_log_odds": 0.5,
+        "geometry_thresholds_m": [
+          0.05,
+          0.1,
+          0.2
+        ],
+        "survey_pose_spacing": 0.8,
+        "survey_yaw_count": 8,
+        "survey_ray_azimuth_count": 180,
+        "survey_ray_elevation_count": 30,
+        "reference_build_timeout_seconds": 240.0,
+        "surface_sample_resolution": 0.05
+      },
+      "spawn": [
+        -6.75,
+        9.6,
+        0.0
+      ],
+      "floors": [
+        {
+          "name": "floor_1",
+          "height": 0.0
+        },
+        {
+          "name": "floor_2",
+          "height": 1.46
+        },
+        {
+          "name": "floor_3",
+          "height": 2.96
+        },
+        {
+          "name": "floor_4",
+          "height": 4.43
+        }
+      ],
+      "floor_height_tolerance": 0.08,
+      "robot_radius": 0.35,
+      "body_lower_offset": 0.17,
+      "reference_step_max": 0.16,
+      "reference_clearance": 0.5,
+      "reference_max_slope_radians": 0.4,
+      "survey_support_grid": 0.1,
+      "signature": "52a31e2cd61bf96bfaaf53d989c356031001d8b09f6b1f3abe13b16505730db2",
+      "definition": "fixed finite point-reachable support survey with footprint-checked stationary poses; first-hit collision surfaces",
+      "support_discretization_note": "0.1m support disk; point-reachable input support graph; stationary cylinder checks do not certify stair transitions",
+      "reference_voxels": 87780,
+      "reference_samples": 1547965,
+      "legal_centers": 92078,
+      "survey_centers": 1979
+    },
+    "evaluator_dropped_frames": 0,
+    "evaluator_error": null,
+    "settlement_state": "complete",
+    "settlement_wall_seconds": 13.61406888700003,
+    "measurement_valid": true
+  }
+}

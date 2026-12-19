@@ -1,0 +1,218 @@
+% Generated from finalized valid pipeline data and archived interface evidence.
+\input{experiments/pipeline_values}
+\input{experiments/interface_values}
+
+\subsection{实验平台与设置}
+\label{subsec:experiment_setup}
+本节报告给定四层场景中的一次仿真流程验证，并给出独立测量、开源基线适用范围及接口验收记录。当前尚未构成重复统计或方法间性能对比。探索阶段、返航阶段、覆盖达标和测量有效性分别记录，避免将任务流程结束等同于全部区域已被观测。
+
+实验在Gazebo中进行，机器人平台为GO2四足机器人，采用单个头部激光雷达，安装俯角为$45^\circ$，水平视场为$360^\circ$，扫描频率为$10\,\mathrm{Hz}$，用于探索、局部避障及公共评测的回波范围均为$0.7$--$4.0\,\mathrm m$。雷达采用规则GPU扫描近似，不将其等同于真实Mid-360的非重复扫描时序、噪声或逐点运动畸变。建筑包含楼层平台、楼梯和墙柱等结构，四层参考地面高度依次为$0$、$1.46$、$2.96$和$4.43\,\mathrm m$。机器人从一楼固定位置出发，完成目标层探索后返回起点。
+
+世界文件为{\small\texttt{BuildingCrossLayerTest.sdf}}，通过\texttt{model://Building}加载\texttt{Building.dae}楼体网格。场景由有限地面、四层楼体、楼梯及边界墙组成；地面尺寸为$22\times23\,\mathrm{m^2}$，楼体网格经自身节点变换后的包围盒约为$18.43\times17.94\times7.16\,\mathrm m$。楼体在世界坐标系中平移$(-1.45,0,0)\,\mathrm m$，碰撞与可视化均使用同一网格。网格尺寸描述整个模型，不能与最高层参考地面高度混为一谈。出生点地面坐标为$(-6.75,9.60,0)\,\mathrm m$，初始偏航为$-\pi/2$。
+
+该楼体网格与公开\texttt{legbot-3d-navi}工程固定版本中的同名文件逐字节一致\footnote{公开副本：\url{https://github.com/atom-1024/legbot-3d-navi}，提交\texttt{c68b8a1}，路径\path{src/unitree_guide/unitree_ros/unitree_gazebo/models/Building.dae}。文件SHA-256、场景变换和参考构建信息随实验清单保存。}；原始模型作者尚未确认。本实验另行配置了地面、边界墙和楼体位置，因此称为本文的四层建筑测试场景，不将其标作标准公开数据集或RAEM原始场景。机器人描述及控制工程来源于\texttt{quadruped\_ros2\_control}固定版本\texttt{5434c58}\footnote{\url{https://github.com/legubiao/quadruped_ros2_control}。}；测试期间不修改机器人与RL控制器文件。运行环境为ROS 2 Jazzy、Gazebo Harmonic 8.15.0，物理积分步长为$0.001\,\mathrm s$。
+
+为隔离状态估计误差，本轮使用Gazebo连续真值位姿进行导航定位与模拟雷达回波配准。地图仍由实际模拟回波及其自由射线更新，不将参考场景几何直接写入未知地图。因而，本实验验证的是理想定位条件下的探索与执行能力，不用于说明FAST-LIO2的定位精度或系统对定位漂移的鲁棒性。后续基线实验应采用相同的位姿来源、传感器模型和评测范围。
+
+全局PCT地图与独立评测体素分辨率均为$0.2\,\mathrm m$，EGO局部地图分辨率为$0.1\,\mathrm m$。本轮关闭Gazebo图形界面与RViz，保留传感器和记录器。使用EGO作为统一导航请求的局部规划与执行后端，生成局部参考轨迹并反馈实际到达、停车或失败结果。运动速度上限为$1\,\mathrm{m/s}$，规划加速度上限为$0.5\,\mathrm{m/s^2}$；这些上限不代表机器人全程保持对应速度。主要实验条件如表~\ref{tab:experiment_settings} 所示。运行平台记录到20个逻辑CPU与NVIDIA GeForce RTX 5070显卡；本轮不据此与其他硬件上的文献耗时直接比较。
+
+\begin{table}[!t]
+\caption{初步仿真实验的主要条件}
+\label{tab:experiment_settings}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.14}\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.36\columnwidth}p{0.59\columnwidth}@{}}
+\hline
+项目 & 设置 \\
+\hline
+场景与机器人 & Building四层楼体，GO2四足机器人 \\
+位姿来源 & Gazebo连续真值 \\
+雷达配置 & 单头部雷达，下俯$45^\circ$，$10\,\mathrm{Hz}$ \\
+有效回波范围 & $0.7$--$4.0\,\mathrm m$ \\
+PCT / EGO分辨率 & $0.2 / 0.1\,\mathrm m$ \\
+独立评测体素 & $0.2\,\mathrm m$ \\
+速度 / 加速度上限 & $1.0\,\mathrm{m/s}$ / $0.5\,\mathrm{m/s^2}$ \\
+导航位置容差 & $0.15\,\mathrm m$，由探索端统一下发 \\
+相邻支撑高度差上限 & $0.16\,\mathrm m$ \\
+最小通行净空 & $0.50\,\mathrm m$ \\
+任务与整轮预算 & 四层探索及返航，$7200\,\mathrm s$ \\
+本节试验次数 & 1次，管线验证阶段 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{独立覆盖指标与结算边界}
+\label{subsec:experiment_metrics}
+公共评测不读取算法内部的已知格数量作为覆盖分母。评测开始前，根据静态场景与预设传感器观测采样固定参考占据表面体素集合$\mathcal V_{\mathrm{ref}}$；运行时，独立评测器利用时间匹配的雷达回波和原点更新贝叶斯占据体素图。设时刻$t$判定为占据的体素集合为$\mathcal V_{\mathrm{occ}}(t)$，则三维覆盖率定义为
+\begin{equation}
+C_{\mathrm{3D}}(t)=\frac{|\mathcal V_{\mathrm{occ}}(t)\cap\mathcal V_{\mathrm{ref}}|}{|\mathcal V_{\mathrm{ref}}|}.
+\label{eq:experiment_3d_coverage}
+\end{equation}
+其中，占据状态由射线更新后的对数几率阈值判定，本轮阈值为$0.5$。回波命中提供占据证据，有效自由射线提供空闲证据；无效值和无回波不用于推断自由空间。该指标的固定分母不随本轮漏测而缩小，也不将未知空间计为已探索。本文与采用某种方法最终占据体积归一化的覆盖定义存在区别，比较时须统一评测器，不能直接拼接不同论文的覆盖百分比。
+
+为分析地面导航观测情况，另保留实测地面覆盖率$C_{\mathrm G}$。该指标统计回波是否命中固定参考支撑格及其高度容差范围，本轮高度容差为$0.05\,\mathrm m$，参考地面的水平投影面积合计为$1197.40\,\mathrm{m^2}$。它是地面观测诊断量，不替代式~\eqref{eq:experiment_3d_coverage} 的三维覆盖，也不等同于机器人已经能够在所有参考位置安全停车。
+
+时间统一使用仿真时钟。探索开始至控制器宣布探索阶段结束的时间记为$T_{\mathrm e}$，对应实际水平路程记为$L_{\mathrm e}$；返航结束并通过独立停止确认的时间、路程分别记为$T_{\mathrm{all}}$和$L_{\mathrm{all}}$。水平路程由实际机身位置序列的相邻XY位移累加获得。控制器停止继续选簇并不自动等同于覆盖达标；例如，达到95\%三维覆盖的时间应单独定义为
+\begin{equation}
+t_{95}=\inf\{t\mid C_{\mathrm{3D}}(t)\geq 0.95\}.
+\label{eq:experiment_t95}
+\end{equation}
+若本轮未达到该阈值，则记为未达到，不以$T_{\mathrm e}$代替$t_{95}$。
+
+返航独立确认要求机器人进入起点的$0.15\,\mathrm m$水平容差和$0.16\,\mathrm m$高度容差，实测平移速度不超过$0.05\,\mathrm{m/s}$，角速度不超过$0.1\,\mathrm{rad/s}$；同时收到全零速度指令、执行端停止且无活动目标，并在反馈新鲜的条件下持续$2\,\mathrm s$。任务流程完成、返航确认和覆盖达标分别记录。
+
+
+设当前独立占据图中保存的细实测命中样本为$\mathcal E(t)$，固定可观测参考样本为$\mathcal S$，完整静态碰撞表面为$\mathcal M$。对距离阈值$\tau\in\{0.05,0.10,0.20\}\,\mathrm m$，另定义表面精确率、召回率与F1：
+\begin{align}
+P_\tau&=\frac{|\{x\in\mathcal E:d(x,\mathcal M)\leq\tau\}|}{|\mathcal E|},\\
+R_\tau&=\frac{|\{s\in\mathcal S:d(s,\mathcal E)\leq\tau\}|}{|\mathcal S|},\\
+F1_\tau&=\frac{2P_\tau R_\tau}{P_\tau+R_\tau}.
+\end{align}
+精确率对完整碰撞表面计算，以免误罚有限参考采样之外的正确表面；召回率使用运行前固定的可观测参考。参考观测位姿按0.8m间距和8个朝向采样，每朝向180$\times$30条射线，细表面采样分辨率为0.05m。该有限参考不是连续可达性证明，也不直接作为导航输入。公共指标评价同一传感器证据下的观测覆盖和几何一致性，不直接比较各算法内部地图的压缩误差；真值配准结果不作为FAST-LIO2定位精度或抗漂移能力的证据。
+
+
+
+\subsection{四层访问、返航与有效三维测量}
+\label{subsec:experiment_single_run}
+本轮机器人通过三次上行抵达四楼，探索阶段收尾后自主返回起点，并通过全零指令、实测停止及位置容差的独立返航验收。公共地面与三维评测均有效，三维处理零丢帧，探索阶段样本边界有效，阶段及最终几何评分均完整。表~\ref{tab:experiment_time_distance}给出一次运行的阶段统计，不代表跨轮均值或成功率。
+
+\begin{table}[!t]
+\caption{单次四层访问与返航的阶段统计}
+\label{tab:experiment_time_distance}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.16}\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lrr@{}}
+\hline
+阶段 & 仿真耗时(s) & 实际水平路程(m) \\
+\hline
+探索阶段 & \MeasuredExpTime & \MeasuredExpDistance \\
+返航阶段 & \MeasuredReturnTime & \MeasuredReturnDistance \\
+全流程 & \MeasuredTotalTime & \MeasuredTotalDistance \\
+\hline
+\end{tabular}
+\par\smallskip
+\parbox{0.96\columnwidth}{\scriptsize 探索结束由控制器进入返航阶段确定；全流程结束由独立停止门槛确定。补扫及停等包含在任务时间内。}
+\end{table}
+
+探索结束时地面命中覆盖为\MeasuredGroundExp\%，返航结束后为\MeasuredGroundFinal\%；固定三维参考体素覆盖分别为\MeasuredVoxelExp\%与\MeasuredVoxelFinal\%。探索阶段的$t_{95}$记录为“\MeasuredTninetyfive”。占据状态会被后续有效自由射线更新，因此阶段与最终覆盖不要求严格单调。图~\ref{fig:experiment_measured_coverage}同时展示地面命中与三维体素覆盖，避免将地面覆盖替代三维结论。
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/experiment_pipeline_coverage.pdf}
+\caption{单次有效管线验证中的公共覆盖随(a)仿真时间和(b)实测水平路程变化。虚线为95\%阈值，竖向点线为探索阶段结束，灰色区域为返航。覆盖未平滑，无跨轮均值或标准差；三维覆盖约每5仿真秒采样，对应距离由实测位移曲线按时间插值。}
+\label{fig:experiment_measured_coverage}
+\end{figure*}
+
+\begin{table}[!t]
+\caption{单次运行的分层实测地面命中覆盖率(\%)}
+\label{tab:experiment_floor_coverage}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.16}\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lrr@{}}
+\hline
+楼层 & 探索结束 & 返航结束 \\
+\hline
+\MeasuredFloorRows
+\hline
+\end{tabular}
+\par\smallskip
+\parbox{0.96\columnwidth}{\scriptsize 地面参考命中指标，不代表墙柱等三维表面全部覆盖，也不表示所有位置都可安全停车。}
+\end{table}
+
+最终二楼的地面覆盖仍低于95\%，四层被抵达和返航完成均应与严格覆盖结果分开解释。本轮探索阶段三维体素覆盖未达到95\%，故不记为严格三维覆盖任务成功。
+
+表~\ref{tab:experiment_geometry}报告共同观测表面的几何指标。距离阈值召回与严格同格的体素命中是不同定义，高F1不能代替95\%体素覆盖达标。规则GPU回波和真值配准也使该结果不同于真实SLAM重建，不能据此声称实机建图精度。
+
+\begin{table}[!t]
+\caption{单次运行的公共表面几何指标(\%)}
+\label{tab:experiment_geometry}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.16}\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rrrrr@{}}
+\hline
+$\tau$(cm) & $P_{\mathrm e}$ & $R_{\mathrm e}$ & $F1_{\mathrm e}$ & $F1_{\mathrm{all}}$ \\
+\hline
+\MeasuredGeometryRows
+\hline
+\end{tabular}
+\par\smallskip
+\parbox{0.96\columnwidth}{\scriptsize 下标e为探索结束冻结样本，all为最终停止样本。两者不是独立重复试验。}
+\end{table}
+
+\subsection{在线规划开销与统计范围}
+\label{subsec:experiment_planning_cost}
+本轮记录\MeasuredRequests 次在线PCT请求，其中\MeasuredComplete 次返回完整可执行路线、\MeasuredPartial 次返回可用分段路线，完整结果比例为\MeasuredCompleteRate\%。起终点及地图由探索过程动态生成，拒绝结果还包括目标、楼层及安全约束，因此这个比例不是固定地图上原生A*的独立成功率。
+
+\begin{table}[!t]
+\caption{一次运行内的在线规划耗时统计(ms)}
+\label{tab:experiment_planning_cost}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.16}\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrr@{}}
+\hline
+统计范围 & 样本数 & 均值 & 中位数 & P95 \\
+\hline
+\MeasuredTimingRows
+\hline
+\end{tabular}
+\par\smallskip
+\parbox{0.96\columnwidth}{\scriptsize 请求总延迟包含必要的安全与连接验收，不含结果序列化。原生搜索包含安全回调并按锚点尝试累加；缺失计时不补零。样本不是独立探索试验。}
+\end{table}
+
+请求总延迟均值为\MeasuredQueryMean ms，P95为\MeasuredQueryPninetyfive ms。本轮PCT几何优化关闭，EGO承担局部轨迹生成；EGO耗时不填作PCT优化时间。以上统计不包括选簇、局部优化或整个系统的全部开销。PCT专项对照仍须另固定地图、起终点和曲率定义，不能用在线请求混合分布代替固定查询实验。
+
+\subsection{开源基线适用范围与接口验证}
+\label{subsec:baseline_admission}
+对比候选为TARE、FAEL和HPHS。各方法保留原生地图、前沿检测、目标选择和全局规划，不接入本文的PCT、楼梯发现或跨层调度。统一使用GO2、Gazebo真值定位、单雷达、EGO局部执行和独立评测，因而属于同执行平台的适配比较，并非原始系统的端到端复现。雷达坐标变换、实际安装视场和量程、路径与目标点语义、时钟及结束反馈均须先验收，适配差异单独存档。
+
+三维地图表示不自动意味着具备完整的楼梯跨层探索能力。锁定FAEL版本使用三维UFOMap，但观测站位采样依赖二维地形投影，原生局部执行输出平面路线；HPHS的锁定Python实现使用二维占据图和平面前沿。TARE具有三维占据表示、带高度关键位姿图和地形连接检查，但其在本文楼梯与四足执行器上的跨层能力仍须实测。表~\ref{tab:baseline_scope}列出适用范围，避免将基线接入不完整与算法任务失败混为一谈。
+
+\begin{table}[!t]
+\caption{开源基线版本与跨层适用范围核查}
+\label{tab:baseline_scope}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.19\columnwidth}p{0.35\columnwidth}p{0.38\columnwidth}@{}}
+\hline
+方法/提交 & 原生主要表示 & 当前验收范围 \\
+\hline
+FAEL\newline\texttt{a180b41} & 三维UFOMap；二维地形站位与局部路线 & 单层结束闭环已验证；完整跨层未验证 \\
+TARE\newline\texttt{4450059} & 三维占据、带高度关键位姿图与地形连接 & 已构建；同平台闭环及楼梯执行待验证 \\
+HPHS\newline\texttt{62914f8} & 二维占据图、平面前沿与move\_base & 已构建；先验证单层接口 \\
+\hline
+\end{tabular}
+\end{table}
+
+单层接口使用居中平面场景{\small\texttt{ExplorationFlatCentered.sdf}}，由原\texttt{ExplorationFlat.sdf}的场景模型与出生点统一平移$(16,0,0)\,\mathrm m$得到，使其落入共同局部执行器的全局地图范围。逐一核验7982个碰撞三角形仅发生这一平移；平移后出生地面点为$(-11,6,0)\,\mathrm m$，未更改障碍尺寸或相对结构。该场景与四层Building场景使用各自固定参考，不能共用覆盖分母。
+
+表~\ref{tab:fael_interface}仅列出FAEL两次接口诊断，统计时刻均为基线原生探索结束，两个场景不构成相互对照。单层诊断完成了原生结束、明确零速、实测停止持续$2\,\mathrm s$及几何结算；公共评测零丢帧，三维参考覆盖为$\FaelFlatVoxel\%$，仍低于95\%阈值，不能把原生结束时间填作$t_{95}$。该轮没有返航，不作为返航成功记录。
+
+\begin{table}[!t]
+\caption{FAEL单次接口诊断记录（非正式性能对比）}
+\label{tab:fael_interface}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.1pt}
+\begin{tabular}{@{}lrrrr@{}}
+\hline
+场景 & 时间(s) & 路程(m) & 地面(\%) & 三维(\%) \\
+\hline
+居中单层 & \FaelFlatTime & \FaelFlatDistance & \FaelFlatGround & \FaelFlatVoxel \\
+四层Building & \FaelBuildingTime & \FaelBuildingDistance & \FaelBuildingGround & 无效 \\
+\hline
+\end{tabular}
+\par\smallskip
+\parbox{0.96\columnwidth}{\scriptsize 每行仅1次诊断；地面覆盖均以对应场景的完整固定参考为分母。四层诊断仅到一楼，其三维几何评分超时，不能用于三维性能结论。时间包含初始化运动、传输、执行及停等，不是规划器纯计算耗时。}
+\end{table}
+
+四层诊断在一楼停止，原生日志记录候选巡游点清空后触发结束，并非控制器无限等待；它没有完成整栋探索，也不足以证明原方法在其他平台或配置下绝对不能跨层。虽然该轮评测未丢帧，最终表面评分仍超过$20\,\mathrm s$子进程期限，故整体三维测量无效，保留原始失败记录而不补填缺失分数。
+
+公共评测已将阶段边界处理与耗时几何评分分离：边界仅冻结精确地图样本，评分延至采集结束后执行，避免返航采样被阻塞。表面召回只需判断参考点是否在5、10或20cm阈值内，因此最近邻查询可将搜索上界限定为最大阈值的下一个浮点数；超界距离记为无穷，保留阈值边界处的包含关系，不改变分母或评分判定。在同一四层参考的1547965个样本及506395个一楼重建子集点上，新旧查询在每个阈值下的命中掩码完全一致，最近邻查询耗时由24.03s降至0.254s，完整独立评分为1.73s。这是受控计算验证，不能据此恢复此前未保存的阶段样本或回填无效轮次。
+
+
+
+\subsection{有效性边界与后续实验分组}
+本轮只支持给定场景、真值定位和固定单雷达条件下的四层访问、返航及有效独立测量，不构成重复成功率、跨场景稳定性或相对基线优势结论。此前三维评测丢失33帧的历史运行保留为诊断档案，不纳入本节有效三维表格，也不与修正后软件版本合并为重复统计。
+
+后续单层共同效率组比较本方法、FAEL、TARE和HPHS；多层能力组优先验证本方法和TARE，其余方法的表示及接口适用性另列。各方法完成适用组接口验收后，先做每场景3次预实验，再冻结版本并做每方法每场景20次正式重复。共同覆盖阈值成绩与原生结束时成绩同时报告；未达到阈值不能因提前结束获得虚假的时间优势。接口未验收不计算法失败，验收后的真实失败、超时及覆盖不足保留在分母中，测量失效另行计数并补测。
+
+跨层消融计划比较完整方法与关闭跨层调度的配置，其余建图、观测点、安全与执行条件保持一致。开关及消融数据尚未完成，不预填提升百分比。算法内部地图误差、真实定位漂移及单雷达观测缺口仍需专门验证，不能用公共表面覆盖或单次任务闭环替代。

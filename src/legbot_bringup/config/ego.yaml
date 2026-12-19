@@ -6,6 +6,9 @@ traj_server:
     use_sim_time: false
 ego_planner_node:
   ros__parameters:
+    # Local failures retain the current PCT reference while EGO recovers.
+    # The sole command gateway separately enforces actual-motion progress.
+    task_interface.local_recovery_timeout: 8.0
     fsm.flight_type: 3
     fsm.thresh_replan: 0.5
     fsm.thresh_no_replan: 0.1

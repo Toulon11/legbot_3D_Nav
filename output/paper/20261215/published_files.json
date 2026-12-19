@@ -1,0 +1,31 @@
+{
+  "destination": "/home/likai/Desktop/论文撰写/中文初稿",
+  "files": {
+    "experiments/pipeline_trial.json": "2caa0db2e2149f92a416043ba3985e22eb20a0d3d3d7e74ba493706751a67c7b",
+    "experiments/pipeline_values.tex": "7257a0fee11f5c9b3504e8e703b37c209f60d275aca258c9faa7ba92e8ca7dba",
+    "experiments/pipeline_measured_curves.csv": "5033cce1b57a64320507a13dde4b1541c92d2af61146861765ab39c1731c1ab5",
+    "experiments/export_pipeline.py": "9b4657894998b512987760a0a66e890b32ab58c2c8ddffee868881e399df4fef",
+    "experiments/rewrite_measured_section.py": "fc417f6a56e0372ab4e507db7216bd61b33a4e32068ccf4ee36943691180c307",
+    "experiments/section_source.tex": "9f280dfda2c1f486e8867ee9c34ec520e5af9839f147705591f096d34625a3ec",
+    "experiments/interface_trials.json": "a20d86415eeb987c85b63b4b7aae358a106b6a4f763ef8970e4f8e00b1068bc4",
+    "experiments/interface_values.tex": "c1b1d9727d62d01736bbe05b6a9106df837e7e9376cb374a8395671ca83c831d",
+    "experiments/export_interfaces.py": "b3e35c012cec1999bd593326403938337c6d589f8a5f8c4ec57ded5cf7355380",
+    "figures/experiment_pipeline_coverage.pdf": "1532dded69f243aae23a4f43b780cca01707817cd5cdf91bc25fa95707e92e8d",
+    "figures/experiment_pipeline_coverage.png": "7e5d68d26881d5063baba1681539643037d5c605759c448719d42f13b7a52419",
+    "figures/experiment_pipeline_coverage.svg": "4d612a6f9d6460e4bcec373edfa46b2d4ffa28e779966c92b5845f56a9ec5e37",
+    "sections/conclusion.tex": "d3fb8b847c83dd21d051e27220de299408dca8dc44581a47d70b287d729c5eb9",
+    "sections/experiments.tex": "b4e371034b9eca959802b1d2b90cb1801bd9a817c3d24d81ab4747918ed79822",
+    "sections/abstract.tex": "9b3f5dc2fb6b75df689740bf1cca820b3b32e919b4a1ce7a884237f91152ca47",
+    "实验数据核对记录.json": "0c4991dd87965534fa85a65a4ceae99222aa1ba1c1bf532e0b21100f1e356520",
+    "编译验证.json": "f7e320cae5c32de0adceb8dee29ef36c195288bed42447c4def7f68da649d399",
+    "写作说明.txt": "f53da69101e356c3430a3229fc95a8a8fc2556e98a73b3df577be010f9115b92",
+    "main.tex": "c538584eaf2eee2cdd10b9cf73926769a6b957ac734b11aab69291f4b62f6726",
+    "main.aux": "d6e67f18bed082f457d674a0768febed43067dbb149abc3910bf8d364150918d",
+    "main.log": "ad1bbcd9d0252772a909a0cdd8929e767c2807f90fa63f2336a59edd24e61d32",
+    "main.pdf": "8a20d8926e75a68fe6f67ff65f144058cb20b0ad973bb71d7a3605331c570f33"
+  },
+  "pdf_pages": 32,
+  "visual_review": true,
+  "source_result": "log/ours_building_geometry_v2_20261215_01/trial/results/20261215T063008Z_73d216db.json",
+  "formal_comparison_completed": false
+}

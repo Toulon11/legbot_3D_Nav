@@ -1,0 +1,180 @@
+{
+  "schema_version": 1,
+  "status": "interface_validation_preexperiments_not_started",
+  "user_selected_execution": "same_GO2_and_EGO_keep_each_baseline_exploration_and_global_planner",
+  "first_baseline": "FAEL",
+  "other_baselines": [
+    "TARE",
+    "HPHS"
+  ],
+  "execution_side": "common_EGO_local_map_trajectory_optimizer_and_controller",
+  "do_not_inject_into_baselines": [
+    "our_interval_mapping",
+    "our_frontier_and_viewpoint_selection",
+    "our_PCT_Astar",
+    "our_maximum_progress_fallback",
+    "our_cross_floor_target_scheduler"
+  ],
+  "required_equal_conditions": [
+    "world_and_collision_geometry",
+    "robot_and_controller",
+    "spawn_position_and_orientation",
+    "lidar_mount_FOV_range_rate_and_noise",
+    "localization_source_and_coordinate_frames",
+    "velocity_and_acceleration_limits",
+    "simulation_clock_and_stopping_policy",
+    "independent_measurement_pipeline"
+  ],
+  "required_disclosures": [
+    "common_EGO_execution_platform_is_an_adapted_comparison_not_original_end_to_end_reproduction",
+    "baseline_published_path_versus_waypoint_semantics_must_be_preserved",
+    "ROS1_ROS2_bridge_latency_must_be_measured_separately",
+    "any_build_or_interface_patches_require_a_separate_diff_and_revision_record",
+    "FAEL_original_planar_local_path_Z_is_normalized_to_current_body_height",
+    "identical_FAEL_path_suffixes_are_coalesced_without_deleting_changed_vertices",
+    "FAEL_native_map_roadmap_scoring_and_tour_solver_retained_actual_lidar_FOV_adapted_with_separate_diff",
+    "TARE_physical_tilted_lidar_gate_and_real_sensor_origin_replace_legacy_FOV_with_separate_diff",
+    "HPHS_unmeasured_angles_remain_unknown_only_measured_hit_and_free_prefix_ranges_are_admitted",
+    "baseline_native_finish_freezes_exploration_metrics_return_or_stop_is_a_separate_event",
+    "common_standalone_EGO_reference_preprocessing_disabled_preserve_native_geometry",
+    "TARE_native_nonextended_2m_lookahead_official_near_home_return_and_ready_only_initial_odometry",
+    "HPHS_forwards_native_Navfn_prefix_to_identical_native_waypoint_no_our_global_planner",
+    "v3_explicit_return_attempt_independent_of_floor_visits_strict_exploration_phase_success",
+    "HPHS_empty_Navfn_forwards_original_native_goal_only_not_a_fabricated_complete_route"
+  ],
+  "measurement": {
+    "status": "FAEL_TARE_HPHS_actual_closed_loop_integration_in_progress_no_formal_trials",
+    "existing_recorder_limitation": "Legacy algorithm-specific floor metrics retained separately; comparison_metrics uses common paired sensors and independent collision reference.",
+    "do_not_copy_from_published_tables": true,
+    "support_area_coverage_and_occupied_volume_coverage_are_distinct": true,
+    "repetitions": 3,
+    "random_seeds": null,
+    "comparison_resolution_m": 0.2,
+    "sensor_range_m": 4.0,
+    "max_speed_mps": 1.0,
+    "note": "Current protocol: legbot_ego_native/ego_exploration.launch.py. Baseline integration runs are separate and explicitly labelled.",
+    "independent_protocol_file": "../src/legbot_ego_bringup/config/paper_benchmark.json",
+    "localization_source": "gazebo_continuous_truth",
+    "preexperiment_repetitions_per_method_scene": 3,
+    "formal_repetitions_per_method_scene": 20,
+    "latest_ours_valid_pipeline": {
+      "result": "log/ours_building_geometry_v2_20261215_01/trial/results/20261215T063008Z_73d216db.json",
+      "stage": "pipeline_validation",
+      "formal_comparison_eligible": false,
+      "independent_return_confirmed": true,
+      "voxel_evaluator_dropped_frames": 0,
+      "strict_voxel_task_success": false
+    },
+    "latest_TARE_valid_single_floor": {
+      "result": "log/tare_flat_interface_v4_20261215_01/trial/results/20261215T095856Z_b61ad86b.json",
+      "stage": "interface_validation",
+      "independent_return_confirmed": true,
+      "strict_full_mission_success": false,
+      "exploration_voxel_coverage": 0.9380154705189283,
+      "formal_comparison_eligible": false
+    }
+  },
+  "current_paper_execution": "EGO native, 1 m/s, PCT 0.2 m, EGO map 0.1 m, single 45-degree lidar 0.7-4.0 m; Gazebo truth",
+  "scene_protocols": [
+    "protocols/flat_single45_gazebo.json",
+    "src_protocol.json"
+  ],
+  "admission_status_file": "STATUS.txt",
+  "experiment_design_file": "实验分组与跨层能力边界.md",
+  "experiment_tracks": {
+    "single_floor_common_efficiency": {
+      "scene": "ExplorationFlatCentered.sdf",
+      "candidate_methods": [
+        "ours",
+        "FAEL",
+        "TARE",
+        "HPHS"
+      ],
+      "admission": "native exploration, physical sensor, safe execution and end-to-end valid settlement verified before repetitions",
+      "metrics": [
+        "exploration_sim_seconds",
+        "actual_path_length_xy_m",
+        "fixed_reference_3D_coverage",
+        "surface_precision_recall_f1",
+        "coverage_vs_time",
+        "algorithm_compute_time",
+        "return_home_result_separate"
+      ]
+    },
+    "multi_floor_capability": {
+      "scene": "BuildingCrossLayerTest.sdf",
+      "primary_candidate_methods": [
+        "ours",
+        "TARE",
+        "FAEL",
+        "HPHS"
+      ],
+      "status": "all_four_methods_require_actual_trials_after_transport_sensor_and_settlement_qualification",
+      "FAEL": "current_locked_version_uses_2D_terrain_sampling_and_execution_four_floor_diagnostic_finished_on_floor_1",
+      "HPHS": "locked_Python_version_uses_2D_map_move_base_no_verified_multilevel_representation",
+      "outcomes_separate": [
+        "integration_not_validated",
+        "representation_or_interface_not_applicable",
+        "native_exploration_finished_below_target_coverage",
+        "execution_failure",
+        "timeout",
+        "coverage_success",
+        "return_success"
+      ],
+      "do_not_give_baseline_our_stair_detector_or_cross_floor_scheduler": true,
+      "must_not_exclude_due_to_2D_source_audit_alone": true
+    },
+    "ours_cross_floor_ablation": {
+      "status": "planned_not_implemented_or_measured",
+      "groups": [
+        "full_method",
+        "cross_floor_scheduling_disabled"
+      ],
+      "freeze_nonablated_components": true,
+      "metrics": [
+        "physically_visited_floors",
+        "per_floor_fixed_coverage",
+        "building_fixed_coverage",
+        "task_time_and_path",
+        "return_success"
+      ],
+      "note": "Implement a defined switch and verify it before claiming any ablation result."
+    }
+  },
+  "paper_main_table": {
+    "scene_blocks": [
+      "ExplorationFlatCentered.sdf",
+      "BuildingCrossLayerTest.sdf"
+    ],
+    "columns": [
+      "method",
+      "exploration_time_mean_std",
+      "actual_xy_path_mean_std",
+      "fixed_reference_3D_coverage_mean_std",
+      "per_floor_success_counts",
+      "all_floor_visit_count",
+      "native_return_success_per_attempt",
+      "strict_full_mission_success_count"
+    ],
+    "supplemental": [
+      "min_max",
+      "occupied_volume",
+      "T80_T90_T95",
+      "L80_L90_L95",
+      "surface_precision_recall_F1"
+    ],
+    "preexperiment_total": 24,
+    "formal_total": 160,
+    "native_return_not_provided": "N/A; do not inject our return planner",
+    "return_independent_of_all_floor_visits": true,
+    "seed_policy": "record actual supported RNG settings; never label trial_id as a seed"
+  },
+  "formal_admission_pending": [
+    "TARE_full_single_and_multifloor_retest_after_missing_native_terrain_executables_fixed",
+    "HPHS_complete_scene_retest_after_common_footprint_admission_corner_fixture_passes",
+    "actual_multifloor_tests_for_all_methods",
+    "audit_and_standardize_pre_ready_sensor_warmup_window",
+    "three_preexperiments_per_method_scene_and_version_freeze",
+    "disclose_actual_native_random_seed_support_before_formal_batch"
+  ]
+}

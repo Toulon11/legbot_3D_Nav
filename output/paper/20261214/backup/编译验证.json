@@ -1,0 +1,11 @@
+{
+  "status": "success",
+  "compiler": "desktop editor built-in compiler",
+  "main_document": "/home/likai/Desktop/论文撰写/中文初稿/main.tex",
+  "active_source": "/home/likai/Desktop/论文撰写/中文初稿/sections/abstract.tex",
+  "standalone_pdf_exported": false,
+  "document_body_unchanged": true,
+  "abstract_prose_unchanged": true,
+  "unicode_font_files": 10,
+  "offline_tex_resources": 115
+}

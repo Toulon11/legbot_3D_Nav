@@ -1,0 +1,13 @@
+{
+  "pdf_pages": 33,
+  "word_pages": 33,
+  "word_delivery_identical_to_reviewed": true,
+  "native_tables": 17,
+  "numbered_equations": 62,
+  "word_native_math_paragraphs": 66,
+  "figures": 18,
+  "opening_figure_page": 1,
+  "references_first_page_pdf": 32,
+  "references_first_page_word": 32,
+  "word_stage_table_rows_visible": true
+}

@@ -1,0 +1,15 @@
+{
+  "verified_at": "2026-12-19T23:07:40",
+  "pdf_sha256": "e92846faa2ed2a1fa0c0729b340d01e03a7ee5b2ae971404deca790f28ea4d41",
+  "pages_rendered": 34,
+  "table_page": 30,
+  "raw_trials_unchanged": 40,
+  "groups": 8,
+  "samples_per_group": 5,
+  "changes": [
+    "per-floor independent ground exploration percentages",
+    "strict-task column removed",
+    "short dash-notation note"
+  ],
+  "visual_review": "All-page contact sheets and full-size table; no overflow, missing glyphs or unresolved references."
+}

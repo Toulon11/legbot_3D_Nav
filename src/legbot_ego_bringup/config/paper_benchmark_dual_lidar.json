@@ -1,0 +1,249 @@
+{
+  "schema_version": 1,
+  "protocol_id": "building_four_floors_pct020_ego010_dual45_ground35_4m_fastlio8m_free_evidence_v9",
+  "world": "BuildingCrossLayerTest.sdf",
+  "frame_id": "map",
+  "localization_source": "fastlio",
+  "spawn_ground": [
+    -6.75,
+    9.6,
+    0.0
+  ],
+  "spawn_body_z": 0.5,
+  "spawn_yaw": -1.5707963,
+  "floors": [
+    {
+      "name": "floor_1",
+      "height": 0.0
+    },
+    {
+      "name": "floor_2",
+      "height": 1.46
+    },
+    {
+      "name": "floor_3",
+      "height": 2.96
+    },
+    {
+      "name": "floor_4",
+      "height": 4.43
+    }
+  ],
+  "target_floor": "floor_4",
+  "skip_start_floor_exploration": false,
+  "return_home": true,
+  "repetitions": 3,
+  "trial_id": 1,
+  "random_seed": null,
+  "random_seed_policy": "Unseeded repeated runs; trial_id is an index, never a claimed simulator seed.",
+  "max_sim_seconds": 7200.0,
+  "metric_resolution": 0.2,
+  "surface_height_tolerance": 0.05,
+  "floor_height_tolerance": 0.08,
+  "reference_step_max": 0.16,
+  "reference_clearance": 0.5,
+  "reference_max_slope_radians": 0.4,
+  "coverage_thresholds": [
+    0.5,
+    0.8,
+    0.9,
+    0.95
+  ],
+  "success_coverage_ratio": 0.95,
+  "sensor_min_range": 0.7,
+  "sensor_max_range": 4.0,
+  "sensor_pair_queue": 32,
+  "sensors": [
+    {
+      "name": "main",
+      "cloud_topic": "/slam/global_cloud_registered",
+      "pose_topic": "/slam/odometry_lidar"
+    },
+    {
+      "name": "ground",
+      "cloud_topic": "/ground_lidar/points_registered",
+      "pose_topic": "/ground_lidar/odometry_lidar"
+    }
+  ],
+  "enable_ground_lidar": true,
+  "robot_reference_height": 0.32,
+  "path_sample_period": 0.1,
+  "path_deadband": 0.01,
+  "path_gap_seconds": 2.0,
+  "path_jump_speed": 3.0,
+  "path_jump_margin": 0.5,
+  "return_xy_tolerance": 0.15,
+  "return_z_tolerance": 0.16,
+  "return_speed_tolerance": 0.05,
+  "return_angular_speed_tolerance": 0.1,
+  "return_dwell_seconds": 2.0,
+  "curve_period_sim_seconds": 1.0,
+  "baselines": [
+    "TARE",
+    "FAEL",
+    "HPHS"
+  ],
+  "map_resolution": 0.2,
+  "map_traversability_kernel_size": 5,
+  "map_inflation_kernel_size": 7,
+  "kernel_policy": "Terrain uses direct physical-neighbor G comparisons; the legacy terrain window no longer imposes a flat-cell-count gate. Obstacle inflation window is 0.6 m at 0.2 m resolution. Robot footprint/step/clearance limits remain in metres.",
+  "arrival_completion_policy": "task_tolerance_and_published_zero_command_keep_rl",
+  "local_backend": "ego",
+  "robot_radius": 0.35,
+  "ego_map_resolution": 0.1,
+  "ego_max_vel": 1.0,
+  "ego_max_acc": 0.5,
+  "ego_max_vy": 1.0,
+  "ego_max_yaw_rate": 1.0,
+  "runtime_parameter_nodes": [
+    "/legbot_explorer",
+    "/online_layer_map",
+    "/ego_planner_node",
+    "/traj_server",
+    "/ego_task_gateway",
+    "/local_recovery_owner",
+    "/go2_demo_sequencer",
+    "/robot_state_publisher",
+    "/go2_command_adapter",
+    "/laser_mapping",
+    "/global_navigation_adapter",
+    "/lidar_input_filter",
+    "/ground_lidar_transform",
+    "/main_free_ray_transform"
+  ],
+  "execution_parameters": {
+    "/ego_task_gateway": {
+      "require_activation": true,
+      "execution_progress_timeout": 8.0,
+      "navigation_planning_timeout": 15.0,
+      "handoff_timeout": 8.0,
+      "support_cloud_topic": "/ground_lidar/points_registered"
+    },
+    "/legbot_explorer": {
+      "reference_geometry_optimization": false,
+      "pct_distance_band_first_acceptable": true,
+      "observation_goal_xy_tolerance": 0.15,
+      "planner_raw_occupancy_body_resolution": 0.1,
+      "mission_target_height": 4.43
+    },
+    "/ego_planner_node": {
+      "grid_map.body_aware_collision": true,
+      "robot_radius": 0.35,
+      "waypoint_safety_margin": 0.05,
+      "grid_map.preferred_clearance": 0.15,
+      "optimization.dist0": 0.15,
+      "grid_map.retain_observed_obstacles": true,
+      "grid_map.sensor_origin_topic": "/slam/odometry_lidar",
+      "lidar_min_range": 0.7,
+      "manager.trajectory_speed_timing": true
+    },
+    "/online_layer_map": {
+      "pct_floor_band_view_batch": 1,
+      "free_ray_cloud_topic": "/slam/global_free_rays",
+      "free_ray_origin_topic": "/slam/free_ray_origin"
+    },
+    "/global_navigation_adapter": {
+      "source": "fastlio",
+      "alignment_mode": "spawn_pose",
+      "alignment_wait_for_stand": true,
+      "alignment_use_imu_gravity": true,
+      "observation_min_range": 0.7,
+      "observation_max_range": 4.0
+    },
+    "/lidar_input_filter": {
+      "filter_only": true,
+      "lidar_min_range": 0.7,
+      "lidar_max_range": 8.0
+    },
+    "/laser_mapping": {
+      "common.lid_topic": "/livox/points_filtered",
+      "publish.dense_publish_en": true
+    },
+    "/ground_lidar_transform": {
+      "lidar_min_range": 0.7,
+      "lidar_max_range": 4.0,
+      "target_frame": "map",
+      "lidar_edge_columns": 1
+    },
+    "/main_free_ray_transform": {
+      "publish_free_only": true,
+      "filter_only": false,
+      "target_frame": "map",
+      "lidar_min_range": 0.7,
+      "lidar_max_range": 4.0
+    }
+  },
+  "fastlio_alignment_mode": "spawn_pose",
+  "sensor_profile": {
+    "schema_version": 1,
+    "frame_id": "livox_link",
+    "mount_xyz": [
+      0.15,
+      0.0,
+      0.15
+    ],
+    "mount_rpy": [
+      0.0,
+      0.7853981633974483,
+      0.0
+    ],
+    "horizontal_half_angle": 3.141592653589793,
+    "elevation_min": -0.122173,
+    "elevation_max": 0.907571,
+    "scan_rate_hz": 10,
+    "min_range": 0.7,
+    "max_range": 4.0,
+    "simulation_model": "regular_gpu_lidar_approximation_not_livox_point_timing",
+    "auxiliary": {
+      "frame_id": "ground_lidar_link",
+      "mount_xyz": [
+        0.35,
+        0.0,
+        0.2
+      ],
+      "mount_rpy": [
+        0.0,
+        0.6108652381980153,
+        0.0
+      ],
+      "horizontal_half_angle": 0.7853981633974483,
+      "elevation_min": -0.0872664625997165,
+      "elevation_max": 0.3490658503988659,
+      "scan_rate_hz": 10,
+      "min_range": 0.7,
+      "max_range": 4.0
+    }
+  },
+  "voxel_evaluation": {
+    "enabled": true,
+    "resolution": 0.2,
+    "hit_log_odds": 0.85,
+    "miss_log_odds": -0.4,
+    "min_log_odds": -2.0,
+    "max_log_odds": 3.5,
+    "occupied_log_odds": 0.5,
+    "geometry_thresholds_m": [
+      0.05,
+      0.1,
+      0.2
+    ],
+    "survey_pose_spacing": 0.8,
+    "survey_yaw_count": 8,
+    "survey_ray_azimuth_count": 180,
+    "survey_ray_elevation_count": 30,
+    "reference_build_timeout_seconds": 240.0,
+    "surface_sample_resolution": 0.05
+  },
+  "evaluation_odometry_topic": "/Odometry_gazebo",
+  "independent_stop_confirmation": true,
+  "independent_return_wait_seconds": 10.0,
+  "experiment_stage": "pipeline_validation",
+  "free_ray_sources": [
+    {
+      "name": "main_free",
+      "cloud_topic": "/slam/global_free_rays",
+      "pose_topic": "/slam/free_ray_origin"
+    }
+  ],
+  "localization_max_range": 8.0
+}

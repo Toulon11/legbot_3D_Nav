@@ -13,7 +13,7 @@
 namespace {
 using Cloud=sensor_msgs::msg::PointCloud2;
 
-Cloud filter_near_points(const Cloud &input,double radius,std::size_t edge_columns,
+Cloud filter_near_points(const Cloud &input,double radius,double maximum,bool free_only,std::size_t edge_columns,
                         std::size_t &near,std::size_t &invalid,std::size_t &edge) {
   std::array<std::size_t,3> offsets{};
   const std::array<const char*,3> names{"x","y","z"};
@@ -48,7 +48,7 @@ Cloud filter_near_points(const Cloud &input,double radius,std::size_t edge_colum
       if(!std::isfinite(xyz[0]) || !std::isfinite(xyz[1]) || !std::isfinite(xyz[2])) {++invalid;continue;}
       const double distance=static_cast<double>(xyz[0])*xyz[0]+static_cast<double>(xyz[1])*xyz[1]+
                             static_cast<double>(xyz[2])*xyz[2];
-      if(distance<limit) {++near;continue;}
+      if(distance<limit || (free_only ? distance<=maximum*maximum : (maximum>0 && distance>maximum*maximum))) {++near;continue;}
       std::memcpy(out.data.data()+kept*input.point_step,input.data.data()+offset,input.point_step);
       ++kept;
     }
@@ -65,11 +65,14 @@ class CloudTransform : public rclcpp::Node {
  rclcpp::Publisher<Cloud>::SharedPtr pub_;
  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pose_pub_;
  std::string target_;
- double radius_;
+ double radius_,maximum_;
+ bool filter_only_,free_only_;
  std::size_t edge_columns_;
  public:
  CloudTransform():Node("cloud_transform"),buffer_(get_clock()),listener_(buffer_) {
   target_=declare_parameter("target_frame",std::string("odom"));
+  filter_only_=declare_parameter("filter_only",false);
+  free_only_=declare_parameter("publish_free_only",false);
   const auto input=declare_parameter("input_topic",std::string("/livox/points_raw"));
   const auto output=declare_parameter("output_topic",std::string("/livox/points_world"));
   const auto pose=declare_parameter("pose_topic",std::string("/go2/lidar_pose"));
@@ -81,6 +84,10 @@ class CloudTransform : public rclcpp::Node {
   filtering.description="Minimum sensor-origin XYZ distance, independent of planning geometry.";
   radius_=declare_parameter<double>("lidar_min_range",body_radius,filtering);
   if(!std::isfinite(radius_) || radius_<0)throw std::invalid_argument("lidar_min_range must be finite and nonnegative");
+  maximum_=declare_parameter<double>("lidar_max_range",0.,filtering);
+  if(!std::isfinite(maximum_) || maximum_<0 || (maximum_>0 && maximum_<=radius_))
+    throw std::invalid_argument("lidar_max_range must be zero (unbounded) or greater than minimum");
+  if(free_only_ && maximum_<=0)throw std::invalid_argument("free-only rays require a finite positive range cutoff");
   filtering.description="Columns removed from each horizontal edge of organized scans; zero disables.";
   const auto edges=declare_parameter<int>("lidar_edge_columns",0,filtering);
   if(edges<0)throw std::invalid_argument("lidar_edge_columns must be nonnegative");
@@ -91,9 +98,13 @@ class CloudTransform : public rclcpp::Node {
    [this](Cloud::ConstSharedPtr input){
     if(input->header.frame_id.empty())return;
     try {
-     auto t=buffer_.lookupTransform(target_,input->header.frame_id,input->header.stamp,rclcpp::Duration::from_seconds(0.05));
      std::size_t near=0,invalid=0,edge=0;
-     auto filtered=filter_near_points(*input,radius_,edge_columns_,near,invalid,edge);
+     auto filtered=filter_near_points(*input,radius_,maximum_,free_only_,edge_columns_,near,invalid,edge);
+     // The physical sensor stream is clipped BEFORE FAST-LIO. Preserve all
+     // non-XYZ fields, including per-point time/ring, without any truth TF.
+     if(free_only_ && filtered.width==0)return;
+     if(filter_only_) {pub_->publish(filtered);return;}
+     auto t=buffer_.lookupTransform(target_,input->header.frame_id,input->header.stamp,rclcpp::Duration::from_seconds(0.05));
      nav_msgs::msg::Odometry pose;pose.header.stamp=input->header.stamp;pose.header.frame_id=target_;pose.child_frame_id=input->header.frame_id;
      pose.pose.pose.position.x=t.transform.translation.x;pose.pose.pose.position.y=t.transform.translation.y;pose.pose.pose.position.z=t.transform.translation.z;
      pose.pose.pose.orientation=t.transform.rotation;pose_pub_->publish(pose);

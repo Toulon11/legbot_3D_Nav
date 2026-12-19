@@ -1,0 +1,9 @@
+﻿scene,method,valid_trials,floor_1_visited,floor_2_visited,floor_3_visited,floor_4_visited,upper_floor_visited,all_floors_visited,return_supported,return_attempts,return_success,return_success_after_upper_visit,return_success_after_all_floors,strict_mission_success,termination_counts
+BuildingCrossLayerTest.sdf,FAEL,5,5,0,0,0,0,0,False,,,,,0,"{""baseline_native_finish"": 5}"
+BuildingCrossLayerTest.sdf,HPHS,5,5,0,0,0,0,0,False,,,,,0,"{""execution_no_progress"": 5}"
+BuildingCrossLayerTest.sdf,TARE,5,5,0,0,0,0,0,True,5,4,0,0,0,"{""baseline_native_finish"": 4, ""independent_return_unverified"": 1}"
+BuildingCrossLayerTest.sdf,ours,5,5,5,5,5,5,5,True,5,5,5,5,0,"{""controller_complete"": 5}"
+ExplorationFlatCentered.sdf,FAEL,5,5,,,,,5,False,,,,,0,"{""baseline_native_finish"": 5}"
+ExplorationFlatCentered.sdf,HPHS,5,5,,,,,5,False,,,,,0,"{""baseline_native_finish"": 4, ""execution_no_progress"": 1}"
+ExplorationFlatCentered.sdf,TARE,5,5,,,,,5,True,5,5,,,0,"{""baseline_native_finish"": 5}"
+ExplorationFlatCentered.sdf,ours,5,5,,,,,5,True,5,5,,,1,"{""controller_complete"": 5}"

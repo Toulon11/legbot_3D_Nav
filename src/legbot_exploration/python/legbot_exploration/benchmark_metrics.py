@@ -499,6 +499,8 @@ class ResultWriter:
         if extra and extra.get('coverage_export') is not None:
             result['accounting']['coverage_export']=extra['coverage_export']
         if extra:
+            for field in ('voxel_metrics','evaluation_alignment','settlement_state','trajectory_record'):
+                if extra.get(field) is not None:result[field]=extra[field]
             if extra.get('pct_planning_metrics') is not None:
                 result['pct_planning_metrics']=extra['pct_planning_metrics']
             result['diagnostics']={k:extra[k] for k in ('resources','frontier_deferrals',
@@ -511,6 +513,7 @@ class ResultWriter:
                 result['comparison_conditions']=extra.get('comparison_conditions',{})
                 result['runtime_parameters']=extra.get('runtime_parameters',{})
         result['definitions']={
+            'settlement':'pending为终止检查点；complete为结算已完成；failed为评分失败。pending/failed不得作为完整有效三维测量。',
             'coverage':('仅评价'+scope['name']+'；结束时已观测地面面积/该层独立参考面积；包含到达前提前扫到的该层地面，按物理地面去重。' if scope else
                 '参考范围内成熟实测地面投影面积/独立参考总面积；按XY及地面高度去重，切片别名不重复计数。'),
             'planning':'安全可执行路线数/全部已结束请求数；包括失败与超时，不等于执行成功率。耗时统计全部请求，P95采用线性插值。',

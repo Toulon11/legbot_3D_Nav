@@ -1,0 +1,145 @@
+--- a/planner/src/topo_planner/topo_planner.cpp
++++ b/planner/src/topo_planner/topo_planner.cpp
+@@ -27,6 +27,9 @@
+                                                             this);
+         iteration_time_pub_ = nh_private_.advertise<visualization_tools::IterationTime>("iteration_time", 1);
+ 
++        planner_goal_id_ = 0;
++        msgs_timer_ = nh_private_.createTimer(ros::Duration(0.2),
++            [this](const ros::TimerEvent &) { topo_planner_msgs_publish(); });
+         planner_action_server_.start();
+     }
+ 
+@@ -41,6 +44,7 @@
+         elements_->map_2d_manager_->map_2d_update_mutex_.lock();
+         elements_->elements_update_mutex_.lock();
+ 
++        planner_goal_id_ = goal->iteration_id;
+         //update before planning
+         auto start_time = std::chrono::high_resolution_clock::now();
+         double start_time_second = static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(
+@@ -51,6 +55,12 @@
+         planner_->Initialize(elements_->current_position_);
+         preprocess_inited_ = true;
+ 
++        ROS_INFO_THROTTLE(1.0,
++            "[baseline audit] frontiers=%zu samples=%zu attached_views=%zu tour_points=%zu max_gain=%.6f",
++            elements_->frontier_map_->getFrontiers().size(),
++            elements_->viewpoint_manager_->representative_points_.size(),
++            elements_->viewpoint_manager_->viewpoints_attached_frontiers_.size(),
++            planner_->tour_points_.size(), planner_->max_gain_);
+         control_planner_interface::ExplorerPlannerResult result;
+         if (!preprocess_inited_) {
+             ROS_WARN("preprocess not finish , waitting..");
+@@ -163,6 +173,15 @@
+         elements_->elements_update_mutex_.lock();
+         planner_->planner_mutex_.lock();
+ 
++        // No completion before the first real planning update. The upstream
++        // helper existed but was never scheduled by this locked source version.
++        if (!preprocess_inited_) {
++            planner_->planner_mutex_.unlock();
++            elements_->elements_update_mutex_.unlock();
++            elements_->map_2d_manager_->map_2d_update_mutex_.unlock();
++            elements_->frontier_map_->map_mutex_.unlock();
++            return;
++        }
+         control_planner_interface::PlannerMsgs msg;
+         msg.current_iteration_id = planner_goal_id_;
+         msg.current_goal_id = planner_goal_id_;
+--- a/planner/include/preprocess/viewpoint_manager.h
++++ b/planner/include/preprocess/viewpoint_manager.h
+@@ -15,6 +15,7 @@
+ #include <pcl/common/common.h>
+ 
+ #include <utils/viewpoint.h>
++#include <utils/benchmark_sensor_model.hpp>
+ #include <utils/frontier.h>
+ #include <perception/ufomap.h>
+ #include <perception/map_2d_manager.h>
+@@ -45,6 +46,8 @@
+         double sample_dist_;
+         double frontier_dist_;
+         double viewpoint_gain_thre_;
++        bool benchmark_sensor_model_ = false;
++        fael_benchmark::SensorModel benchmark_sensor_;
+ 
+         //statictis
+         std::ofstream fout_;
+--- a/planner/src/preprocess/viewpoint_manager.cpp
++++ b/planner/src/preprocess/viewpoint_manager.cpp
+@@ -10,6 +10,17 @@
+                                        const Ufomap::Ptr &frontier_map, const Map2DManager::Ptr &map_2d_manager_) :
+             nh_(nh), nh_private_(nh_private), frontier_map_(frontier_map), map_2d_manager_(map_2d_manager_) {
+         getParamsFromRos();
++        nh_private_.param("BenchmarkSensor/enabled",benchmark_sensor_model_,false);
++        nh_private_.param("BenchmarkSensor/mount_x",benchmark_sensor_.mount_x,.15);
++        nh_private_.param("BenchmarkSensor/mount_y",benchmark_sensor_.mount_y,0.);
++        nh_private_.param("BenchmarkSensor/mount_roll",benchmark_sensor_.roll,0.);
++        nh_private_.param("BenchmarkSensor/mount_pitch",benchmark_sensor_.pitch,.7853981633974483);
++        nh_private_.param("BenchmarkSensor/mount_yaw",benchmark_sensor_.yaw,0.);
++        nh_private_.param("BenchmarkSensor/min_range",benchmark_sensor_.minimum,.7);
++        nh_private_.param("BenchmarkSensor/max_range",benchmark_sensor_.maximum,4.);
++        nh_private_.param("BenchmarkSensor/elevation_min",benchmark_sensor_.elevation_min,-.122173);
++        nh_private_.param("BenchmarkSensor/elevation_max",benchmark_sensor_.elevation_max,.907571);
++        nh_private_.param("BenchmarkSensor/horizontal_half_angle",benchmark_sensor_.horizontal_half_angle,3.141592653589793);
+ 
+         repre_points_pub_ = nh_private_.advertise<visualization_msgs::MarkerArray>("repre_points_markers", 1);
+         frontiers_viewpoints_pub_ = nh_private_.advertise<visualization_msgs::MarkerArray>(
+@@ -122,11 +133,20 @@
+                     sensor_point.x() = point.x();
+                     sensor_point.y() = point.y();
+                     sensor_point.z() = point.z();
++                    const double heading = std::atan2(point.y()-current_position_.y(),
++                                                       point.x()-current_position_.x());
++                    if (benchmark_sensor_model_) {
++                        const auto origin=benchmark_sensor_.origin({point.x(),point.y(),point.z()},heading);
++                        sensor_point.x()=origin[0];sensor_point.y()=origin[1];sensor_point.z()=origin[2];
++                    }
+                     distance = frontier_coord.distanceXY(sensor_point);
+ 
+                     if (distance < frontier_map_->max_range_ - 0.5 &&
+                         distance < min_distance &&
+-                        fabs(frontier_coord.z() - sensor_point.z()) / distance < tan(M_PI * 15 / 180) &&
++                        (benchmark_sensor_model_ ? benchmark_sensor_.visible(
++                            {sensor_point.x(),sensor_point.y(),sensor_point.z()},
++                            {frontier_coord.x(),frontier_coord.y(),frontier_coord.z()},heading) :
++                            fabs(frontier_coord.z()-sensor_point.z())/distance < tan(M_PI*15/180)) &&
+                         frontier_map_->map_.isCollisionFree(frontier_coord,
+                                                             sensor_point)) {
+                         min_distance = distance;
+--- a/planner/include/utils/benchmark_sensor_model.hpp
++++ b/planner/include/utils/benchmark_sensor_model.hpp
+@@ -0,0 +1,32 @@
++#pragma once
++#include <array>
++#include <cmath>
++
++// Physical LiDAR configuration only. No map, frontier scoring or movement policy.
++namespace fael_benchmark {
++struct SensorModel {
++  double mount_x=.15,mount_y=0.,roll=0.,pitch=.7853981633974483,yaw=0.;
++  double minimum=.7,maximum=4.,elevation_min=-.122173,elevation_max=.907571;
++  double horizontal_half_angle=3.141592653589793;
++  std::array<double,3> origin(const std::array<double,3>& candidate,double heading)const {
++    return {candidate[0]+std::cos(heading)*mount_x-std::sin(heading)*mount_y,
++            candidate[1]+std::sin(heading)*mount_x+std::cos(heading)*mount_y,candidate[2]};
++  }
++  bool visible(const std::array<double,3>& sensor,const std::array<double,3>& target,
++               double heading)const {
++    const double x=target[0]-sensor[0],y=target[1]-sensor[1],z=target[2]-sensor[2];
++    const double distance=std::sqrt(x*x+y*y+z*z);
++    if(!std::isfinite(distance)||distance<minimum||distance>maximum)return false;
++    // Inverse Rz(body heading + mount yaw) Ry(mount pitch) Rx(mount roll).
++    const double c=std::cos(heading+yaw),s=std::sin(heading+yaw);
++    const double bx=c*x+s*y,by=-s*x+c*y;
++    const double sx=std::cos(pitch)*bx-std::sin(pitch)*z;
++    const double yz=std::sin(pitch)*bx+std::cos(pitch)*z;
++    const double sy=std::cos(roll)*by+std::sin(roll)*yz;
++    const double sz=-std::sin(roll)*by+std::cos(roll)*yz;
++    const double elevation=std::atan2(sz,std::hypot(sx,sy));
++    return elevation>=elevation_min-1e-9&&elevation<=elevation_max+1e-9&&
++           std::abs(std::atan2(sy,sx))<=horizontal_half_angle+1e-9;
++  }
++};
++}

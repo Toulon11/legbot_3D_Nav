@@ -1,0 +1,31 @@
+{
+  "values": {
+    "ExpTime": 1109.796,
+    "ExpDistance": 428.3183700769815,
+    "ReturnTime": 169.50300000000016,
+    "ReturnDistance": 84.20381451888113,
+    "TotalTime": 1279.2990000000002,
+    "TotalDistance": 512.5221845958627,
+    "GroundExp": 94.36779689326875,
+    "GroundTotal": 94.82545515283114,
+    "VoxelExp": 90.61631351105035,
+    "VoxelTotal": 90.54682159945318,
+    "QueryMean": 16.67641240201005,
+    "QueryMedian": 4.35193,
+    "QueryPninetyfive": 52.38727999999993,
+    "SearchMean": 18.347140675987376,
+    "RouteMean": 4.247181235723273,
+    "CurvatureMean": 1.0303810580214028,
+    "CompleteRate": 66.33165829145729
+  },
+  "source": {
+    "original_result": "/home/likai/legbot_3D_Nav/log/ego_v26_gazebo_single_20261214/results/20261214T100133Z_32312617.json",
+    "sha256": "f9831559540f2f3e68b079d876fab8cfd6de17d240b3c246ea4b4bb7811d345d",
+    "run_id": "20261214T100133Z_32312617",
+    "protocol_id": "building_four_floors_pct020_ego010_single45_4m_gazebo_pose_v15",
+    "localization_source": "gazebo",
+    "note": "Selected unmodified fields; omitted per-request details. Voxel measurements are invalid because evaluator_dropped_frames=33."
+  },
+  "voxel_clock_start_sim_s": 16.84999999999991,
+  "curve_processing": "No coverage smoothing; recorded phase snapshot inserted; path at voxel timestamps interpolated from measured ground curve; pre-start zero observations omitted."
+}

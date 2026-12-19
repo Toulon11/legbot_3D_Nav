@@ -79,6 +79,49 @@ class IntervalMappingTest(unittest.TestCase):
         self.assertFalse(m.frontier_index.nodes)
         self.assertTrue(m.columns)
 
+    def test_underside_noise_endpoint_does_not_mask_a_direct_upper_face(self):
+        for native in (False,True):
+            with self.subTest(native=native):
+                m=mapping(native,maturity_min_points=3)
+                # A slab observed from below has a noise-bounded group and
+                # a separate higher singleton. The raw occupied span joins
+                # them, but the singleton has never been viewed from above.
+                old=[(0.,0.,z) for z in (0.,0.,0.,1.334,1.378,1.382,1.386)]
+                m.integrate(old,sensor_origin=(0.,0.,.8),body_height=.32)
+                m.integrate([(0.,0.,2.7)]*3,
+                            sensor_origin=(1.,0.,2.),body_height=1.66)
+                m.build()
+                self.assertEqual(len(m._interval_nodes[0,0]),1)
+                self.assertIn((0,0),m._pending_ground)
+                walls=m.columns[0,0]._obstacle_samples
+                lower=next(iter(m._interval_nodes[0,0].values()))
+                # This return independently establishes the slab's upper
+                # face. No ceiling evidence or empty space is copied to G.
+                m.integrate([(0.,0.,1.360)]*3,
+                            sensor_origin=(1.,0.,2.),body_height=1.66)
+                m.build()
+                upper=m._interval_nodes[0,0][6]
+                self.assertAlmostEqual(upper.ground,1.386,places=6)
+                support=next(r for r in m.columns[0,0].values() if r.id==upper.ground_id)
+                self.assertAlmostEqual(support.support_hit_z,1.360,places=6)
+                self.assertIsNone(max(m.columns[0,0].values(),
+                    key=lambda r:r.high if r.high<2. else -math.inf).support_hit_z)
+                self.assertEqual(m.columns[0,0]._obstacle_samples,walls)
+                self.assertEqual(m._interval_nodes[0,0][1],lower)
+                self.assertNotIn((0,0),m._pending_ground)
+
+    def test_upper_face_outside_noise_band_cannot_confirm_a_higher_endpoint(self):
+        for native in (False,True):
+            with self.subTest(native=native):
+                m=mapping(native)
+                m.integrate([(0.,0.,1.38),(0.,0.,2.7)],
+                            sensor_origin=(1.,0.,.8),body_height=.32)
+                m.integrate([(0.,0.,1.32)],
+                            sensor_origin=(1.,0.,2.),body_height=1.66)
+                m.build()
+                self.assertFalse(m._interval_nodes[0,0])
+                self.assertIn((0,0),m._pending_ground)
+
     def test_range_and_pose_alone_do_not_prove_open_clearance(self):
         m=mapping()
         m.integrate([(0.,0.,0.)],sensor_origin=(.4,0.,.8),body_height=.32)

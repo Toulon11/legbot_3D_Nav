@@ -26,6 +26,7 @@ namespace ego_planner
     nh.param("fsm/odom_velocity_alpha", odom_velocity_alpha_, 0.25);
     nh.param("fsm/max_odom_speed", max_odom_speed_, 1.2);
     nh.param("fsm/odom_height_offset", odom_height_offset_, 0.0);
+    nh.param("fsm/standalone_preprocess_reference", standalone_preprocess_reference_, true);
     odom_velocity_alpha_ = std::max(0.0, std::min(1.0, odom_velocity_alpha_));
 
     nh.param("fsm/waypoint_num", waypoint_num_, -1);
@@ -56,12 +57,27 @@ namespace ego_planner
     nh.param("task_interface/max_planning_failures", task_max_planning_failures_, 6);
     if(task_max_planning_failures_<1 || task_max_planning_failures_>100)
       throw std::invalid_argument("invalid task planning failure budget");
+    nh.param("task_interface/local_recovery_timeout", task_local_recovery_timeout_, 8.0);
+    if(!std::isfinite(task_local_recovery_timeout_) || task_local_recovery_timeout_<=0.)
+      throw std::invalid_argument("invalid local recovery timeout");
     nh.param("grid_map/frame_id", task_frame_, std::string("map"));
     if (task_interface_enabled_)
     {
       task_event_pub_ = nh.advertise<ego_planner::msg::TaskEvent>("/ego/task/event", 20);
       task_sub_ = nh.subscribe("/ego/task/request", 10, &EGOReplanFSM::taskRequestCallback, this);
       task_cancel_sub_ = nh.subscribe("/ego/task/cancel", 10, &EGOReplanFSM::taskCancelCallback, this);
+    }
+    else {
+      // Explicit stop for a standalone streaming writer. An empty or failed
+      // candidate path remains unrelated to cancellation of the accepted path.
+      standalone_stop_sub_=nh.subscribe<std_msgs::msg::Empty>("/ego/standalone_stop",10,
+          [this](std_msgs::msg::Empty::ConstSharedPtr) {
+            standalone_stop_time_=legbot::Time::now();
+            have_target_=false;trigger_=false;pending_path_.reset();
+            standalone_reference_.clear();
+            if(have_odom_)callEmergencyStop(odom_pos_);
+            changeFSMExecState(WAIT_TARGET,"STANDALONE_STOP");
+          });
     }
 
 
@@ -148,7 +164,12 @@ namespace ego_planner
   // exploration tasks explicitly choose the policy carried with each request.
   void EGOReplanFSM::pathCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg)
   {
-    processReferencePath(msg,true);
+    if(!standalone_stop_time_.isZero() &&
+       legbot::Time(msg->header.stamp).toSec()<=standalone_stop_time_.toSec()) {
+      ROS_WARN_THROTTLE(1.,"[EGO standalone stop] ignored pre-stop reference");
+      return;
+    }
+    processReferencePath(msg,standalone_preprocess_reference_);
   }
 
   void EGOReplanFSM::processReferencePath(const nav_msgs::msg::Path::ConstSharedPtr &msg,bool preprocess)
@@ -226,7 +247,23 @@ namespace ego_planner
     const auto entry=referenceEntry(odom_pos_,waypoints,!preprocess);
     ROS_INFO("[EGO reference entry] prepared=%s measured_z=%.6f reference_z=%.6f points=%zu",
              !preprocess?"true":"false",odom_pos_.z(),entry.start.z(),waypoints.size());
-    bool success = planner_manager_->planGlobalTrajWaypoints(entry.start, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), entry.waypoints, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
+    Eigen::Vector3d reference_start_velocity=Eigen::Vector3d::Zero();
+    // Streaming reference writers can update a route while the robot is
+    // moving. Replacing every guide with a zero-speed start repeatedly resets
+    // its acceleration phase. Identified stop-to-stop tasks retain their
+    // existing admission semantics; only an active standalone guide inherits
+    // fresh measured velocity. Local trajectory limits/collision checks remain.
+    const bool streaming_update=!task_interface_enabled_ && have_target_ &&
+        (exec_state_==EXEC_TRAJ || exec_state_==REPLAN_TRAJ) && odom_vel_.allFinite();
+    if(streaming_update) {
+      reference_start_velocity=odom_vel_;
+      const double maximum=planner_manager_->pp_.max_vel_;
+      if(reference_start_velocity.norm()>maximum && maximum>0.)
+        reference_start_velocity*=maximum/reference_start_velocity.norm();
+    }
+    ROS_INFO("[EGO reference update] streaming=%s measured_start_speed=%.6f",
+        streaming_update?"true":"false",reference_start_velocity.norm());
+    bool success = planner_manager_->planGlobalTrajWaypoints(entry.start, reference_start_velocity, Eigen::Vector3d::Zero(), entry.waypoints, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
 
     if (success)
     {
@@ -244,6 +281,10 @@ namespace ego_planner
       trigger_ = true;
       have_target_ = true;
       have_new_target_ = true;
+      if(!task_interface_enabled_) {
+        standalone_reference_=raw_waypoints;
+        standalone_reference_.insert(standalone_reference_.begin(),odom_pos_);
+      }
 
       /*** FSM ***/
       if (exec_state_ == INIT || exec_state_ == WAIT_TARGET)
@@ -252,7 +293,8 @@ namespace ego_planner
       }
       else if (exec_state_ == EXEC_TRAJ)
       {
-        changeFSMExecState(REPLAN_TRAJ, "TRIG");
+        if(!keepStandaloneTrajectory())
+          changeFSMExecState(REPLAN_TRAJ, "TRIG");
       }
       visualization_->displayGoalPoint(end_pt_, Eigen::Vector4d(1, 0, 0, 1), 0.3, 0);
       legbot::Duration(0.001).sleep();
@@ -448,7 +490,14 @@ namespace ego_planner
         cout << "wait for goal." << endl;
       fsm_num = 0;
     }
-    if(task_interface_enabled_ && task_stamp_ && have_target_ && task_planning_failures_>=task_max_planning_failures_) {
+    // A short burst of optimizer failures is local recovery, not evidence that
+    // the PCT reference has become invalid. Keep the same reference and task
+    // while braking/replanning; the gateway independently bounds no movement.
+    const bool local_recovery_expired = task_local_failure_active_ &&
+        (legbot::Time::now()-task_local_failure_since_).toSec()>=task_local_recovery_timeout_;
+    if(task_interface_enabled_ && task_stamp_ && have_target_ &&
+       task_planning_failures_>=task_max_planning_failures_ &&
+       (local_recovery_expired || task_failure_reason_=="ego_margin_exit_no_progress")) {
       callEmergencyStop(odom_pos_);
       have_target_=false;trigger_=false;
       taskEvent(ego_planner::msg::TaskEvent::FAILED,task_failure_reason_);
@@ -532,6 +581,7 @@ namespace ego_planner
           // A replacement failure alone is not an obstacle. Keep only an
           // independently rechecked old prefix with enough stopping time.
           task_planning_failures_ = 0;
+          task_local_failure_active_ = false;
           ROS_WARN_THROTTLE(1., "[EGO] replacement unavailable; executing verified safe prefix");
           changeFSMExecState(EXEC_TRAJ, "SAFE_PREFIX");
           break;
@@ -571,6 +621,7 @@ namespace ego_planner
       }
       else
       {
+        if(keepStandaloneTrajectory())break;
         cout << "### change state to REPLAN_TRAJ in '!!!EXEC_TRAJ'" << endl;
 
         changeFSMExecState(REPLAN_TRAJ, "FSM");
@@ -671,6 +722,7 @@ namespace ego_planner
         }
         if (safeContinuation()) {
           task_planning_failures_ = 0;
+          task_local_failure_active_ = false;
           changeFSMExecState(REPLAN_TRAJ, "SAFE_PREFIX");
           return;
         }
@@ -723,6 +775,37 @@ namespace ego_planner
     return true;
   }
 
+  bool EGOReplanFSM::keepStandaloneTrajectory()
+  {
+    if(task_interface_enabled_ || exec_state_!=EXEC_TRAJ || standalone_reference_.size()<2 ||
+       replan_thresh_<=0. || !safeContinuation())return false;
+    auto& trajectory=planner_manager_->local_data_;
+    const double t=(legbot::Time::now()-trajectory.start_time_).toSec();
+    const double resolution=planner_manager_->grid_map_->getResolution();
+    // Keep the existing spatial replan threshold, and bound measured tracking
+    // error by one local-map cell. The safety timer remains active throughout.
+    if((odom_pos_-trajectory.position_traj_.evaluateDeBoorT(t)).norm()>resolution ||
+       (odom_pos_-start_pt_).norm()>=replan_thresh_)return false;
+    const double end=t+stoppingLookahead();
+    if(t<0. || end>=trajectory.duration_)return false;
+    for(double u=t;u<=end+.01;u+=.01) {
+      const auto point=trajectory.position_traj_.evaluateDeBoorT(std::min(u,end));
+      double squared=std::numeric_limits<double>::infinity();
+      for(size_t i=1;i<standalone_reference_.size();++i) {
+        const auto& a=standalone_reference_[i-1];
+        const Eigen::Vector3d delta=standalone_reference_[i]-a;
+        const double fraction=delta.squaredNorm()>1e-12?
+          std::clamp((point-a).dot(delta)/delta.squaredNorm(),0.,1.):0.;
+        squared=std::min(squared,(point-a-fraction*delta).squaredNorm());
+      }
+      if(squared>resolution*resolution)return false;
+    }
+    // A fresh guide is retained for the next optimization; it must not reset
+    // an already safe acceleration ramp merely because its writer runs faster.
+    ROS_INFO_THROTTLE(1.,"[EGO standalone continuity] executing safe prefix compatible with latest guide");
+    return true;
+  }
+
   bool EGOReplanFSM::callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj)
   {
 
@@ -730,6 +813,26 @@ namespace ego_planner
     start_pt_ = odom_pos_;
     start_vel_ = odom_vel_;
     start_acc_.setZero();
+    // A rapidly refreshed standalone route must not restart the *local*
+    // acceleration ramp either. Reuse only the current boundary of a freshly
+    // collision-checked continuation, close to measured pose/velocity. This is
+    // bounded tracking continuity, never a minimum-speed command or permission
+    // to follow an unchecked old trajectory. Identified tasks keep their path.
+    if(!task_interface_enabled_ && safeContinuation()) {
+      auto& previous=planner_manager_->local_data_;
+      const double elapsed=(legbot::Time::now()-previous.start_time_).toSec();
+      const Eigen::Vector3d predicted=previous.position_traj_.evaluateDeBoorT(elapsed);
+      const Eigen::Vector3d velocity=previous.velocity_traj_.evaluateDeBoorT(elapsed);
+      const Eigen::Vector3d acceleration=previous.acceleration_traj_.evaluateDeBoorT(elapsed);
+      const auto& limits=planner_manager_->pp_;
+      if(predicted.allFinite() && velocity.allFinite() && acceleration.allFinite() &&
+         (predicted-odom_pos_).norm()<=planner_manager_->grid_map_->getResolution() &&
+         (velocity-odom_vel_).norm()<=limits.max_acc_*.2 &&
+         velocity.norm()<=limits.max_vel_ && acceleration.norm()<=limits.max_acc_) {
+        start_vel_=velocity;start_acc_=acceleration;
+        ROS_INFO_THROTTLE(1.,"[EGO standalone continuity] inherited safe local C2 boundary");
+      }
+    }
 
     cout<<"current pos:"<<start_pt_.transpose()<<endl;
     cout<<"future target:"<<local_target_pt_.transpose()<<endl;
@@ -741,8 +844,15 @@ namespace ego_planner
     cout<<"plan_success: "<<plan_success;
 
     if(task_interface_enabled_ && task_stamp_) {
-      if(plan_success)task_planning_failures_=0;
+      if(plan_success) {
+        task_planning_failures_=0;
+        task_local_failure_active_=false;
+      }
       else {
+        if(!task_local_failure_active_) {
+          task_local_failure_since_=legbot::Time::now();
+          task_local_failure_active_=true;
+        }
         ++task_planning_failures_;
         task_failure_reason_=planner_manager_->last_start_blocked_?"ego_start_blocked":
             (start_pt_-local_target_pt_).norm()<.2?"ego_local_target_too_close":"ego_local_replan_exhausted";

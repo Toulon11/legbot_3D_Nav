@@ -53,11 +53,19 @@ try:
  assert '[EGO reference] preprocess=true input=4 retained=2' in output,output[-5000:]
  cancel.publish(String(data='102'));spin(.2)
  # Native rebound rejects <0.2m targets, but this task is still outside its
- # 0.15m arrival tolerance. Repeated failures must return before 120 seconds.
+ # 0.15m arrival tolerance. A burst of local failures must retain this exact
+ # reference through local recovery before eventually reporting bounded failure.
  req.stamp_ns=103;req.preprocess_reference=False;req.reference.poses=[pose]
  req.reference.poses[0].pose.position.x=position+.17
  t.publish(req);spin(3.5)
- assert any(e.stamp_ns==103 and e.phase==TaskEvent.FAILED and e.reason=='ego_local_target_too_close' for e in events),[(e.stamp_ns,e.phase,e.reason) for e in events[-15:]]
+ assert any(e.stamp_ns==103 and e.phase==TaskEvent.RECOVERING for e in events)
+ assert not any(e.stamp_ns==103 and e.phase==TaskEvent.FAILED for e in events)
+ # Improve the local starting condition without resending the reference.
+ # The native planner must resume with stamp 103, not require a new PCT path.
+ position-=.3;spin(2.)
+ assert any(e.stamp_ns==103 and e.phase==TaskEvent.PLANNED for e in events),[(e.stamp_ns,e.phase,e.reason) for e in events[-15:]]
+ assert not any(e.stamp_ns==103 and e.phase==TaskEvent.FAILED for e in events)
+ cancel.publish(String(data='103'));spin(.2)
  # A full-length dense return reference must reach native local planning
  # within the execution watchdog interval, without deleting its waypoints.
  req.stamp_ns=104;req.reference.poses=[]
@@ -82,6 +90,13 @@ try:
  output=os.pread(f.fileno(),4000000,0).decode(errors='replace')
  assert 'original multi-height reference retained; input=8' in output,output[-5000:]
  cancel.publish(String(data='105'));spin(.2)
+
+ # Persistent local failure remains bounded; successful replanning is not
+ # fabricated merely because a task is retained.
+ req.stamp_ns=106;req.reference.poses=[pose]
+ req.reference.poses[0].pose.position.x=position+.17
+ t.publish(req);spin(9.5)
+ assert any(e.stamp_ns==106 and e.phase==TaskEvent.FAILED and e.reason=='ego_local_target_too_close' for e in events),[(e.stamp_ns,e.phase,e.reason) for e in events[-20:]]
 
  print('PASS: real EGO map/planner/traj_server produced spline and command; task tolerance arrival and cancellation events')
 finally:

@@ -1,0 +1,63 @@
+--- before/export_word.py
++++ after/export_word.py
+@@ -619,6 +619,42 @@
+             fmt.space_before = fmt.space_after = Pt(3)
+ 
+ 
++def position_opening_figure(document, references):
++    """Keep the opening image and its editable caption beside the abstract.
++
++    Identical paragraph-frame properties group the two paragraphs in one
++    floating frame. Body prose can continue down the first column and below
++    the frame, rather than leaving a column half-empty for an inline image.
++    """
++    number = references.get('fig:opening_overview')
++    if number is None:
++        return
++    paragraphs = document.paragraphs
++    caption_index = next(i for i, p in enumerate(paragraphs)
++                         if p.text.startswith(f'图 {number}．'))
++    caption = paragraphs[caption_index]
++    picture = paragraphs[caption_index - 1]
++    if not list(picture._p.iter(qn('w:drawing'))):
++        raise ValueError('The opening caption must follow its figure image.')
++    for paragraph in (picture, caption):
++        properties = paragraph._p.get_or_add_pPr()
++        frame = OxmlElement('w:framePr')
++        for key, value in {
++            'w': round(COLUMN_WIDTH * 20), 'x': 6240, 'y': 3300,
++            'hAnchor': 'page', 'vAnchor': 'page', 'wrap': 'around',
++            'hSpace': 120, 'vSpace': 80,
++        }.items():
++            frame.set(qn('w:' + key), str(value))
++        properties.append(frame)
++        paragraph.paragraph_format.left_indent = Pt(0)
++        paragraph.paragraph_format.right_indent = Pt(0)
++        paragraph.paragraph_format.first_line_indent = Pt(0)
++    picture.paragraph_format.space_before = Pt(0)
++    picture.paragraph_format.space_after = Pt(5)
++    caption.paragraph_format.space_before = Pt(0)
++    caption.paragraph_format.keep_with_next = False
++
++
+ def export_word(root, aux_file, work):
+     aux = aux_file.read_text()
+     references = {key: strip_mbox(value) for key, value in re.findall(r'\\newlabel\{([^{}]+)\}\{\{('+NUMBER+r')\}', aux)}
+@@ -633,7 +669,8 @@
+         r'\\newlabel\{((?:fig|tab):[^{}]+)\}\{\{[^{}]+\}\{(\d+)\}', aux)}
+     paired_figures = group_method_figures(tree['blocks'], float_pages)
+     arrange_experiment_floats(tree['blocks'], float_pages)
+-    for label in ('tab:notation', 'tab:observer_failure_policy'):
++    for label in ('tab:notation', 'tab:observer_failure_policy',
++                  'tab:experiment_time_distance'):
+         if label in layouts:
+             layouts[label].keep_together = True
+     if ('tab:benchmark_scenes' in layouts and 'tab:benchmark_scenes' in float_pages and
+@@ -654,6 +691,7 @@
+         if any(paragraph.text.startswith(f'图 {references[label]}．') for label in paired_figures):
+             paragraph.paragraph_format.keep_with_next = True
+     set_sections(document)
++    position_opening_figure(document, references)
+     paragraphs = {paragraph._p: paragraph for paragraph in document.paragraphs}
+     for table, layout in zip(document.tables, tables, strict=True):
+         format_table(table, layout)

@@ -75,7 +75,7 @@ class OnlineLayerMapNode : public rclcpp::Node {
   };
   struct CloudInput {
     std::string topic,pose_topic;
-    bool frontier_query_reference=false;
+    bool frontier_query_reference=false,free_only=false;
     std::deque<nav_msgs::msg::Odometry::ConstSharedPtr> poses;
     std::deque<sensor_msgs::msg::PointCloud2::ConstSharedPtr> pending;
     std::atomic<std::uint64_t> filtered_far{0},dropped_pose{0},matched{0};
@@ -219,6 +219,9 @@ class OnlineLayerMapNode : public rclcpp::Node {
       if(auxiliary==cloud)throw std::invalid_argument("auxiliary LiDAR requires a distinct cloud topic");
       add_input(auxiliary,declare_parameter<std::string>("auxiliary_sensor_odom_topic","/ground_lidar/odometry_lidar"));
     }
+    const auto free_topic=declare_parameter<std::string>("free_ray_cloud_topic","");
+    const auto free_pose=declare_parameter<std::string>("free_ray_origin_topic","/slam/free_ray_origin");
+    if(!free_topic.empty())add_input(free_topic,free_pose,true);
     base_sub_=create_subscription<nav_msgs::msg::Odometry>(base,rclcpp::SensorDataQoS(),[this](nav_msgs::msg::Odometry::ConstSharedPtr msg){
       if(msg->header.frame_id!=frame_)return;
       base_={msg->pose.pose.position.x,msg->pose.pose.position.y,msg->pose.pose.position.z};base_wall_=wall_now();
@@ -240,7 +243,9 @@ class OnlineLayerMapNode : public rclcpp::Node {
       } else ++capture_retries_;
     });
     if(show_)visualization_thread_=std::thread([this]{visualization_loop();});
-    RCLCPP_INFO(get_logger(),"Online PCT map: %zu LiDAR inputs, registered XYZ only",inputs_.size());
+    RCLCPP_INFO(get_logger(),"Online PCT map: %zu physical LiDAR inputs, %zu free-only evidence inputs",
+        std::count_if(inputs_.begin(),inputs_.end(),[](const auto &p){return !p->free_only;}),
+        std::count_if(inputs_.begin(),inputs_.end(),[](const auto &p){return p->free_only;}));
   }
   ~OnlineLayerMapNode() override {
     {
@@ -269,8 +274,8 @@ class OnlineLayerMapNode : public rclcpp::Node {
     }
     input.waiting_pose.store(input.pending.size());
   }
-  void add_input(const std::string &cloud,const std::string &pose_topic) {
-    auto owned=std::make_unique<CloudInput>();auto *input=owned.get();input->topic=cloud;input->pose_topic=pose_topic;
+  void add_input(const std::string &cloud,const std::string &pose_topic,bool free_only=false) {
+    auto owned=std::make_unique<CloudInput>();auto *input=owned.get();input->topic=cloud;input->pose_topic=pose_topic;input->free_only=free_only;
     // The first (cloud_topic) input is the fixed query reference. Auxiliary
     // LiDARs contribute geometry without alternating the query height.
     input->frontier_query_reference=inputs_.empty();
@@ -306,7 +311,7 @@ class OnlineLayerMapNode : public rclcpp::Node {
     try {
       sensor_msgs::PointCloud2ConstIterator<float> x(msg,"x"),y(msg,"y"),z(msg,"z");
       for(;x!=x.end();++x,++y,++z)if(std::isfinite(*x)&&std::isfinite(*y)&&std::isfinite(*z)) {
-        if(origin && std::pow(*x-(*origin)[0],2)+std::pow(*y-(*origin)[1],2)+std::pow(*z-(*origin)[2],2)>reliable_range_*reliable_range_) {
+        if(input.free_only || (origin && std::pow(*x-(*origin)[0],2)+std::pow(*y-(*origin)[1],2)+std::pow(*z-(*origin)[2],2)>reliable_range_*reliable_range_)) {
           ++input.filtered_far;free_rays.push_back({*x,*y,*z});continue;
         }
         points.push_back({*x,*y,*z});

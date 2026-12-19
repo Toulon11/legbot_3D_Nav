@@ -1,0 +1,30 @@
+% !TeX program = xelatex
+% !TeX root = ../main.tex
+\subsubsection{物理节点、切片引用与稀疏存储}
+\label{subsubsec:sparse_storage}
+本列有序区间的序号 $k$ 只表示物理通行间隙的排列顺序；实现中的切片存储地址另记为 $s$，两者不等同。设竖向地址间隔为 $\Delta z$、地址原点为 $z_0$，已准入节点的主存储地址为
+\begin{equation}
+s(n)=\left\lfloor\frac{G(n)-z_0}{\Delta z}\right\rfloor+1.
+\label{eq:physical_storage_address}
+\end{equation}
+其中，$s(n)$ 为节点 $n$ 的整数主存储地址，$G(n)$ 是其真实支撑高度，$z_0$ 为竖向地址原点，$\Delta z$ 为相邻地址的高度间隔；末尾加1用于将地址放在支撑上方。当前实现将实际使用的 $\Delta z$ 限制为不大于 $h_{\min}/2$，以保留有效间隙的内部查询地址。该地址用于索引，不是节点中点，也不是建筑楼层编号。同一地址中的不同XY列可以具有不同的 $G,C,U$ 和节点代表高度。其他逻辑查询地址通过列内区间索引读取已有节点，不复制一套新的物理支撑与净空记录。
+
+每个地址平面使用边长为 $B=32$ 的稀疏块组织单元。对于水平索引 $(i,j)$，块索引及块内偏移为
+\begin{equation}
+\begin{aligned}
+b_x&=\lfloor i/B\rfloor,\qquad b_y=\lfloor j/B\rfloor,\\
+\hat i&=i-Bb_x,\qquad \hat j=j-Bb_y.
+\end{aligned}
+\label{eq:sparse_block_address}
+\end{equation}
+其中，$b_x,b_y$ 为块在两个水平方向上的整数索引，$\hat i,\hat j$ 为块内偏移，满足 $0\le\hat i,\hat j<B$；帽号用于区分局部偏移和全局索引。块键由 $(s,b_x,b_y)$ 构成；块的分配只提供存储空间，不向其余单元填入实测支撑。查询一个块内空格时，仍先检查该XY列是否已有覆盖查询高度的有效物理区间：命中则引用，未命中且无明确障碍证据时保持未知。不同列的同名区间序号不能直接互相匹配，也不能用整块统一高度替代各节点的真实几何。图~\ref{fig:storage_and_commit} 示意列记录、节点引用与存储块之间的关系。
+
+该组织同时保留列级高度顺序和块级空间局部性。单列高度查询利用有序区间定位，局部代价和缓存维护通过相关空间块查找；无需为新增楼层复制一张覆盖全部历史范围的稠密地图。内存仍随表面记录、区间、已分配块及缓存增长，不能将稀疏存储表述为与探索规模无关的常量开销。
+
+\begin{figure*}[!tp]
+\centering
+\includegraphics[width=\textwidth]{figures/storage_and_commit.pdf}
+\caption{有序物理区间、切片引用、稀疏存储与一致提交。（a）每列保存独立有序的占据、射线证据及已确认物理节点，查询只引用对应区间。（b）切片地址由实际支撑高度确定，32$\times$32块只组织存储；空白单元不因块被分配就获得已知性，其他查询地址不复制物理节点。（c）写阶段完成融合和相关依赖更新后提交一致版本，按变化片段取得独立快照，再在地图锁外整理与发送消息。图中逐格绘出32行、32列，共1024个存储单元；着色布局和区间高度为概念示意，不表示实验地图或按比例高度。}
+\label{fig:storage_and_commit}
+\end{figure*}
+

@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project(legbot_bringup)
 find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_python REQUIRED)
+ament_python_install_package(${PROJECT_NAME})
 find_package(legbot_runtime REQUIRED)
 find_package(builtin_interfaces REQUIRED)
 find_package(tf2_sensor_msgs REQUIRED)
@@ -17,10 +19,12 @@ target_compile_features(${n} PUBLIC cxx_std_17)
 ament_target_dependencies(${n} legbot_runtime tf2_sensor_msgs)
 install(TARGETS ${n} DESTINATION lib/${PROJECT_NAME})
 endforeach()
+find_package(jsoncpp REQUIRED)
 add_executable(global_navigation_adapter src/global_navigation_adapter.cpp)
 target_compile_features(global_navigation_adapter PUBLIC cxx_std_17)
 ament_target_dependencies(global_navigation_adapter
   builtin_interfaces rclcpp nav_msgs sensor_msgs std_msgs geometry_msgs tf2 tf2_ros tf2_sensor_msgs)
+target_link_libraries(global_navigation_adapter JsonCpp::JsonCpp)
 install(TARGETS global_navigation_adapter DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS
   scripts/go2_command_adapter
@@ -53,3 +57,17 @@ if(BUILD_TESTING)
 
 endif()
 ament_package()
+
+if(BUILD_TESTING)
+  set(LEGBOT_SENSOR_TEST_PYTHON "${CMAKE_CURRENT_SOURCE_DIR}/../../.venv-jazzy/bin/python")
+  if(NOT EXISTS "${LEGBOT_SENSOR_TEST_PYTHON}")
+    set(LEGBOT_SENSOR_TEST_PYTHON "${Python3_EXECUTABLE}")
+  endif()
+  add_test(NAME lidar_range_filter_ros COMMAND ${LEGBOT_SENSOR_TEST_PYTHON}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_lidar_range_filter_ros.py)
+  add_test(NAME registered_observation_range_ros COMMAND ${LEGBOT_SENSOR_TEST_PYTHON}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_registered_observation_range_ros.py)
+  add_test(NAME imu_gravity_stand_alignment_ros COMMAND ${LEGBOT_SENSOR_TEST_PYTHON}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/test_stand_alignment_ros.py --gravity)
+  set_tests_properties(lidar_range_filter_ros registered_observation_range_ros imu_gravity_stand_alignment_ros PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+endif()

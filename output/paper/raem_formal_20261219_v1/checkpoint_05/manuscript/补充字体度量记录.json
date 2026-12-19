@@ -1,0 +1,386 @@
+{
+  "reason": "编辑器字体缓存扫描遇到本机Type1字体时需要对应AFM；工程内提供本机现有度量文件，避免联网请求。",
+  "files": [
+    {
+      "file": "putr8a.afm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/afm/adobe/utopia/putr8a.afm"
+    },
+    {
+      "file": "putb8a.afm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/afm/adobe/utopia/putb8a.afm"
+    },
+    {
+      "file": "putbi8a.afm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/afm/adobe/utopia/putbi8a.afm"
+    },
+    {
+      "file": "bchr8a.afm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/afm/bitstrea/charter/bchr8a.afm"
+    },
+    {
+      "file": "pcrbo8a.afm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/afm/adobe/courier/pcrbo8a.afm"
+    },
+    {
+      "file": "pcrb8a.afm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/afm/adobe/courier/pcrb8a.afm"
+    },
+    {
+      "file": "bchri8a.afm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/afm/bitstrea/charter/bchri8a.afm"
+    },
+    {
+      "file": "pcrro8a.afm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/afm/adobe/courier/pcrro8a.afm"
+    },
+    {
+      "file": "putri8a.afm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/afm/adobe/utopia/putri8a.afm"
+    },
+    {
+      "file": "pcrr8a.afm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/afm/adobe/courier/pcrr8a.afm"
+    },
+    {
+      "file": "bchb8a.afm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/afm/bitstrea/charter/bchb8a.afm"
+    },
+    {
+      "file": "bchbi8a.afm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/afm/bitstrea/charter/bchbi8a.afm"
+    }
+  ],
+  "math_fonts": [
+    {
+      "file": "cmex7.tfm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/tfm/public/amsfonts/cmextra/cmex7.tfm"
+    },
+    {
+      "file": "cmex7.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cmextra/cmex7.pfb"
+    },
+    {
+      "file": "cmex8.tfm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/tfm/public/amsfonts/cmextra/cmex8.tfm"
+    },
+    {
+      "file": "cmex8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cmextra/cmex8.pfb"
+    },
+    {
+      "file": "cmex9.tfm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/tfm/public/amsfonts/cmextra/cmex9.tfm"
+    },
+    {
+      "file": "cmex9.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cmextra/cmex9.pfb"
+    }
+  ],
+  "root_cause": "单栏符号表的7.52812pt数学内容需要AMS cmex8度量；补齐cmex7/8/9 TFM及Type1字体。原有正文字体配置保留。",
+  "computer_modern_type1": [
+    {
+      "file": "cmtt9.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmtt9.pfb"
+    },
+    {
+      "file": "cminch.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cminch.pfb"
+    },
+    {
+      "file": "cmbx8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmbx8.pfb"
+    },
+    {
+      "file": "cmtt8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmtt8.pfb"
+    },
+    {
+      "file": "cmbx7.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmbx7.pfb"
+    },
+    {
+      "file": "cmssqi8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmssqi8.pfb"
+    },
+    {
+      "file": "cmss17.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmss17.pfb"
+    },
+    {
+      "file": "cmitt10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmitt10.pfb"
+    },
+    {
+      "file": "cmfib8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmfib8.pfb"
+    },
+    {
+      "file": "cmsy8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmsy8.pfb"
+    },
+    {
+      "file": "cmsltt10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmsltt10.pfb"
+    },
+    {
+      "file": "cmssi17.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmssi17.pfb"
+    },
+    {
+      "file": "cmti7.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmti7.pfb"
+    },
+    {
+      "file": "cmssi10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmssi10.pfb"
+    },
+    {
+      "file": "cmbxsl10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmbxsl10.pfb"
+    },
+    {
+      "file": "cmbx6.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmbx6.pfb"
+    },
+    {
+      "file": "cmtex10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmtex10.pfb"
+    },
+    {
+      "file": "cmtex8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmtex8.pfb"
+    },
+    {
+      "file": "cmr9.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmr9.pfb"
+    },
+    {
+      "file": "cmmi5.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmmi5.pfb"
+    },
+    {
+      "file": "cmtt12.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmtt12.pfb"
+    },
+    {
+      "file": "cmex10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmex10.pfb"
+    },
+    {
+      "file": "cmr5.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmr5.pfb"
+    },
+    {
+      "file": "cmr10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmr10.pfb"
+    },
+    {
+      "file": "cmbx12.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmbx12.pfb"
+    },
+    {
+      "file": "cmsy10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmsy10.pfb"
+    },
+    {
+      "file": "cmti12.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmti12.pfb"
+    },
+    {
+      "file": "cmmi7.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmmi7.pfb"
+    },
+    {
+      "file": "cmr17.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmr17.pfb"
+    },
+    {
+      "file": "cmmi6.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmmi6.pfb"
+    },
+    {
+      "file": "cmu10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmu10.pfb"
+    },
+    {
+      "file": "cmbx10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmbx10.pfb"
+    },
+    {
+      "file": "cmti8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmti8.pfb"
+    },
+    {
+      "file": "cmbx5.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmbx5.pfb"
+    },
+    {
+      "file": "cmcsc10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmcsc10.pfb"
+    },
+    {
+      "file": "cmr7.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmr7.pfb"
+    },
+    {
+      "file": "cmssq8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmssq8.pfb"
+    },
+    {
+      "file": "cmssdc10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmssdc10.pfb"
+    },
+    {
+      "file": "cmmi10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmmi10.pfb"
+    },
+    {
+      "file": "cmti10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmti10.pfb"
+    },
+    {
+      "file": "cmss8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmss8.pfb"
+    },
+    {
+      "file": "cmss12.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmss12.pfb"
+    },
+    {
+      "file": "cmssbx10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmssbx10.pfb"
+    },
+    {
+      "file": "cmtex9.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmtex9.pfb"
+    },
+    {
+      "file": "cmsl8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmsl8.pfb"
+    },
+    {
+      "file": "cmssi9.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmssi9.pfb"
+    },
+    {
+      "file": "cmtcsc10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmtcsc10.pfb"
+    },
+    {
+      "file": "cmssi12.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmssi12.pfb"
+    },
+    {
+      "file": "cmdunh10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmdunh10.pfb"
+    },
+    {
+      "file": "cmmi12.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmmi12.pfb"
+    },
+    {
+      "file": "cmsy6.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmsy6.pfb"
+    },
+    {
+      "file": "cmbsy10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmbsy10.pfb"
+    },
+    {
+      "file": "cmsy9.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmsy9.pfb"
+    },
+    {
+      "file": "cmb10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmb10.pfb"
+    },
+    {
+      "file": "cmmi8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmmi8.pfb"
+    },
+    {
+      "file": "cmbxti10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmbxti10.pfb"
+    },
+    {
+      "file": "cmsy5.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmsy5.pfb"
+    },
+    {
+      "file": "cmsy7.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmsy7.pfb"
+    },
+    {
+      "file": "cmss10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmss10.pfb"
+    },
+    {
+      "file": "cmsl12.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmsl12.pfb"
+    },
+    {
+      "file": "cmsl10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmsl10.pfb"
+    },
+    {
+      "file": "cmsl9.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmsl9.pfb"
+    },
+    {
+      "file": "cmff10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmff10.pfb"
+    },
+    {
+      "file": "cmvtt10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmvtt10.pfb"
+    },
+    {
+      "file": "cmbx9.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmbx9.pfb"
+    },
+    {
+      "file": "cmmib10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmmib10.pfb"
+    },
+    {
+      "file": "cmssi8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmssi8.pfb"
+    },
+    {
+      "file": "cmti9.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmti9.pfb"
+    },
+    {
+      "file": "cmfi10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmfi10.pfb"
+    },
+    {
+      "file": "cmtt10.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmtt10.pfb"
+    },
+    {
+      "file": "cmmi9.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmmi9.pfb"
+    },
+    {
+      "file": "cmr8.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmr8.pfb"
+    },
+    {
+      "file": "cmr6.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmr6.pfb"
+    },
+    {
+      "file": "cmss9.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmss9.pfb"
+    },
+    {
+      "file": "cmr12.pfb",
+      "source": "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmr12.pfb"
+    },
+    {
+      "file": "cmr5.tfm",
+      "source": "/usr/share/texlive/texmf-dist/fonts/tfm/public/cm/cmr5.tfm"
+    }
+  ]
+}

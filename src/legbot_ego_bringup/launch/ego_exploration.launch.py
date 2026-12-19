@@ -7,6 +7,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Opaq
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from legbot_exploration.comparison_metrics import load_protocol
+from legbot_exploration import reference_preparation
 
 
 def setup(context):
@@ -16,10 +17,28 @@ def setup(context):
         raise ValueError('EGO paper entry requires local_backend=ego protocol')
     trial=int(get('trial_id') or p['trial_id'])
     if not 1<=trial<=p['repetitions']:raise ValueError('trial_id outside protocol repetition range')
+    if p.get('voxel_evaluation',{}).get('enabled'):
+        from legbot_exploration.benchmark_metrics import default_result_root
+        # The frozen reference depends on geometry/protocol, not the directory
+        # selected for a particular trial's output. Share the signature cache.
+        cache=default_result_root()/'.reference_cache'
+        return reference_preparation.prepare_actions(protocol_file=path,
+            world=os.path.join(share('legbot_bringup'),'worlds',p['world']),
+            models=os.path.join(share('legbot_bringup'),'models'),cache=cache,
+            timeout=p['voxel_evaluation']['reference_build_timeout_seconds'],
+            on_ready=lambda references:navigation(context,path,p,trial,references))
+    return navigation(context,path,p,trial,{})
+
+
+def navigation(context,path,p,trial,references):
+    get=lambda key:LaunchConfiguration(key).perform(context)
     arguments={
         'local_backend':'ego','record_metrics':'true',
         'world':os.path.join(share('legbot_bringup'),'worlds',p['world']),
         'localization_source':p['localization_source'],
+        'localization_max_range':str(p.get('localization_max_range',p['sensor_max_range'])),
+        'sensor_profile_json':json.dumps(p.get('sensor_profile',{})),
+        'fastlio_alignment_mode':p.get('fastlio_alignment_mode','gazebo_truth'),
         **{'ego_'+key:get(key) or str(p['ego_'+key]) for key in
            ('max_vel','max_acc','max_vy','max_yaw_rate')},
         'mapping_resolution':get('mapping_resolution') or str(p['map_resolution']),
@@ -28,8 +47,12 @@ def setup(context):
         'robot_radius':str(p['robot_radius']),
         'robot_reference_height':str(p['robot_reference_height']),
         'mission_return_home':str(p['return_home']).lower(),
+        'mission_home':json.dumps(p['spawn_ground']),
+        'mission_target_height':str(next(f['height'] for f in p['floors'] if f['name']==p['target_floor'])),
         'skip_start_floor_exploration':str(p['skip_start_floor_exploration']).lower(),
         'enable_ground_lidar':str(p['enable_ground_lidar']).lower(),
+        'metrics_reference_file':references.get('ground',''),
+        'metrics_voxel_reference_file':references.get('voxel',''),
         'metrics_protocol_file':path,'metrics_trial_id':str(trial),
         'metrics_method':'legbot_online_pct_ego_native',
         'metrics_resolution':str(p['metric_resolution']),

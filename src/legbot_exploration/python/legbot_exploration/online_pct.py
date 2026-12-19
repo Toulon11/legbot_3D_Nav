@@ -310,7 +310,7 @@ class OnlinePct:
     def frontiers(self, buffer, version, start=None, minimum_distance=0., window_size=None,
                   query_budget=0., continuation=None, floor=None, geometry_only=False, platform_floor=None,
                   floor_selection=None, stair_heading=None, seek_ascent=False, review_remaining=None,
-                  excluded_clusters=(),nearby_review=False):
+                  excluded_clusters=(),nearby_review=False,connected_platform=False):
         self.prepare(buffer, version)
         if isinstance(self.map,FixedLayerMap):
             ground=None if start is None else self._measured_ground(start)
@@ -335,6 +335,10 @@ class OnlinePct:
             elif floor_selection is not None and len(floor_selection)>4:
                 policy=dict(max_attempts=floor_selection[4])
             if seek_ascent:
+                platform=None
+                if connected_platform and ground is not None:
+                    from .pct_platform_evidence import platform_evidence
+                    platform=platform_evidence(self.map,ground,floor[1])
                 attempts,max_step,min_rise=floor_selection[4:]
                 selected=self._ascent_layer(ground,floor[0]+floor[1]+1e-7)
                 exhausted=selected is None
@@ -344,7 +348,8 @@ class OnlinePct:
                     reason='ascent_slices_exhausted' if exhausted else 'ascent_lookahead')
                 result=self.map.frontier_index.query(ground,minimum_distance,window_size,query_budget,
                     floor_selection=selection,attempt_scope=('floor_ascent',floor),max_attempts=attempts,
-                    ascent_limits=(max_step,min_rise),evaluate_observers=not exhausted,**main)
+                    ascent_limits=(max_step,min_rise),evaluate_observers=not exhausted,
+                    exclude_platform=platform,**main)
                 if exhausted:
                     result.update(clusters=[],query_pending=False,no_view_clusters=[],observer_timeout_clusters=[])
                 result.update(upward_support_targets=[],support_query_pending=False,unknown_blockers=start_check.get('unknown_blockers',[]))
@@ -361,7 +366,8 @@ class OnlinePct:
                 if ground is not None:
                     views,blockers,pending=self._support_views(ground,minimum_distance,
                         minimum_height=floor[0]+floor[1]+1e-7,budget=query_budget or .10,global_search=True,
-                        selection_layer=selected,allow_partial=True,tolerance=floor_selection[0])
+                        selection_layer=selected,allow_partial=True,tolerance=floor_selection[0],
+                        exclude_platform=platform)
                     result['upward_support_targets']=views
                     result['support_progress_only']=bool(self.metadata.get('support_search',{}).get('progress_only_candidates'))
                     result['support_query_pending']=pending
@@ -374,10 +380,27 @@ class OnlinePct:
                         self._ascent_selection.setdefault('blockers',{})[selected]=result['unknown_blockers']
                 return dict(result,version=version,map=self.metadata)
             if platform_floor is not None:
+                scope=None
+                identity=platform_floor
+                if connected_platform and ground is not None and floor is not None:
+                    from .pct_platform_evidence import platform_evidence
+                    scope=platform_evidence(self.map,ground,floor[1])
+                    if scope.band is not None:
+                        low=min(identity[0]-identity[1],scope.band[0]-scope.band[1])
+                        high=max(identity[0]+identity[1],scope.band[0]+scope.band[1])
+                        platform_floor=((low+high)/2.,(high-low)/2.)
+                    if (platform_floor[0]-platform_floor[1]>=identity[0]-identity[1]-1e-6 and
+                            platform_floor[0]+platform_floor[1]<=identity[0]+identity[1]+1e-6):
+                        scope=None
+                # The connected G scope selects discovery tasks; it never
+                # proves footprint reachability or replaces native A*.
                 result=self.map.frontier_index.query(ground,minimum_distance,window_size,query_budget,
                     floor=platform_floor,floor_selection=selection,
-                    prune_disconnected=start_check.get('ready',False),fast=self.map.settings.fast_exploration,
-                    max_attempts=2,ordinary_floor=False,**main)
+                    prune_disconnected=scope is None and start_check.get('ready',False),fast=self.map.settings.fast_exploration,
+                    max_attempts=2,ordinary_floor=False,platform_evidence=scope,floor_identity=identity,**main)
+                if connected_platform:
+                    result['platform_floor']=platform_floor
+                    result['platform_source_count']=len(scope.members) if scope is not None else 0
                 return dict(result,version=version,map=self.metadata)
             fast=self.map.settings.fast_exploration and floor is not None and continuation is None and not geometry_only
             result=self.map.frontier_index.query(ground,minimum_distance,window_size,query_budget,
@@ -475,7 +498,7 @@ class OnlinePct:
         return result
 
     def _support_views(self, ground, minimum_distance, minimum_height, budget=.10, global_search=False,
-                       selection_layer=None,allow_partial=False,tolerance=.15):
+                       selection_layer=None,allow_partial=False,tolerance=.15,exclude_platform=None):
         """Prefer admitted stops; optionally nominate measured partial-route goals."""
         m,s=self.map,self.map.settings
         recovery=self._support_recovery()
@@ -490,7 +513,7 @@ class OnlinePct:
         # Retain one finite candidate pass across map updates and timer ticks.
         # New geometry is checked when a candidate is visited; it must not
         # restart the cursor before the remaining candidates have had a turn.
-        key=(selection_layer,round(minimum_height,3),global_search,tolerance)
+        key=(selection_layer,round(minimum_height,3),global_search,tolerance,exclude_platform is not None)
         progress=self._support_passes.get(key)
         if (progress is None or progress['cursor']>=len(progress['candidates']) or
                 math.dist(progress['anchor'][:2],ground[:2])>.25 or
@@ -505,6 +528,9 @@ class OnlinePct:
             if checked and time.monotonic()>=deadline:break
             _,_,_,point,k=candidates[progress['cursor']]
             progress['cursor']+=1;checked+=1
+            if exclude_platform is not None and exclude_platform.contains_ground(point):
+                progress['progress_candidates'].pop(point,None);rejections.pop(point,None)
+                continue
             if m.known_support_drop((k,*map(int,m.indices(point)))):
                 progress['progress_candidates'].pop(point,None)
                 continue
@@ -535,11 +561,17 @@ class OnlinePct:
                             extra.append((*original[:3],refined,k))
                         candidates[progress['cursor']:progress['cursor']]=extra
                 requirement=recovery.requirement(body,tolerance) if allow_partial else None
-                repairable=(requirement is not None and not requirement['unsafe'] and
-                            bool(requirement['missing']) and recovery.available(requirement['missing']))
+                # A scan budget controls repeated scans, not whether A* may
+                # prove a different safe intermediate stop. Keep those two
+                # decisions separate; every partial route still passes the
+                # common route, parking and unknown-opening admission below.
+                progress_eligible=(requirement is not None and not requirement['unsafe'] and
+                                   bool(requirement['missing']))
+                repairable=progress_eligible and recovery.available(requirement['missing'])
                 if requirement is not None:
                     check=dict(check,unsafe_cells=len(requirement['unsafe']),
                                recovery_eligible=repairable,
+                               progress_eligible=progress_eligible,
                                recovery_reason='known_parking_conflict' if requirement['unsafe'] else
                                    'no_missing_requirement' if not requirement['missing'] else
                                    'missing_parking_evidence' if repairable else 'support_gap_exhausted')
@@ -548,7 +580,7 @@ class OnlinePct:
                 # This is a measured destination hint, not an admitted stop.
                 # Let the common planner find a safe partial endpoint before
                 # the missing footprint instead of requiring it before A*.
-                if repairable and check.get('unknown_blockers'):
+                if progress_eligible and check.get('unknown_blockers'):
                     row=m.observed_cell((k,*m.indices(point)))
                     if (row is not None and not row['unknown'] and not row['solid'] and
                             row['g_mature'] and 0<=row['terrain_cost']<=20 and
@@ -607,7 +639,7 @@ class OnlinePct:
                 if self._arrival_geometry((*point[:2],point[2]+self.reference_height),tolerance)[2]!=stamp:continue
                 if recovery.known_drop((*point[:2],point[2]+self.reference_height)):continue
                 requirement=recovery.requirement((*point[:2],point[2]+self.reference_height),tolerance)
-                if requirement['unsafe'] or not recovery.available(requirement['missing']):continue
+                if requirement['unsafe'] or not requirement['missing']:continue
                 if any(math.dist(point[:2],p[:2])<.30 for p in views):continue
                 views.append([*point,math.atan2(point[1]-ground[1],point[0]-ground[0])])
                 if len(views)>=6:break
@@ -670,12 +702,15 @@ class OnlinePct:
             # Let the scheduler rediscover it instead of rejecting the station.
             return dict(ready=False,reason='floor_candidate_context_missing',gain=0)
         if not members:return dict(ready=False,reason='frontier_resolved',gain=0)
-        if index.failed_floor_stance(members,ground):
-            return dict(ready=False,reason='failed_observation_station',gain=0)
         gain=0
         if fast or require_visibility:
-            _,gain=model.floor_view(members,ground,yaw)
+            # Dispatch commits only the members visible from this pose. Test
+            # that same promise here: an unseen new member must not reopen a
+            # station that already failed all of its actually visible members.
+            members,gain=model.floor_view(members,ground,yaw)
             if gain<1:return dict(ready=False,reason='no_visible_frontier',gain=gain)
+        if index.failed_floor_stance(members,ground):
+            return dict(ready=False,reason='failed_observation_station',gain=0)
         return dict(ready=True,reason='ready' if require_visibility else 'available',gain=gain)
 
     def observation_task(self, buffer, version, operation, cid, xyz, yaw, half_angle, blockers=None):
@@ -728,7 +763,7 @@ class OnlinePct:
         ground=np.asarray(xyz,dtype=float)-[0,0,self.reference_height]
         if operation in ('begin','begin_flat','begin_floor','begin_forward','floor_attempt',
                          'floor_recovery_attempt','floor_view_available','validate_fast_view','floor_execution_failed',
-                         'arm','finish'):
+                         'arm','arm_scan','finish'):
             # A crouched or pitched body is not a new support surface. Use
             # the same measured G as scheduling; arrival still validates the
             # stopping footprint, blind area and visibility independently.
@@ -983,6 +1018,7 @@ class OnlinePct:
                 model.dispatched_view_key=None
             return dict(ready=True,reason='cancelled')
         if operation=='arm':return dict(ready=model.arm(ground,yaw),reason='armed')
+        if operation=='arm_scan':return dict(ready=model.arm_scan(ground),reason='armed')
         if operation=='progress':return model.progress()
         if operation=='finish':
             return model.finish(ground,yaw,half_angle) or dict(ready=False,reason='completed',floor_attempt=None)
@@ -1388,7 +1424,9 @@ class OnlinePct:
                      np.linalg.norm(np.asarray(m.position((0,*m.indices(prior))))-prior[:2])>1e-7)
             for i in (range(1,n) if old is None or offgrid else ()):
                 sample=prior+(point-prior)*(i/n)
-                if not self._admission(sample,floor=floor,height_tolerance=s.step_max)['ready']:return reject('edge_interior:'+str(tuple(sample)))
+                interior=self._admission(sample,floor=floor,height_tolerance=s.step_max)
+                if not interior['ready']:
+                    return reject('edge_interior:'+interior['reason']+':'+str(tuple(sample)))
             old=xy,row[1],row[4];prior=point
         search=m.frontier_index.observation_model.pose_search
         radius=s.robot_radius+s.safety_margin+tolerance

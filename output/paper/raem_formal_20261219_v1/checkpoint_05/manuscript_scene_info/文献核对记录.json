@@ -1,0 +1,4194 @@
+{
+  "reference_count": 40,
+  "template_reference_count": 41,
+  "scope": "出版元数据采用原文、出版商/作者机构页面及出版商存入Crossref的记录；技术比较限于已核对的摘要及原文相关段落。",
+  "notes": [
+    "丢弃Crossref对D* Lite、Anytime Dynamic A*及FAST-LIO2的错误或非正式版本匹配。",
+    "既有10篇保留稳定键，新增30篇均有正文引用。",
+    "摘要不放参考文献编号；本文贡献不由引用替代论证。"
+  ],
+  "references": [
+    {
+      "number": 1,
+      "key": "yamauchi1997frontier",
+      "source": "https://www.cs.cmu.edu/~motionplanning/papers/sbp_papers/integrated1/yamauchi_frontiers.pdf",
+      "locations": [
+        "sections/introduction.tex:5"
+      ],
+      "formatted_entry": "B. Yamauchi, ``A frontier-based approach for autonomous exploration,'' in \\emph{Proc. IEEE Int. Symp. Computational Intelligence in Robotics and Automation (CIRA)}, 1997, pp. 146--151, doi: 10.1109/CIRA.1997.613851.",
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 2,
+      "key": "bourgault2002information",
+      "source": "https://ieeexplore.ieee.org/document/1041446/",
+      "locations": [
+        "sections/introduction.tex:5"
+      ],
+      "formatted_entry": "F. Bourgault, A. A. Makarenko, S. B. Williams, B. Grocholsky, and H. F. Durrant-Whyte, ``Information based adaptive robotic exploration,'' in \\emph{Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)}, 2002, pp. 540--545, doi: 10.1109/irds.2002.1041446.",
+      "metadata": {
+        "key": "bourgault2002information",
+        "source": "https://ieeexplore.ieee.org/document/1041446/",
+        "metadata_source": "https://api.crossref.org/works/10.1109/irds.2002.1041446",
+        "doi": "10.1109/irds.2002.1041446",
+        "title": "Information based adaptive robotic exploration",
+        "year": 2002,
+        "type": "proceedings-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "Information based adaptive robotic exploration"
+          ],
+          "author": [
+            {
+              "given": "F.",
+              "family": "Bourgault",
+              "sequence": "first",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "A.A.",
+              "family": "Makarenko",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "S.B.",
+              "family": "Williams",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "B.",
+              "family": "Grocholsky",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "H.F.",
+              "family": "Durrant-Whyte",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE/RSJ International Conference on Intelligent Robots and System"
+          ],
+          "volume": "1",
+          "issue": null,
+          "page": "540-545",
+          "published": null,
+          "published-print": null,
+          "issued": {
+            "date-parts": [
+              [
+                null
+              ]
+            ]
+          },
+          "type": "proceedings-article",
+          "DOI": "10.1109/irds.2002.1041446",
+          "resource": {
+            "primary": {
+              "URL": "http://ieeexplore.ieee.org/document/1041446/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 3,
+      "key": "stachniss2005information",
+      "source": "https://www.roboticsproceedings.org/rss01/p09.html",
+      "locations": [
+        "sections/introduction.tex:5"
+      ],
+      "formatted_entry": "C. Stachniss, G. Grisetti, and W. Burgard, ``Information Gain-based Exploration Using Rao-Blackwellized Particle Filters,'' in \\emph{Proc. Robotics: Science and Systems (RSS)}, 2005, doi: 10.15607/rss.2005.i.009.",
+      "metadata": {
+        "key": "stachniss2005information",
+        "source": "https://www.roboticsproceedings.org/rss01/p09.html",
+        "metadata_source": "https://api.crossref.org/works/10.15607/rss.2005.i.009",
+        "doi": "10.15607/rss.2005.i.009",
+        "title": "Information Gain-based Exploration Using Rao-Blackwellized Particle Filters",
+        "year": 2005,
+        "type": "proceedings-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "Information Gain-based Exploration Using Rao-Blackwellized Particle Filters"
+          ],
+          "author": [
+            {
+              "given": "Cyrill",
+              "family": "Stachniss",
+              "sequence": "first",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Giorgio",
+              "family": "Grisetti",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Wolfram",
+              "family": "Burgard",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "Robotics: Science and Systems I"
+          ],
+          "volume": null,
+          "issue": null,
+          "page": null,
+          "published": {
+            "date-parts": [
+              [
+                2005,
+                6,
+                8
+              ]
+            ]
+          },
+          "published-print": null,
+          "issued": {
+            "date-parts": [
+              [
+                2005,
+                6,
+                8
+              ]
+            ]
+          },
+          "type": "proceedings-article",
+          "DOI": "10.15607/rss.2005.i.009",
+          "resource": {
+            "primary": {
+              "URL": "http://www.roboticsproceedings.org/rss01/p09.pdf"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 4,
+      "key": "cao2021tare",
+      "source": "https://www.ri.cmu.edu/app/uploads/2021/06/RSS_2021.pdf",
+      "locations": [
+        "sections/introduction.tex:7"
+      ],
+      "formatted_entry": "C. Cao, H. Zhu, H. Choset, and J. Zhang, ``TARE: A hierarchical framework for efficiently exploring complex 3D environments,'' in \\emph{Proc. Robotics: Science and Systems (RSS)}, 2021.",
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 5,
+      "key": "huang2023fael",
+      "source": "https://doi.org/10.1109/LRA.2023.3236573",
+      "locations": [
+        "sections/introduction.tex:7"
+      ],
+      "formatted_entry": "J. Huang, B. Zhou, Z. Fan, Y. Zhu, Y. Jie, L. Li, and H. Cheng, ``FAEL: Fast autonomous exploration for large-scale environments with a mobile robot,'' \\emph{IEEE Robotics and Automation Letters}, vol. 8, no. 3, pp. 1667--1674, 2023, doi: 10.1109/LRA.2023.3236573.",
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 6,
+      "key": "long2024hphs",
+      "source": "https://arxiv.org/abs/2407.10660",
+      "locations": [
+        "sections/introduction.tex:7"
+      ],
+      "formatted_entry": "S. Long, Y. Li, C. Wu, B. Xu, and W. Fan, ``HPHS: Hierarchical Planning based on Hybrid Frontier Sampling for Unknown Environments Exploration,'' in \\emph{Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)}, 2024, pp. 12056--12063, doi: 10.1109/iros58592.2024.10802539.",
+      "metadata": {
+        "key": "long2024hphs",
+        "source": "https://arxiv.org/abs/2407.10660",
+        "metadata_source": "https://api.crossref.org/works/10.1109/iros58592.2024.10802539",
+        "doi": "10.1109/iros58592.2024.10802539",
+        "title": "HPHS: Hierarchical Planning based on Hybrid Frontier Sampling for Unknown Environments Exploration",
+        "year": 2024,
+        "type": "proceedings-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "HPHS: Hierarchical Planning based on Hybrid Frontier Sampling for Unknown Environments Exploration"
+          ],
+          "author": [
+            {
+              "given": "Shijun",
+              "family": "Long",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "Beijing Institute of Technology,School of Mechanical Engineering,Beijing,China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Ying",
+              "family": "Li",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Beijing Institute of Technology,School of Mechanical Engineering,Beijing,China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Chenming",
+              "family": "Wu",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Baidu Research,RAL"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Bin",
+              "family": "Xu",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Beijing Institute of Technology,School of Mechanical Engineering,Beijing,China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Wei",
+              "family": "Fan",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Beijing Institute of Technology,School of Mechanical Engineering,Beijing,China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "2024 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)"
+          ],
+          "volume": null,
+          "issue": null,
+          "page": "12056-12063",
+          "published": {
+            "date-parts": [
+              [
+                2024,
+                10,
+                14
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2024,
+                10,
+                14
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2024,
+                10,
+                14
+              ]
+            ]
+          },
+          "type": "proceedings-article",
+          "DOI": "10.1109/iros58592.2024.10802539",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/10802539/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 7,
+      "key": "wang2025tips",
+      "source": "https://github.com/WangZX-SEU/TIPS",
+      "locations": [
+        "sections/introduction.tex:7"
+      ],
+      "formatted_entry": "Z. Wang, S. Pan, J. Xu, X. Tao, W. Gao, and Q. Wang, ``TIPS: Tiered Information-Rich Planning Strategy for Efficient AGV Autonomous Exploration,'' \\emph{IEEE Robotics and Automation Letters}, vol. 10, no. 12, pp. 12764--12771, 2025, doi: 10.1109/lra.2025.3623934.",
+      "metadata": {
+        "key": "wang2025tips",
+        "source": "https://github.com/WangZX-SEU/TIPS",
+        "metadata_source": "https://api.crossref.org/works/10.1109/lra.2025.3623934",
+        "doi": "10.1109/lra.2025.3623934",
+        "title": "TIPS: Tiered Information-Rich Planning Strategy for Efficient AGV Autonomous Exploration",
+        "year": 2025,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "TIPS: Tiered Information-Rich Planning Strategy for Efficient AGV Autonomous Exploration"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0009-0005-3856-6952",
+              "authenticated-orcid": false,
+              "given": "Zhuoxuan",
+              "family": "Wang",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "School of Instrument Science and Engineering, State Key Laboratory of comprehensive PNT Network and Equipment Technology, Southeast University, Nanjing, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0003-0724-9020",
+              "authenticated-orcid": false,
+              "given": "Shuguo",
+              "family": "Pan",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Instrument Science and Engineering, State Key Laboratory of comprehensive PNT Network and Equipment Technology, Southeast University, Nanjing, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0009-0007-5085-4791",
+              "authenticated-orcid": false,
+              "given": "Jinle",
+              "family": "Xu",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Instrument Science and Engineering, State Key Laboratory of comprehensive PNT Network and Equipment Technology, Southeast University, Nanjing, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-1030-0678",
+              "authenticated-orcid": false,
+              "given": "Xianlu",
+              "family": "Tao",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Instrument Science and Engineering, State Key Laboratory of comprehensive PNT Network and Equipment Technology, Southeast University, Nanjing, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-4856-2454",
+              "authenticated-orcid": false,
+              "given": "Wang",
+              "family": "Gao",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Instrument Science and Engineering, State Key Laboratory of comprehensive PNT Network and Equipment Technology, Southeast University, Nanjing, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0001-5111-9341",
+              "authenticated-orcid": false,
+              "given": "Qiang",
+              "family": "Wang",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "College of Automation &amp; College of AI, Nanjing University of Posts and Telecommunications, Nanjing, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Robotics and Automation Letters"
+          ],
+          "volume": "10",
+          "issue": "12",
+          "page": "12764-12771",
+          "published": {
+            "date-parts": [
+              [
+                2025,
+                12
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2025,
+                12
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2025,
+                12
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/lra.2025.3623934",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/11214391/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 8,
+      "key": "elfes1989occupancy",
+      "source": "https://ieeexplore.ieee.org/document/30720/",
+      "locations": [
+        "sections/introduction.tex:9"
+      ],
+      "formatted_entry": "A. Elfes, ``Using occupancy grids for mobile robot perception and navigation,'' \\emph{Computer}, vol. 22, no. 6, pp. 46--57, 1989, doi: 10.1109/2.30720.",
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 9,
+      "key": "hornung2013octomap",
+      "source": "https://www.arminhornung.de/Research/pub/hornung13auro.pdf",
+      "locations": [
+        "sections/introduction.tex:9"
+      ],
+      "formatted_entry": "A. Hornung, K. M. Wurm, M. Bennewitz, C. Stachniss, and W. Burgard, ``OctoMap: an efficient probabilistic 3D mapping framework based on octrees,'' \\emph{Autonomous Robots}, vol. 34, no. 3, pp. 189--206, 2013, doi: 10.1007/s10514-012-9321-0.",
+      "metadata": {
+        "key": "hornung2013octomap",
+        "source": "https://www.arminhornung.de/Research/pub/hornung13auro.pdf",
+        "metadata_source": "https://api.crossref.org/works/10.1007/s10514-012-9321-0",
+        "doi": "10.1007/s10514-012-9321-0",
+        "title": "OctoMap: an efficient probabilistic 3D mapping framework based on octrees",
+        "year": 2013,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "OctoMap: an efficient probabilistic 3D mapping framework based on octrees"
+          ],
+          "author": [
+            {
+              "given": "Armin",
+              "family": "Hornung",
+              "sequence": "first",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Kai M.",
+              "family": "Wurm",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Maren",
+              "family": "Bennewitz",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Cyrill",
+              "family": "Stachniss",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Wolfram",
+              "family": "Burgard",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "Autonomous Robots"
+          ],
+          "volume": "34",
+          "issue": "3",
+          "page": "189-206",
+          "published": {
+            "date-parts": [
+              [
+                2013,
+                2,
+                7
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2013,
+                4
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2013,
+                2,
+                7
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1007/s10514-012-9321-0",
+          "resource": {
+            "primary": {
+              "URL": "http://link.springer.com/10.1007/s10514-012-9321-0"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 10,
+      "key": "duberg2020ufomap",
+      "source": "https://arxiv.org/abs/2003.04749",
+      "locations": [
+        "sections/introduction.tex:9"
+      ],
+      "formatted_entry": "D. Duberg and P. Jensfelt, ``UFOMap: An Efficient Probabilistic 3D Mapping Framework That Embraces the Unknown,'' \\emph{IEEE Robotics and Automation Letters}, vol. 5, no. 4, pp. 6411--6418, 2020, doi: 10.1109/lra.2020.3013861.",
+      "metadata": {
+        "key": "duberg2020ufomap",
+        "source": "https://arxiv.org/abs/2003.04749",
+        "metadata_source": "https://api.crossref.org/works/10.1109/lra.2020.3013861",
+        "doi": "10.1109/lra.2020.3013861",
+        "title": "UFOMap: An Efficient Probabilistic 3D Mapping Framework That Embraces the Unknown",
+        "year": 2020,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "UFOMap: An Efficient Probabilistic 3D Mapping Framework That Embraces the Unknown"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0000-0003-4815-9689",
+              "authenticated-orcid": false,
+              "given": "Daniel",
+              "family": "Duberg",
+              "sequence": "first",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-1170-7162",
+              "authenticated-orcid": false,
+              "given": "Patric",
+              "family": "Jensfelt",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Robotics and Automation Letters"
+          ],
+          "volume": "5",
+          "issue": "4",
+          "page": "6411-6418",
+          "published": {
+            "date-parts": [
+              [
+                2020,
+                10
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2020,
+                10
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2020,
+                10
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/lra.2020.3013861",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/9158399/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 11,
+      "key": "fankhauser2014elevation",
+      "source": "https://www.research-collection.ethz.ch/items/c14beb8a-7dc9-4413-90f4-ffe814108ab9",
+      "locations": [
+        "sections/introduction.tex:9"
+      ],
+      "formatted_entry": "P. FANKHAUSER, M. BLOESCH, C. GEHRING, M. HUTTER, and R. SIEGWART, ``Robot-centric elevation mapping with uncertainty estimates,'' in \\emph{Mobile Service Robotics (CLAWAR)}, 2014, pp. 433--440, doi: 10.1142/9789814623353\\_0051.",
+      "metadata": {
+        "key": "fankhauser2014elevation",
+        "source": "https://www.research-collection.ethz.ch/items/c14beb8a-7dc9-4413-90f4-ffe814108ab9",
+        "metadata_source": "https://api.crossref.org/works/10.1142/9789814623353_0051",
+        "doi": "10.1142/9789814623353_0051",
+        "title": "Robot-centric elevation mapping with uncertainty estimates",
+        "year": 2014,
+        "type": "proceedings-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "ROBOT-CENTRIC ELEVATION MAPPING WITH UNCERTAINTY ESTIMATES"
+          ],
+          "author": [
+            {
+              "given": "P.",
+              "family": "FANKHAUSER",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "Autonomous Systems Lab, ETH Zurich, Zurich, 8092, Switzerland"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "M.",
+              "family": "BLOESCH",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Autonomous Systems Lab, ETH Zurich, Zurich, 8092, Switzerland"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "C.",
+              "family": "GEHRING",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Autonomous Systems Lab, ETH Zurich, Zurich, 8092, Switzerland"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "M.",
+              "family": "HUTTER",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Autonomous Systems Lab, ETH Zurich, Zurich, 8092, Switzerland"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "R.",
+              "family": "SIEGWART",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Autonomous Systems Lab, ETH Zurich, Zurich, 8092, Switzerland"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "Mobile Service Robotics"
+          ],
+          "volume": null,
+          "issue": null,
+          "page": "433-440",
+          "published": {
+            "date-parts": [
+              [
+                2014,
+                7,
+                24
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2014,
+                8
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2014,
+                7,
+                24
+              ]
+            ]
+          },
+          "type": "proceedings-article",
+          "DOI": "10.1142/9789814623353_0051",
+          "resource": {
+            "primary": {
+              "URL": "http://www.worldscientific.com/doi/abs/10.1142/9789814623353_0051"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 12,
+      "key": "fankhauser2018terrain",
+      "source": "https://www.research-collection.ethz.ch/items/563227f2-bb05-434b-8aef-1b001a9fdebc",
+      "locations": [
+        "sections/introduction.tex:9"
+      ],
+      "formatted_entry": "P. Fankhauser, M. Bloesch, and M. Hutter, ``Probabilistic terrain mapping for mobile robots with uncertain localization,'' \\emph{IEEE Robotics and Automation Letters}, vol. 3, no. 4, pp. 3019--3026, 2018, doi: 10.1109/LRA.2018.2849506.",
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 13,
+      "key": "miki2022gpu",
+      "source": "https://www.research-collection.ethz.ch/entities/publication/b59f1e7a-0180-44d8-bf4c-43101419e05c",
+      "locations": [
+        "sections/introduction.tex:9"
+      ],
+      "formatted_entry": "T. Miki, L. Wellhausen, R. Grandia, F. Jenelten, T. Homberger, and M. Hutter, ``Elevation mapping for locomotion and navigation using GPU,'' in \\emph{Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)}, 2022, pp. 2273--2280, doi: 10.1109/IROS47612.2022.9981507.",
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 14,
+      "key": "triebel2006mls",
+      "source": "https://portal.fis.tum.de/en/publications/multi-level-surface-maps-for-outdoor-terrain-mapping-and-loop-clo/",
+      "locations": [
+        "sections/introduction.tex:9"
+      ],
+      "formatted_entry": "R. Triebel, P. Pfaff, and W. Burgard, ``Multi-level surface maps for outdoor terrain mapping and loop closing,'' in \\emph{Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)}, 2006, pp. 2276--2282, doi: 10.1109/IROS.2006.282632.",
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 15,
+      "key": "yang2025pct",
+      "source": "https://researchportal.hkust.edu.hk/en/publications/efficient-global-navigational-planning-in-3d-structures-based-on-/",
+      "locations": [
+        "sections/introduction.tex:9"
+      ],
+      "formatted_entry": "B. Yang, J. Cheng, B. Xue, J. Jiao, and M. Liu, ``Efficient global navigational planning in 3-D structures based on point cloud tomography,'' \\emph{IEEE/ASME Transactions on Mechatronics}, vol. 30, no. 1, pp. 321--332, 2025, doi: 10.1109/TMECH.2024.3396001.",
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 16,
+      "key": "yuan2026raem",
+      "source": "/home/likai/Downloads/论文/RAEM 2608.25366v1.pdf (author-provided arXiv v1)",
+      "locations": [
+        "sections/introduction.tex:11"
+      ],
+      "formatted_entry": "Z. Yuan, Y. Ren, Y. Wang, Y. Wang, E. Fang, X. Zhang, J. Cheng, C. Chen, C.-P. Ho, L. Zhu, S. Xu, K.-T. Cheng, and X. Yang, ``RAEM: Robust autonomous exploration for multi-floor environments with a quadruped robot,'' \\emph{arXiv preprint arXiv:2608.25366v1}, 2026.",
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 17,
+      "key": "bircher2016nbv",
+      "source": "https://doi.org/10.1109/ICRA.2016.7487281",
+      "locations": [
+        "sections/related_work.tex:6"
+      ],
+      "formatted_entry": "A. Bircher, M. Kamel, K. Alexis, H. Oleynikova, and R. Siegwart, ``Receding Horizon \"Next-Best-View\" Planner for 3D Exploration,'' in \\emph{Proc. IEEE Int. Conf. Robotics and Automation (ICRA)}, 2016, pp. 1462--1468, doi: 10.1109/icra.2016.7487281.",
+      "metadata": {
+        "key": "bircher2016nbv",
+        "source": "https://doi.org/10.1109/ICRA.2016.7487281",
+        "metadata_source": "https://api.crossref.org/works/10.1109/icra.2016.7487281",
+        "doi": "10.1109/icra.2016.7487281",
+        "title": "Receding Horizon \"Next-Best-View\" Planner for 3D Exploration",
+        "year": 2016,
+        "type": "proceedings-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "Receding Horizon \"Next-Best-View\" Planner for 3D Exploration"
+          ],
+          "author": [
+            {
+              "given": "Andreas",
+              "family": "Bircher",
+              "sequence": "first",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Mina",
+              "family": "Kamel",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Kostas",
+              "family": "Alexis",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Helen",
+              "family": "Oleynikova",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Roland",
+              "family": "Siegwart",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "2016 IEEE International Conference on Robotics and Automation (ICRA)"
+          ],
+          "volume": null,
+          "issue": null,
+          "page": "1462-1468",
+          "published": {
+            "date-parts": [
+              [
+                2016,
+                5
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2016,
+                5
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2016,
+                5
+              ]
+            ]
+          },
+          "type": "proceedings-article",
+          "DOI": "10.1109/icra.2016.7487281",
+          "resource": {
+            "primary": {
+              "URL": "http://ieeexplore.ieee.org/document/7487281/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 18,
+      "key": "selin2019exploration",
+      "source": "https://www.ida.liu.se/divisions/aiics/publications/IRAL-2019-Efficient-Autonomous-Exploration.pdf",
+      "locations": [
+        "sections/related_work.tex:6"
+      ],
+      "formatted_entry": "M. Selin, M. Tiger, D. Duberg, F. Heintz, and P. Jensfelt, ``Efficient Autonomous Exploration Planning of Large-Scale 3-D Environments,'' \\emph{IEEE Robotics and Automation Letters}, vol. 4, no. 2, pp. 1699--1706, 2019, doi: 10.1109/lra.2019.2897343.",
+      "metadata": {
+        "key": "selin2019exploration",
+        "source": "https://www.ida.liu.se/divisions/aiics/publications/IRAL-2019-Efficient-Autonomous-Exploration.pdf",
+        "metadata_source": "https://api.crossref.org/works/10.1109/lra.2019.2897343",
+        "doi": "10.1109/lra.2019.2897343",
+        "title": "Efficient Autonomous Exploration Planning of Large-Scale 3-D Environments",
+        "year": 2019,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "Efficient Autonomous Exploration Planning of Large-Scale 3-D Environments"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0000-0002-5699-8223",
+              "authenticated-orcid": false,
+              "given": "Magnus",
+              "family": "Selin",
+              "sequence": "first",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-8546-4431",
+              "authenticated-orcid": false,
+              "given": "Mattias",
+              "family": "Tiger",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0003-4815-9689",
+              "authenticated-orcid": false,
+              "given": "Daniel",
+              "family": "Duberg",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-9595-2471",
+              "authenticated-orcid": false,
+              "given": "Fredrik",
+              "family": "Heintz",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-1170-7162",
+              "authenticated-orcid": false,
+              "given": "Patric",
+              "family": "Jensfelt",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Robotics and Automation Letters"
+          ],
+          "volume": "4",
+          "issue": "2",
+          "page": "1699-1706",
+          "published": {
+            "date-parts": [
+              [
+                2019,
+                4
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2019,
+                4
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2019,
+                4
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/lra.2019.2897343",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/8633925/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 19,
+      "key": "zhang2025fsmp",
+      "source": "https://arxiv.org/abs/2502.20707",
+      "locations": [
+        "sections/related_work.tex:6"
+      ],
+      "formatted_entry": "S. Zhang, X. Zhang, Q. Dong, Z. Wang, H. Xi, and J. Yuan, ``FSMP: A Frontier-Sampling-Mixed Planner for Fast Autonomous Exploration of Complex and Large 3-D Environments,'' \\emph{IEEE Transactions on Instrumentation and Measurement}, vol. 74, pp. 1--14, 2025, doi: 10.1109/tim.2025.3547488.",
+      "metadata": {
+        "key": "zhang2025fsmp",
+        "source": "https://arxiv.org/abs/2502.20707",
+        "metadata_source": "https://api.crossref.org/works/10.1109/tim.2025.3547488",
+        "doi": "10.1109/tim.2025.3547488",
+        "title": "FSMP: A Frontier-Sampling-Mixed Planner for Fast Autonomous Exploration of Complex and Large 3-D Environments",
+        "year": 2025,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "FSMP: A Frontier-Sampling-Mixed Planner for Fast Autonomous Exploration of Complex and Large 3-D Environments"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0000-0002-7255-9204",
+              "authenticated-orcid": false,
+              "given": "Shiyong",
+              "family": "Zhang",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "Institute of Robotics and Automatic Information System, College of Artificial Intelligence, Nankai University, Tianjin, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0001-5308-6539",
+              "authenticated-orcid": false,
+              "given": "Xuebo",
+              "family": "Zhang",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Institute of Robotics and Automatic Information System, College of Artificial Intelligence, Nankai University, Tianjin, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0009-0002-3720-4501",
+              "authenticated-orcid": false,
+              "given": "Qianli",
+              "family": "Dong",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Institute of Robotics and Automatic Information System, College of Artificial Intelligence, Nankai University, Tianjin, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0009-0005-2885-9292",
+              "authenticated-orcid": false,
+              "given": "Ziyu",
+              "family": "Wang",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Institute of Robotics and Automatic Information System, College of Artificial Intelligence, Nankai University, Tianjin, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0009-0000-5889-1035",
+              "authenticated-orcid": false,
+              "given": "Haobo",
+              "family": "Xi",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Institute of Robotics and Automatic Information System, College of Artificial Intelligence, Nankai University, Tianjin, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0001-5495-684X",
+              "authenticated-orcid": false,
+              "given": "Jing",
+              "family": "Yuan",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Institute of Robotics and Automatic Information System, College of Artificial Intelligence, Nankai University, Tianjin, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Transactions on Instrumentation and Measurement"
+          ],
+          "volume": "74",
+          "issue": null,
+          "page": "1-14",
+          "published": {
+            "date-parts": [
+              [
+                2025
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2025
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2025
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/tim.2025.3547488",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/10909355/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 20,
+      "key": "zhou2021fuel",
+      "source": "https://arxiv.org/abs/2010.11561",
+      "locations": [
+        "sections/related_work.tex:8"
+      ],
+      "formatted_entry": "B. Zhou, Y. Zhang, X. Chen, and S. Shen, ``FUEL: Fast UAV Exploration Using Incremental Frontier Structure and Hierarchical Planning,'' \\emph{IEEE Robotics and Automation Letters}, vol. 6, no. 2, pp. 779--786, 2021, doi: 10.1109/lra.2021.3051563.",
+      "metadata": {
+        "key": "zhou2021fuel",
+        "source": "https://arxiv.org/abs/2010.11561",
+        "metadata_source": "https://api.crossref.org/works/10.1109/lra.2021.3051563",
+        "doi": "10.1109/lra.2021.3051563",
+        "title": "FUEL: Fast UAV Exploration Using Incremental Frontier Structure and Hierarchical Planning",
+        "year": 2021,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "FUEL: Fast UAV Exploration Using Incremental Frontier Structure and Hierarchical Planning"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0000-0002-4125-7481",
+              "authenticated-orcid": false,
+              "given": "Boyu",
+              "family": "Zhou",
+              "sequence": "first",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Yichen",
+              "family": "Zhang",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Xinyi",
+              "family": "Chen",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-5573-2909",
+              "authenticated-orcid": false,
+              "given": "Shaojie",
+              "family": "Shen",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Robotics and Automation Letters"
+          ],
+          "volume": "6",
+          "issue": "2",
+          "page": "779-786",
+          "published": {
+            "date-parts": [
+              [
+                2021,
+                4
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2021,
+                4
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2021,
+                4
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/lra.2021.3051563",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/9324988/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 21,
+      "key": "zhang2025falcon",
+      "source": "https://arxiv.org/abs/2407.00577",
+      "locations": [
+        "sections/related_work.tex:8"
+      ],
+      "formatted_entry": "Y. Zhang, X. Chen, C. Feng, B. Zhou, and S. Shen, ``FALCON: Fast Autonomous Aerial Exploration Using Coverage Path Guidance,'' \\emph{IEEE Transactions on Robotics}, vol. 41, pp. 1365--1385, 2025, doi: 10.1109/tro.2024.3522148.",
+      "metadata": {
+        "key": "zhang2025falcon",
+        "source": "https://arxiv.org/abs/2407.00577",
+        "metadata_source": "https://api.crossref.org/works/10.1109/tro.2024.3522148",
+        "doi": "10.1109/tro.2024.3522148",
+        "title": "FALCON: Fast Autonomous Aerial Exploration Using Coverage Path Guidance",
+        "year": 2025,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "FALCON: Fast Autonomous Aerial Exploration Using Coverage Path Guidance"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0000-0003-4067-8820",
+              "authenticated-orcid": false,
+              "given": "Yichen",
+              "family": "Zhang",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "Department of Electronic and Computer Engineering, Hong Kong University of Science and Technology, Hong Kong, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0003-3321-2483",
+              "authenticated-orcid": false,
+              "given": "Xinyi",
+              "family": "Chen",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Electronic and Computer Engineering, Hong Kong University of Science and Technology, Hong Kong, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0001-6797-9055",
+              "authenticated-orcid": false,
+              "given": "Chen",
+              "family": "Feng",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Electronic and Computer Engineering, Hong Kong University of Science and Technology, Hong Kong, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-4125-7481",
+              "authenticated-orcid": false,
+              "given": "Boyu",
+              "family": "Zhou",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Southern University of Science and Technology, Shenzhen, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-5573-2909",
+              "authenticated-orcid": false,
+              "given": "Shaojie",
+              "family": "Shen",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Electronic and Computer Engineering, Hong Kong University of Science and Technology, Hong Kong, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Transactions on Robotics"
+          ],
+          "volume": "41",
+          "issue": null,
+          "page": "1365-1385",
+          "published": {
+            "date-parts": [
+              [
+                2025
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2025
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2025
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/tro.2024.3522148",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/10816079/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 22,
+      "key": "yang2021topological",
+      "source": "https://arxiv.org/abs/2103.16829",
+      "locations": [
+        "sections/related_work.tex:10"
+      ],
+      "formatted_entry": "F. Yang, D.-H. Lee, J. Keller, and S. Scherer, ``Graph-based Topological Exploration Planning in Large-scale 3D Environments,'' in \\emph{Proc. IEEE Int. Conf. Robotics and Automation (ICRA)}, 2021, pp. 12730--12736, doi: 10.1109/icra48506.2021.9561830.",
+      "metadata": {
+        "key": "yang2021topological",
+        "source": "https://arxiv.org/abs/2103.16829",
+        "metadata_source": "https://api.crossref.org/works/10.1109/icra48506.2021.9561830",
+        "doi": "10.1109/icra48506.2021.9561830",
+        "title": "Graph-based Topological Exploration Planning in Large-scale 3D Environments",
+        "year": 2021,
+        "type": "proceedings-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "Graph-based Topological Exploration Planning in Large-scale 3D Environments"
+          ],
+          "author": [
+            {
+              "given": "Fan",
+              "family": "Yang",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "Robotics Institue at Carnegie Mellon University,Pittsburgh"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Dung-Han",
+              "family": "Lee",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Robotics Institue at Carnegie Mellon University,Pittsburgh"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "John",
+              "family": "Keller",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Robotics Institue at Carnegie Mellon University,Pittsburgh"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Sebastian",
+              "family": "Scherer",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Robotics Institue at Carnegie Mellon University,Pittsburgh"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "2021 IEEE International Conference on Robotics and Automation (ICRA)"
+          ],
+          "volume": null,
+          "issue": null,
+          "page": "12730-12736",
+          "published": {
+            "date-parts": [
+              [
+                2021,
+                5,
+                30
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2021,
+                5,
+                30
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2021,
+                5,
+                30
+              ]
+            ]
+          },
+          "type": "proceedings-article",
+          "DOI": "10.1109/icra48506.2021.9561830",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/9561830/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 23,
+      "key": "musil2022spheremap",
+      "source": "https://mrs.fel.cvut.cz/papers/ral2022spheremap",
+      "locations": [
+        "sections/related_work.tex:10"
+      ],
+      "formatted_entry": "T. Musil, M. Petrlik, and M. Saska, ``SphereMap: Dynamic Multi-Layer Graph Structure for Rapid Safety-Aware UAV Planning,'' \\emph{IEEE Robotics and Automation Letters}, vol. 7, no. 4, pp. 11007--11014, 2022, doi: 10.1109/lra.2022.3195194.",
+      "metadata": {
+        "key": "musil2022spheremap",
+        "source": "https://mrs.fel.cvut.cz/papers/ral2022spheremap",
+        "metadata_source": "https://api.crossref.org/works/10.1109/lra.2022.3195194",
+        "doi": "10.1109/lra.2022.3195194",
+        "title": "SphereMap: Dynamic Multi-Layer Graph Structure for Rapid Safety-Aware UAV Planning",
+        "year": 2022,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "SphereMap: Dynamic Multi-Layer Graph Structure for Rapid Safety-Aware UAV Planning"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0000-0002-9421-6544",
+              "authenticated-orcid": false,
+              "given": "Tomas",
+              "family": "Musil",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "Department of Cybernetics, Faculty of Electrical Engineering, Czech Technical University in Prague, Prague 6, Czechia"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-5337-9558",
+              "authenticated-orcid": false,
+              "given": "Matej",
+              "family": "Petrlik",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Cybernetics, Faculty of Electrical Engineering, Czech Technical University in Prague, Prague 6, Czechia"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Martin",
+              "family": "Saska",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Cybernetics, Faculty of Electrical Engineering, Czech Technical University in Prague, Prague 6, Czechia"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Robotics and Automation Letters"
+          ],
+          "volume": "7",
+          "issue": "4",
+          "page": "11007-11014",
+          "published": {
+            "date-parts": [
+              [
+                2022,
+                10
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2022,
+                10
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2022,
+                10
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/lra.2022.3195194",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/9847042/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 24,
+      "key": "tang2023bubble",
+      "source": "https://arxiv.org/abs/2304.00852",
+      "locations": [
+        "sections/related_work.tex:10"
+      ],
+      "formatted_entry": "B. Tang et al., ``Bubble Explorer: Fast UAV Exploration in Large-Scale and Cluttered 3D-Environments Using Occlusion-Free Spheres,'' in \\emph{Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)}, 2023, pp. 1118--1125, doi: 10.1109/iros55552.2023.10342348.",
+      "metadata": {
+        "key": "tang2023bubble",
+        "source": "https://arxiv.org/abs/2304.00852",
+        "metadata_source": "https://api.crossref.org/works/10.1109/iros55552.2023.10342348",
+        "doi": "10.1109/iros55552.2023.10342348",
+        "title": "Bubble Explorer: Fast UAV Exploration in Large-Scale and Cluttered 3D-Environments Using Occlusion-Free Spheres",
+        "year": 2023,
+        "type": "proceedings-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "Bubble Explorer: Fast UAV Exploration in Large-Scale and Cluttered 3D-Environments Using Occlusion-Free Spheres"
+          ],
+          "author": [
+            {
+              "given": "Benxu",
+              "family": "Tang",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "University of Hong Kong,Department of Mechanical Engineering"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Yunfan",
+              "family": "Ren",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "University of Hong Kong,Department of Mechanical Engineering"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Fangcheng",
+              "family": "Zhu",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "University of Hong Kong,Department of Mechanical Engineering"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Rui",
+              "family": "He",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "University of Hong Kong,Department of Mechanical Engineering"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Siqi",
+              "family": "Liang",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Mechanical Engineering and Automation, Harbin Institute of Technology"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Fanze",
+              "family": "Kong",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "University of Hong Kong,Department of Mechanical Engineering"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Fu",
+              "family": "Zhang",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "University of Hong Kong,Department of Mechanical Engineering"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "2023 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)"
+          ],
+          "volume": null,
+          "issue": null,
+          "page": "1118-1125",
+          "published": {
+            "date-parts": [
+              [
+                2023,
+                10,
+                1
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2023,
+                10,
+                1
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2023,
+                10,
+                1
+              ]
+            ]
+          },
+          "type": "proceedings-article",
+          "DOI": "10.1109/iros55552.2023.10342348",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/10342348/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 25,
+      "key": "yu2023echo",
+      "source": "https://ieeexplore.ieee.org/document/10143748/",
+      "locations": [
+        "sections/related_work.tex:10"
+      ],
+      "formatted_entry": "J. Yu, H. Shen, J. Xu, and T. Zhang, ``ECHO: An Efficient Heuristic Viewpoint Determination Method on Frontier-Based Autonomous Exploration for Quadrotors,'' \\emph{IEEE Robotics and Automation Letters}, vol. 8, no. 8, pp. 5047--5054, 2023, doi: 10.1109/lra.2023.3282783.",
+      "metadata": {
+        "key": "yu2023echo",
+        "source": "https://ieeexplore.ieee.org/document/10143748/",
+        "metadata_source": "https://api.crossref.org/works/10.1109/lra.2023.3282783",
+        "doi": "10.1109/lra.2023.3282783",
+        "title": "ECHO: An Efficient Heuristic Viewpoint Determination Method on Frontier-Based Autonomous Exploration for Quadrotors",
+        "year": 2023,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "ECHO: An Efficient Heuristic Viewpoint Determination Method on Frontier-Based Autonomous Exploration for Quadrotors"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0000-0001-9640-973X",
+              "authenticated-orcid": false,
+              "given": "Jiajie",
+              "family": "Yu",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "School of Astronautics, Northwestern Polytechnical University, Xi&#x0027;an, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0009-0008-3535-8076",
+              "authenticated-orcid": false,
+              "given": "Hao",
+              "family": "Shen",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Unmanned System Research Institute, Northwestern Polytechnical University, Xi&#x0027;an, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Jianyu",
+              "family": "Xu",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Unmanned System Research Institute, Northwestern Polytechnical University, Xi&#x0027;an, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0003-3029-0128",
+              "authenticated-orcid": false,
+              "given": "Tong",
+              "family": "Zhang",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Unmanned System Research Institute, Northwestern Polytechnical University, Xi&#x0027;an, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Robotics and Automation Letters"
+          ],
+          "volume": "8",
+          "issue": "8",
+          "page": "5047-5054",
+          "published": {
+            "date-parts": [
+              [
+                2023,
+                8
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2023,
+                8
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2023,
+                8
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/lra.2023.3282783",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/10143748/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 26,
+      "key": "geng2025epic",
+      "source": "https://hub.hku.hk/handle/10722/357601",
+      "locations": [
+        "sections/related_work.tex:10"
+      ],
+      "formatted_entry": "S. Geng, Z. Ning, F. Zhang, and B. Zhou, ``EPIC: A Lightweight LiDAR-Based AAV Exploration Framework for Large-Scale Scenarios,'' \\emph{IEEE Robotics and Automation Letters}, vol. 10, no. 5, pp. 5090--5097, 2025, doi: 10.1109/lra.2025.3555878.",
+      "metadata": {
+        "key": "geng2025epic",
+        "source": "https://hub.hku.hk/handle/10722/357601",
+        "metadata_source": "https://api.crossref.org/works/10.1109/lra.2025.3555878",
+        "doi": "10.1109/lra.2025.3555878",
+        "title": "EPIC: A Lightweight LiDAR-Based AAV Exploration Framework for Large-Scale Scenarios",
+        "year": 2025,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "EPIC: A Lightweight LiDAR-Based AAV Exploration Framework for Large-Scale Scenarios"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0009-0000-0150-6300",
+              "authenticated-orcid": false,
+              "given": "Shuang",
+              "family": "Geng",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "School of Artificial Intelligence, Sun Yat-Sen University, Zhuhai, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Zelin",
+              "family": "Ning",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Mechanical and Energy Engineering, Southern University of Science and Technology, Shenzhen, Guangdong, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-8636-4168",
+              "authenticated-orcid": false,
+              "given": "Fu",
+              "family": "Zhang",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Mechanical Engineering, University of Hong Kong, Hong Kong SAR, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-4125-7481",
+              "authenticated-orcid": false,
+              "given": "Boyu",
+              "family": "Zhou",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Mechanical and Energy Engineering, Southern University of Science and Technology, Shenzhen, Guangdong, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Robotics and Automation Letters"
+          ],
+          "volume": "10",
+          "issue": "5",
+          "page": "5090-5097",
+          "published": {
+            "date-parts": [
+              [
+                2025,
+                5
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2025,
+                5
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2025,
+                5
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/lra.2025.3555878",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/10945408/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 27,
+      "key": "oleynikova2017voxblox",
+      "source": "https://helenol.github.io/publications/iros_2017_voxblox.pdf",
+      "locations": [
+        "sections/related_work.tex:16"
+      ],
+      "formatted_entry": "H. Oleynikova, Z. Taylor, M. Fehr, R. Siegwart, and J. Nieto, ``Voxblox: Incremental 3D Euclidean Signed Distance Fields for on-board MAV planning,'' in \\emph{Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)}, 2017, pp. 1366--1373, doi: 10.1109/iros.2017.8202315.",
+      "metadata": {
+        "key": "oleynikova2017voxblox",
+        "source": "https://helenol.github.io/publications/iros_2017_voxblox.pdf",
+        "metadata_source": "https://api.crossref.org/works/10.1109/iros.2017.8202315",
+        "doi": "10.1109/iros.2017.8202315",
+        "title": "Voxblox: Incremental 3D Euclidean Signed Distance Fields for on-board MAV planning",
+        "year": 2017,
+        "type": "proceedings-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "Voxblox: Incremental 3D Euclidean Signed Distance Fields for on-board MAV planning"
+          ],
+          "author": [
+            {
+              "given": "Helen",
+              "family": "Oleynikova",
+              "sequence": "first",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Zachary",
+              "family": "Taylor",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Marius",
+              "family": "Fehr",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Roland",
+              "family": "Siegwart",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Juan",
+              "family": "Nieto",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "2017 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)"
+          ],
+          "volume": null,
+          "issue": null,
+          "page": "1366-1373",
+          "published": {
+            "date-parts": [
+              [
+                2017,
+                9
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2017,
+                9
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2017,
+                9
+              ]
+            ]
+          },
+          "type": "proceedings-article",
+          "DOI": "10.1109/iros.2017.8202315",
+          "resource": {
+            "primary": {
+              "URL": "http://ieeexplore.ieee.org/document/8202315/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 28,
+      "key": "xu2022fastlio2",
+      "source": "https://arxiv.org/abs/2107.06829",
+      "locations": [
+        "sections/related_work.tex:16"
+      ],
+      "formatted_entry": "W. Xu, Y. Cai, D. He, J. Lin, and F. Zhang, ``FAST-LIO2: Fast Direct LiDAR-Inertial Odometry,'' \\emph{IEEE Transactions on Robotics}, vol. 38, no. 4, pp. 2053--2073, 2022, doi: 10.1109/tro.2022.3141876.",
+      "metadata": {
+        "key": "xu2022fastlio2",
+        "source": "https://arxiv.org/abs/2107.06829",
+        "metadata_source": "https://api.crossref.org/works/10.1109/tro.2022.3141876",
+        "doi": "10.1109/tro.2022.3141876",
+        "title": "FAST-LIO2: Fast Direct LiDAR-Inertial Odometry",
+        "year": 2022,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "FAST-LIO2: Fast Direct LiDAR-Inertial Odometry"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0000-0001-8005-4372",
+              "authenticated-orcid": false,
+              "given": "Wei",
+              "family": "Xu",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "Mechatronics and Robotic Systems (MaRS) Laboratory, Department of Mechanical Engineering, University of Hong Kong, Hong Kong SAR, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0003-0321-1164",
+              "authenticated-orcid": false,
+              "given": "Yixi",
+              "family": "Cai",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Mechatronics and Robotic Systems (MaRS) Laboratory, Department of Mechanical Engineering, University of Hong Kong, Hong Kong SAR, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0003-0131-061X",
+              "authenticated-orcid": false,
+              "given": "Dongjiao",
+              "family": "He",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Mechatronics and Robotic Systems (MaRS) Laboratory, Department of Mechanical Engineering, University of Hong Kong, Hong Kong SAR, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0001-9954-6158",
+              "authenticated-orcid": false,
+              "given": "Jiarong",
+              "family": "Lin",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Mechatronics and Robotic Systems (MaRS) Laboratory, Department of Mechanical Engineering, University of Hong Kong, Hong Kong SAR, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-8636-4168",
+              "authenticated-orcid": false,
+              "given": "Fu",
+              "family": "Zhang",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Mechatronics and Robotic Systems (MaRS) Laboratory, Department of Mechanical Engineering, University of Hong Kong, Hong Kong SAR, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Transactions on Robotics"
+          ],
+          "volume": "38",
+          "issue": "4",
+          "page": "2053-2073",
+          "published": {
+            "date-parts": [
+              [
+                2022,
+                8
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2022,
+                8
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2022,
+                8
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/tro.2022.3141876",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/9697912/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 29,
+      "key": "frey2022traversability",
+      "source": "https://arxiv.org/abs/2203.15854",
+      "locations": [
+        "sections/related_work.tex:18"
+      ],
+      "formatted_entry": "J. Frey, D. Hoeller, S. Khattak, and M. Hutter, ``Locomotion Policy Guided Traversability Learning using Volumetric Representations of Complex Environments,'' in \\emph{Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)}, 2022, pp. 5722--5729, doi: 10.1109/iros47612.2022.9982190.",
+      "metadata": {
+        "key": "frey2022traversability",
+        "source": "https://arxiv.org/abs/2203.15854",
+        "metadata_source": "https://api.crossref.org/works/10.1109/iros47612.2022.9982190",
+        "doi": "10.1109/iros47612.2022.9982190",
+        "title": "Locomotion Policy Guided Traversability Learning using Volumetric Representations of Complex Environments",
+        "year": 2022,
+        "type": "proceedings-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "Locomotion Policy Guided Traversability Learning using Volumetric Representations of Complex Environments"
+          ],
+          "author": [
+            {
+              "given": "Jonas",
+              "family": "Frey",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "ETH Z&#x00FC;rich,Department of Mechanical and Process Engineering,Z&#x00FC;rich,Switzerland,8092"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "David",
+              "family": "Hoeller",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "ETH Z&#x00FC;rich,Department of Mechanical and Process Engineering,Z&#x00FC;rich,Switzerland,8092"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Shehryar",
+              "family": "Khattak",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "ETH Z&#x00FC;rich,Department of Mechanical and Process Engineering,Z&#x00FC;rich,Switzerland,8092"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Marco",
+              "family": "Hutter",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "ETH Z&#x00FC;rich,Department of Mechanical and Process Engineering,Z&#x00FC;rich,Switzerland,8092"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "2022 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)"
+          ],
+          "volume": null,
+          "issue": null,
+          "page": "5722-5729",
+          "published": {
+            "date-parts": [
+              [
+                2022,
+                10,
+                23
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2022,
+                10,
+                23
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2022,
+                10,
+                23
+              ]
+            ]
+          },
+          "type": "proceedings-article",
+          "DOI": "10.1109/iros47612.2022.9982190",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/9982190/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 30,
+      "key": "meng2023terrainnet",
+      "source": "https://www.roboticsproceedings.org/rss19/p103.html",
+      "locations": [
+        "sections/related_work.tex:18"
+      ],
+      "formatted_entry": "X. Meng et al., ``TerrainNet: Visual Modeling of Complex Terrain for High-speed, Off-road Navigation,'' in \\emph{Proc. Robotics: Science and Systems (RSS)}, 2023, doi: 10.15607/rss.2023.xix.103.",
+      "metadata": {
+        "key": "meng2023terrainnet",
+        "source": "https://www.roboticsproceedings.org/rss19/p103.html",
+        "metadata_source": "https://api.crossref.org/works/10.15607/rss.2023.xix.103",
+        "doi": "10.15607/rss.2023.xix.103",
+        "title": "TerrainNet: Visual Modeling of Complex Terrain for High-speed, Off-road Navigation",
+        "year": 2023,
+        "type": "proceedings-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "TerrainNet: Visual Modeling of Complex Terrain for High-speed, Off-road Navigation"
+          ],
+          "author": [
+            {
+              "given": "Xiangyun",
+              "family": "Meng",
+              "sequence": "first",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Nathan",
+              "family": "Hatch",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Alexander",
+              "family": "Lambert",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Anqi",
+              "family": "Li",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Nolan",
+              "family": "Wagener",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Matthew",
+              "family": "Schmittle",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "JoonHo",
+              "family": "Lee",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Wentao",
+              "family": "Yuan",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Zoey",
+              "family": "Chen",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Sameul",
+              "family": "Deng",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Greg",
+              "family": "Okopal",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Dieter",
+              "family": "Fox",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Byron",
+              "family": "Boots",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Amirreza",
+              "family": "Shaban",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "Robotics: Science and Systems XIX"
+          ],
+          "volume": null,
+          "issue": null,
+          "page": null,
+          "published": {
+            "date-parts": [
+              [
+                2023,
+                7,
+                10
+              ]
+            ]
+          },
+          "published-print": null,
+          "issued": {
+            "date-parts": [
+              [
+                2023,
+                7,
+                10
+              ]
+            ]
+          },
+          "type": "proceedings-article",
+          "DOI": "10.15607/rss.2023.xix.103",
+          "resource": {
+            "primary": {
+              "URL": "http://www.roboticsproceedings.org/rss19/p103.pdf"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 31,
+      "key": "lee2025trg",
+      "source": "https://arxiv.org/abs/2501.01806",
+      "locations": [
+        "sections/related_work.tex:18"
+      ],
+      "formatted_entry": "D. Lee, I. M. A. Nahrendra, M. Oh, B. Yu, and H. Myung, ``TRG-Planner: Traversal Risk Graph-Based Path Planning in Unstructured Environments for Safe and Efficient Navigation,'' \\emph{IEEE Robotics and Automation Letters}, vol. 10, no. 2, pp. 1736--1743, 2025, doi: 10.1109/lra.2024.3524912.",
+      "metadata": {
+        "key": "lee2025trg",
+        "source": "https://arxiv.org/abs/2501.01806",
+        "metadata_source": "https://api.crossref.org/works/10.1109/lra.2024.3524912",
+        "doi": "10.1109/lra.2024.3524912",
+        "title": "TRG-Planner: Traversal Risk Graph-Based Path Planning in Unstructured Environments for Safe and Efficient Navigation",
+        "year": 2025,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "TRG-Planner: Traversal Risk Graph-Based Path Planning in Unstructured Environments for Safe and Efficient Navigation"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0009-0007-5587-3721",
+              "authenticated-orcid": false,
+              "given": "Dongkyu",
+              "family": "Lee",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "School of Electrical Engineering, KAIST (Korea Advanced Institute of Science and Technology), Daejeon, Republic of Korea"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0001-9515-7059",
+              "authenticated-orcid": false,
+              "given": "I Made Aswin",
+              "family": "Nahrendra",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Electrical Engineering, KAIST (Korea Advanced Institute of Science and Technology), Daejeon, Republic of Korea"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0003-4324-1368",
+              "authenticated-orcid": false,
+              "given": "Minho",
+              "family": "Oh",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Electrical Engineering, KAIST (Korea Advanced Institute of Science and Technology), Daejeon, Republic of Korea"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-9900-2166",
+              "authenticated-orcid": false,
+              "given": "Byeongho",
+              "family": "Yu",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Electrical Engineering, KAIST (Korea Advanced Institute of Science and Technology), Daejeon, Republic of Korea"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-5799-2026",
+              "authenticated-orcid": false,
+              "given": "Hyun",
+              "family": "Myung",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Electrical Engineering, KAIST (Korea Advanced Institute of Science and Technology), Daejeon, Republic of Korea"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Robotics and Automation Letters"
+          ],
+          "volume": "10",
+          "issue": "2",
+          "page": "1736-1743",
+          "published": {
+            "date-parts": [
+              [
+                2025,
+                2
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2025,
+                2
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2025,
+                2
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/lra.2024.3524912",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/10819646/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 32,
+      "key": "li2025multilevel",
+      "source": "https://ieeexplore.ieee.org/document/11027468/",
+      "locations": [
+        "sections/related_work.tex:18"
+      ],
+      "formatted_entry": "Y. Li et al., ``Real-Time Multilevel Terrain-Aware Path Planning for Ground Mobile Robots in Large-Scale Rough Terrains,'' \\emph{IEEE Transactions on Robotics}, vol. 41, pp. 4159--4179, 2025, doi: 10.1109/tro.2025.3577015.",
+      "metadata": {
+        "key": "li2025multilevel",
+        "source": "https://ieeexplore.ieee.org/document/11027468/",
+        "metadata_source": "https://api.crossref.org/works/10.1109/tro.2025.3577015",
+        "doi": "10.1109/tro.2025.3577015",
+        "title": "Real-Time Multilevel Terrain-Aware Path Planning for Ground Mobile Robots in Large-Scale Rough Terrains",
+        "year": 2025,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "Real-Time Multilevel Terrain-Aware Path Planning for Ground Mobile Robots in Large-Scale Rough Terrains"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0000-0002-7598-6172",
+              "authenticated-orcid": false,
+              "given": "Yuxiang",
+              "family": "Li",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "School of Intelligence Science and Engineering, Harbin Institute of Technology (Shenzhen), Shenzhen, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0009-0002-9475-4980",
+              "authenticated-orcid": false,
+              "given": "Kun",
+              "family": "Chen",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Intelligence Science and Engineering, Harbin Institute of Technology (Shenzhen), Shenzhen, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Yifei",
+              "family": "Wang",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Intelligence Science and Engineering, Harbin Institute of Technology (Shenzhen), Shenzhen, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Weifan",
+              "family": "Zhang",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Intelligence Science and Engineering, Harbin Institute of Technology (Shenzhen), Shenzhen, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Jiancheng",
+              "family": "Wang",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Intelligence Science and Engineering, Harbin Institute of Technology (Shenzhen), Shenzhen, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0003-1652-9681",
+              "authenticated-orcid": false,
+              "given": "Haoyao",
+              "family": "Chen",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Intelligence Science and Engineering, Harbin Institute of Technology (Shenzhen), Shenzhen, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-3625-6679",
+              "authenticated-orcid": false,
+              "given": "Yunhui",
+              "family": "Liu",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Mechanical and Automation Engineering, The Chinese University of Hong Kong, Hong Kong, China"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Transactions on Robotics"
+          ],
+          "volume": "41",
+          "issue": null,
+          "page": "4159-4179",
+          "published": {
+            "date-parts": [
+              [
+                2025
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2025
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2025
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/tro.2025.3577015",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/11027468/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 33,
+      "key": "papachristos2017uncertainty",
+      "source": "https://ieeexplore.ieee.org/document/7989531/",
+      "locations": [
+        "sections/related_work.tex:24"
+      ],
+      "formatted_entry": "C. Papachristos, S. Khattak, and K. Alexis, ``Uncertainty-aware receding horizon exploration and mapping using aerial robots,'' in \\emph{Proc. IEEE Int. Conf. Robotics and Automation (ICRA)}, 2017, pp. 4568--4575, doi: 10.1109/icra.2017.7989531.",
+      "metadata": {
+        "key": "papachristos2017uncertainty",
+        "source": "https://ieeexplore.ieee.org/document/7989531/",
+        "metadata_source": "https://api.crossref.org/works/10.1109/icra.2017.7989531",
+        "doi": "10.1109/icra.2017.7989531",
+        "title": "Uncertainty-aware receding horizon exploration and mapping using aerial robots",
+        "year": 2017,
+        "type": "proceedings-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "Uncertainty-aware receding horizon exploration and mapping using aerial robots"
+          ],
+          "author": [
+            {
+              "given": "Christos",
+              "family": "Papachristos",
+              "sequence": "first",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Shehryar",
+              "family": "Khattak",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Kostas",
+              "family": "Alexis",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "2017 IEEE International Conference on Robotics and Automation (ICRA)"
+          ],
+          "volume": null,
+          "issue": null,
+          "page": "4568-4575",
+          "published": {
+            "date-parts": [
+              [
+                2017,
+                5
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2017,
+                5
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2017,
+                5
+              ]
+            ]
+          },
+          "type": "proceedings-article",
+          "DOI": "10.1109/icra.2017.7989531",
+          "resource": {
+            "primary": {
+              "URL": "http://ieeexplore.ieee.org/document/7989531/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 34,
+      "key": "oleynikova2018safe",
+      "source": "https://helenol.github.io/publications/ral_2018_local_exploration.pdf",
+      "locations": [
+        "sections/related_work.tex:24"
+      ],
+      "formatted_entry": "H. Oleynikova, Z. Taylor, R. Siegwart, and J. Nieto, ``Safe Local Exploration for Replanning in Cluttered Unknown Environments for Microaerial Vehicles,'' \\emph{IEEE Robotics and Automation Letters}, vol. 3, no. 3, pp. 1474--1481, 2018, doi: 10.1109/lra.2018.2800109.",
+      "metadata": {
+        "key": "oleynikova2018safe",
+        "source": "https://helenol.github.io/publications/ral_2018_local_exploration.pdf",
+        "metadata_source": "https://api.crossref.org/works/10.1109/lra.2018.2800109",
+        "doi": "10.1109/lra.2018.2800109",
+        "title": "Safe Local Exploration for Replanning in Cluttered Unknown Environments for Microaerial Vehicles",
+        "year": 2018,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "Safe Local Exploration for Replanning in Cluttered Unknown Environments for Microaerial Vehicles"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0000-0002-1831-2315",
+              "authenticated-orcid": false,
+              "given": "Helen",
+              "family": "Oleynikova",
+              "sequence": "first",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-5771-1300",
+              "authenticated-orcid": false,
+              "given": "Zachary",
+              "family": "Taylor",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-2760-7983",
+              "authenticated-orcid": false,
+              "given": "Roland",
+              "family": "Siegwart",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0003-4808-0831",
+              "authenticated-orcid": false,
+              "given": "Juan",
+              "family": "Nieto",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Robotics and Automation Letters"
+          ],
+          "volume": "3",
+          "issue": "3",
+          "page": "1474-1481",
+          "published": {
+            "date-parts": [
+              [
+                2018,
+                7
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2018,
+                7
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2018,
+                7
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/lra.2018.2800109",
+          "resource": {
+            "primary": {
+              "URL": "http://ieeexplore.ieee.org/document/8276241/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 35,
+      "key": "dang2020subterranean",
+      "source": "https://onlinelibrary.wiley.com/doi/10.1002/rob.21993",
+      "locations": [
+        "sections/related_work.tex:24"
+      ],
+      "formatted_entry": "T. Dang, M. Tranzatto, S. Khattak, F. Mascarich, K. Alexis, and M. Hutter, ``Graph-based subterranean exploration path planning using aerial and legged robots,'' \\emph{Journal of Field Robotics}, vol. 37, no. 8, pp. 1363--1388, 2020, doi: 10.1002/rob.21993.",
+      "metadata": {
+        "key": "dang2020subterranean",
+        "source": "https://onlinelibrary.wiley.com/doi/10.1002/rob.21993",
+        "metadata_source": "https://api.crossref.org/works/10.1002/rob.21993",
+        "doi": "10.1002/rob.21993",
+        "title": "Graph‐based subterranean exploration path planning using aerial and legged robots",
+        "year": 2020,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "Graph‐based subterranean exploration path planning using aerial and legged robots"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0000-0002-1629-0650",
+              "authenticated-orcid": false,
+              "given": "Tung",
+              "family": "Dang",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "Department of Computer Science and Engineering University of Nevada  Reno Nevada USA"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Marco",
+              "family": "Tranzatto",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Mechanical and Process Engineering ETH Zurich  Zürich Switzerland"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-9304-1455",
+              "authenticated-orcid": false,
+              "given": "Shehryar",
+              "family": "Khattak",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Computer Science and Engineering University of Nevada  Reno Nevada USA"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Frank",
+              "family": "Mascarich",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Computer Science and Engineering University of Nevada  Reno Nevada USA"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Kostas",
+              "family": "Alexis",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Computer Science and Engineering University of Nevada  Reno Nevada USA"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Marco",
+              "family": "Hutter",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Department of Mechanical and Process Engineering ETH Zurich  Zürich Switzerland"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "Journal of Field Robotics"
+          ],
+          "volume": "37",
+          "issue": "8",
+          "page": "1363-1388",
+          "published": {
+            "date-parts": [
+              [
+                2020,
+                11
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2020,
+                12
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2020,
+                11
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1002/rob.21993",
+          "resource": {
+            "primary": {
+              "URL": "https://onlinelibrary.wiley.com/doi/10.1002/rob.21993"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 36,
+      "key": "hart1968astar",
+      "source": "https://ieeexplore.ieee.org/abstract/document/4082128/authors",
+      "locations": [
+        "sections/related_work.tex:26"
+      ],
+      "formatted_entry": "P. E. Hart, N. J. Nilsson, and B. Raphael, ``A formal basis for the heuristic determination of minimum cost paths,'' \\emph{IEEE Transactions on Systems Science and Cybernetics}, vol. 4, no. 2, pp. 100--107, 1968, doi: 10.1109/TSSC.1968.300136.",
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 37,
+      "key": "koenig2002dstarlite",
+      "source": "https://publications.ri.cmu.edu/d-lite",
+      "locations": [
+        "sections/related_work.tex:26"
+      ],
+      "formatted_entry": "S. Koenig and M. Likhachev, ``D* Lite,'' in \\emph{Proc. AAAI Conf. Artificial Intelligence}, 2002, pp. 476--483.",
+      "metadata": {
+        "key": "koenig2002dstarlite",
+        "source": "https://publications.ri.cmu.edu/d-lite",
+        "bibliographic_verification": "作者所在机构出版页面；未采用 Crossref 题名模糊匹配结果。"
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 38,
+      "key": "likhachev2005adstar",
+      "source": "https://publications.ri.cmu.edu/anytime-dynamic-a-an-anytime-replanning-algorithm",
+      "locations": [
+        "sections/related_work.tex:26"
+      ],
+      "formatted_entry": "M. Likhachev, D. Ferguson, G. Gordon, A. Stentz, and S. Thrun, ``Anytime Dynamic A*: An anytime, replanning algorithm,'' in \\emph{Proc. Int. Conf. Automated Planning and Scheduling (ICAPS)}, 2005, pp. 262--271.",
+      "metadata": {
+        "key": "likhachev2005adstar",
+        "source": "https://publications.ri.cmu.edu/anytime-dynamic-a-an-anytime-replanning-algorithm",
+        "bibliographic_verification": "作者所在机构出版页面；未采用 Crossref 题名模糊匹配结果。"
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 39,
+      "key": "zhou2021ego",
+      "source": "https://zhepeiwang.github.io/pubs/ral_2021_egoplan.pdf",
+      "locations": [
+        "sections/related_work.tex:28"
+      ],
+      "formatted_entry": "X. Zhou, Z. Wang, H. Ye, C. Xu, and F. Gao, ``EGO-Planner: An ESDF-Free Gradient-Based Local Planner for Quadrotors,'' \\emph{IEEE Robotics and Automation Letters}, vol. 6, no. 2, pp. 478--485, 2021, doi: 10.1109/lra.2020.3047728.",
+      "metadata": {
+        "key": "zhou2021ego",
+        "source": "https://zhepeiwang.github.io/pubs/ral_2021_egoplan.pdf",
+        "metadata_source": "https://api.crossref.org/works/10.1109/lra.2020.3047728",
+        "doi": "10.1109/lra.2020.3047728",
+        "title": "EGO-Planner: An ESDF-Free Gradient-Based Local Planner for Quadrotors",
+        "year": 2021,
+        "type": "journal-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "EGO-Planner: An ESDF-Free Gradient-Based Local Planner for Quadrotors"
+          ],
+          "author": [
+            {
+              "ORCID": "https://orcid.org/0000-0001-5484-205X",
+              "authenticated-orcid": false,
+              "given": "Xin",
+              "family": "Zhou",
+              "sequence": "first",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-2032-258X",
+              "authenticated-orcid": false,
+              "given": "Zhepei",
+              "family": "Wang",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0001-6831-1735",
+              "authenticated-orcid": false,
+              "given": "Hongkai",
+              "family": "Ye",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-2759-6364",
+              "authenticated-orcid": false,
+              "given": "Chao",
+              "family": "Xu",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "ORCID": "https://orcid.org/0000-0002-6513-374X",
+              "authenticated-orcid": false,
+              "given": "Fei",
+              "family": "Gao",
+              "sequence": "additional",
+              "affiliation": [],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "IEEE Robotics and Automation Letters"
+          ],
+          "volume": "6",
+          "issue": "2",
+          "page": "478-485",
+          "published": {
+            "date-parts": [
+              [
+                2021,
+                4
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2021,
+                4
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2021,
+                4
+              ]
+            ]
+          },
+          "type": "journal-article",
+          "DOI": "10.1109/lra.2020.3047728",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/9309347/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    },
+    {
+      "number": 40,
+      "key": "wang2023beyond2d",
+      "source": "https://arxiv.org/abs/2302.03323",
+      "locations": [
+        "sections/related_work.tex:28"
+      ],
+      "formatted_entry": "J. Wang et al., ``Towards Efficient Trajectory Generation for Ground Robots beyond 2D Environment,'' in \\emph{Proc. IEEE Int. Conf. Robotics and Automation (ICRA)}, 2023, pp. 7858--7864, doi: 10.1109/icra48891.2023.10160330.",
+      "metadata": {
+        "key": "wang2023beyond2d",
+        "source": "https://arxiv.org/abs/2302.03323",
+        "metadata_source": "https://api.crossref.org/works/10.1109/icra48891.2023.10160330",
+        "doi": "10.1109/icra48891.2023.10160330",
+        "title": "Towards Efficient Trajectory Generation for Ground Robots beyond 2D Environment",
+        "year": 2023,
+        "type": "proceedings-article",
+        "publisher_deposited_metadata": {
+          "title": [
+            "Towards Efficient Trajectory Generation for Ground Robots beyond 2D Environment"
+          ],
+          "author": [
+            {
+              "given": "Jingping",
+              "family": "Wang",
+              "sequence": "first",
+              "affiliation": [
+                {
+                  "name": "Zhejiang University,State Key Laboratory of Industrial Control Technology,Hangzhou,China,310027"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Long",
+              "family": "Xu",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Zhejiang University,State Key Laboratory of Industrial Control Technology,Hangzhou,China,310027"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Haoran",
+              "family": "Fu",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Intelligent Systems Engineering, Sun Yat-sen University,Shenzhen,China,518107"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Zehui",
+              "family": "Meng",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Huawei Technologies Co., Ltd.,Applicaion Innovation Laboratory"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Chao",
+              "family": "Xu",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Zhejiang University,State Key Laboratory of Industrial Control Technology,Hangzhou,China,310027"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Yanjun",
+              "family": "Cao",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Zhejiang University,State Key Laboratory of Industrial Control Technology,Hangzhou,China,310027"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Ximin",
+              "family": "Lyu",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "School of Intelligent Systems Engineering, Sun Yat-sen University,Shenzhen,China,518107"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            },
+            {
+              "given": "Fei",
+              "family": "Gao",
+              "sequence": "additional",
+              "affiliation": [
+                {
+                  "name": "Zhejiang University,State Key Laboratory of Industrial Control Technology,Hangzhou,China,310027"
+                }
+              ],
+              "role": [
+                {
+                  "vocabulary": "crossref",
+                  "role": "author"
+                }
+              ]
+            }
+          ],
+          "container-title": [
+            "2023 IEEE International Conference on Robotics and Automation (ICRA)"
+          ],
+          "volume": null,
+          "issue": null,
+          "page": "7858-7864",
+          "published": {
+            "date-parts": [
+              [
+                2023,
+                5,
+                29
+              ]
+            ]
+          },
+          "published-print": {
+            "date-parts": [
+              [
+                2023,
+                5,
+                29
+              ]
+            ]
+          },
+          "issued": {
+            "date-parts": [
+              [
+                2023,
+                5,
+                29
+              ]
+            ]
+          },
+          "type": "proceedings-article",
+          "DOI": "10.1109/icra48891.2023.10160330",
+          "resource": {
+            "primary": {
+              "URL": "https://ieeexplore.ieee.org/document/10160330/"
+            }
+          }
+        }
+      },
+      "body_citation_occurrences": 1
+    }
+  ],
+  "citation_order_check": {
+    "first_occurrence_numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40
+    ],
+    "body_citation_occurrences_per_reference": 1,
+    "duplicate_citation_keys": [],
+    "undefined_keys": [],
+    "uncited_keys": [],
+    "policy": "同一文献的论述集中；正文每篇只引用一次；按引用顺序编号；连续三篇及以上为[n]--[m]，两篇或不连续编号逐项列出。",
+    "groups": [
+      [
+        1,
+        2,
+        3
+      ],
+      [
+        4,
+        5,
+        6,
+        7
+      ],
+      [
+        8,
+        9,
+        10
+      ],
+      [
+        11,
+        12,
+        13
+      ],
+      [
+        14,
+        15
+      ],
+      [
+        16
+      ],
+      [
+        17,
+        18,
+        19
+      ],
+      [
+        20,
+        21
+      ],
+      [
+        22,
+        23
+      ],
+      [
+        24,
+        25,
+        26
+      ],
+      [
+        27,
+        28
+      ],
+      [
+        29,
+        30,
+        31,
+        32
+      ],
+      [
+        33,
+        34,
+        35
+      ],
+      [
+        36,
+        37,
+        38
+      ],
+      [
+        39,
+        40
+      ]
+    ]
+  }
+}

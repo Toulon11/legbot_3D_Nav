@@ -1,0 +1,14 @@
+更新日期：2026-12-15
+
+当前为32页中文讨论稿v0.3。新增一次有效的四层访问与自主返航管线实跑；地面与三维测量有效，三维评测零丢帧，阶段与最终几何评分完整。实验主表、曲线和摘要已更新，新增结论与局限。
+
+探索975.855s、395.428m；全流程1143.686s、479.174m。最终地面95.250%、三维体素90.715%；二楼最终地面89.535%，严格覆盖任务未成功。不能将返航完成写成95%三维覆盖成功。
+
+这是单次流程验证，没有多轮均值/标准差或正式基线优越性结论。FAEL单层及四层的记录仅作接口诊断，TARE与HPHS仍待闭环接入，跨层消融仅有计划。旧33帧丢帧运行保留在历史数据中，不再作为主三维结果。
+
+入口main.tex。实验：sections/experiments.tex；局限：sections/conclusion.tex。数据来源、协议与SHA256在experiments/pipeline_trial.json及实验数据核对记录.json。实验分组与基线边界见项目benchmarks/实验分组与跨层能力边界.md。
+
+编译两次：xelatex -no-shell-escape -interaction=nonstopmode -halt-on-error main.tex
+复算：python experiments/export_pipeline.py <原始结果JSON>，然后python experiments/rewrite_measured_section.py，再编译。FAEL导出器在论文目录调用时加--project-root /home/likai/legbot_3D_Nav。
+
+沿用既有IEEEtran中文双栏格式、方法正文和40篇参考文献；没有修改机器人或RL。投稿目标和作者信息仍待确认。本稿不作为已完成正式对比的投稿终稿。

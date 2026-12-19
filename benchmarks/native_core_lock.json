@@ -1,0 +1,46 @@
+{
+  "TARE": {
+    "original": "upstream/TARE/src/tare_planner",
+    "adapted": "runtime/workspace/tare_overlay/tare_planner",
+    "folders": [
+      "src",
+      "include"
+    ],
+    "allowed_output_wiring_files": [
+      "src/sensor_coverage_planner/sensor_coverage_planner_ground.cpp"
+    ],
+    "reviewed_patch_sha256": "27d519f319ede15d7bacdc291e140e409edd5958ce4bb287bb1a32bfd0900a70",
+    "reviewed_output_source_sha256": {
+      "src/sensor_coverage_planner/sensor_coverage_planner_ground.cpp": "53e2081379caddd620bd2e6d15fe80e2126b74b2f632ce6e08cbbe27827d9f87"
+    }
+  },
+  "FAEL": {
+    "original": "upstream/FAEL/fael_planner/planner",
+    "adapted": "runtime/workspace/fael_overlay/planner",
+    "folders": [
+      "src",
+      "include"
+    ],
+    "allowed_output_wiring_files": [
+      "src/topo_planner/topo_planner.cpp"
+    ],
+    "reviewed_patch_sha256": "2eba5a2c1923c21cd83772d262134268a7c91c40ba0a9b508ae8646696da7f20",
+    "reviewed_output_source_sha256": {
+      "src/topo_planner/topo_planner.cpp": "fc4d04f69383bad2b0edde8b2cede30e625cf3b5f40411af619c300554388dd4"
+    }
+  },
+  "HPHS": {
+    "original": "upstream/HPHS",
+    "adapted": "runtime/workspace/hphs_overlay/HPHS",
+    "folders": [
+      "scripts"
+    ],
+    "allowed_output_wiring_files": [
+      "scripts/explorer.py"
+    ],
+    "reviewed_patch_sha256": "344a28ade502620a39c07da24ce7b0bccc0d49f09038db59e5cfc11315f3c6e5",
+    "reviewed_output_source_sha256": {
+      "scripts/explorer.py": "36b7cdc6988df5db6290c2d36b90215378de3284f571b8af8b3951b47a9f1957"
+    }
+  }
+}

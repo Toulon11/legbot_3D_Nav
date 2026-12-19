@@ -64,6 +64,8 @@ namespace ego_planner
     double planning_horizen_, planning_horizen_time_;
     double emergency_time_;
     bool safeContinuation();
+    bool keepStandaloneTrajectory();
+    std::vector<Eigen::Vector3d> standalone_reference_;
     double stoppingLookahead();
     std::uint64_t trajectory_task_stamp_ = 0;
     double odom_velocity_alpha_, max_odom_speed_, odom_height_offset_;
@@ -73,6 +75,7 @@ namespace ego_planner
     bool have_filtered_odom_vel_;
     double reference_progress_time_;
     legbot::Time last_odom_stamp_, emergency_start_time_;
+    legbot::Time standalone_stop_time_;
     std::string odom_topic;
 
     std_msgs::msg::Int16 goFlag_;
@@ -95,12 +98,16 @@ namespace ego_planner
     /* ROS utils */
     legbot::NodeHandle node_;
     legbot::Timer exec_timer_, safety_timer_,go_timer_;
-    legbot::Subscriber waypoint_sub_, odom_sub_, path_sub_;
+    legbot::Subscriber waypoint_sub_, odom_sub_, path_sub_, standalone_stop_sub_;
     legbot::Publisher replan_pub_, new_pub_, bspline_pub_, data_disp_pub_;
 
     // Optional task transport. Disabled by default; map and optimizer unchanged.
     bool task_interface_enabled_{false};
+    bool standalone_preprocess_reference_{true};
     int task_planning_failures_{0},task_max_planning_failures_{6};
+    double task_local_recovery_timeout_{8.0};
+    bool task_local_failure_active_{false};
+    legbot::Time task_local_failure_since_;
     std::string task_failure_reason_{"ego_local_replan_exhausted"};
     std::uint64_t task_stamp_{0};
     bool task_tolerance_set_{false};

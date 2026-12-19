@@ -90,7 +90,7 @@ class ObservationTests(unittest.TestCase):
         self.assertIsNone(result['side_yaw'])
         v.arm([0,0,0],0.)
         v.finish([0,0,0],0.,0.)
-        result=v.begin(cid,[0.,0.,0.],half_angle=.35,current_yaw=.1)
+        result=v.begin(cid,[0.,0.,0.],half_angle=.35,current_yaw=0.)
         self.assertFalse(result['ready'],'keeping the current yaw must respect completed views')
 
     def test_flat_view_selects_one_side_and_only_records_it_after_arming(self):
@@ -161,8 +161,33 @@ class ObservationTests(unittest.TestCase):
         v.finish([0,0,0],-.35,.35)
         record=next(iter(m.frontier_index.completed_views))
         self.assertAlmostEqual(record[3],-.35)
-        self.assertAlmostEqual(record[4],-m.settings.ground_lidar_horizontal_half_angle)
-        self.assertAlmostEqual(record[5],m.settings.ground_lidar_horizontal_half_angle+.35)
+        self.assertAlmostEqual(record[4],0.)
+        self.assertAlmostEqual(record[5],.35)
+        self.assertTrue(v._tried_heading([0,0,0],-.2,[record]))
+        self.assertFalse(v._tried_heading([0,0,0],.35,[record]))
+
+    def test_tilted_360_sensor_does_not_complete_all_body_headings(self):
+        m=self.mapping(ground_lidar_x=.15,ground_lidar_z=.15,
+                       ground_lidar_pitch=np.pi/4,ground_lidar_horizontal_half_angle=np.pi,
+                       ground_lidar_elevation_min=np.deg2rad(-7),
+                       ground_lidar_elevation_max=np.deg2rad(52))
+        v=m.frontier_index.observation_model
+        target=[[1.5,0.,0.]]
+        self.assertTrue(v.visible([0,0,0],0.,target,False)[0])
+        self.assertFalse(v.visible([0,0,0],np.pi,target,False)[0])
+        v.task=dict(keys=[(1,15,0)],heights=[0.],view_yaws=[0.])
+        v.finish([0,0,0],0.,0.)
+        records=list(m.frontier_index.completed_views)
+        self.assertTrue(v._tried_heading([0,0,0],0.,records))
+        self.assertFalse(v._tried_heading([0,0,0],np.pi,records))
+        self.assertFalse(v._tried_heading([0,0,0],.35,records))
+
+    def test_level_360_sensor_retains_azimuth_invariant_history(self):
+        m=self.mapping(ground_lidar_pitch=0.,ground_lidar_horizontal_half_angle=np.pi)
+        v=m.frontier_index.observation_model
+        v.task=dict(keys=[(1,15,0)],heights=[0.],view_yaws=[0.])
+        v.finish([0,0,0],0.,0.)
+        self.assertTrue(v._tried_heading([0,0,0],np.pi,list(m.frontier_index.completed_views)))
 
     def test_known_wall_occludes_expected_ground(self):
         m=self.mapping();v=m.frontier_index.observation_model
@@ -180,8 +205,8 @@ class ObservationTests(unittest.TestCase):
         original=mapping.observed_cell
         row=original((1,8,0)).copy()
         row['solid']=True;row['terrain_cost']=50.
-        return patch.object(mapping,'observed_cell',side_effect=lambda candidate:
-                            row if tuple(candidate)==key else original(candidate))
+        return patch.object(mapping,'observed_cell',side_effect=lambda candidate,*args,**kwargs:
+                            row if tuple(candidate)==key else original(candidate,*args,**kwargs))
 
     def optical_barrier(self,mapping,key):
         model=mapping.frontier_index.observation_model;original=model.column_blockers
@@ -231,8 +256,8 @@ class ObservationTests(unittest.TestCase):
         row=original((1,8,0)).copy()
         row['hard']=row['solid_hard']=True;row['inflated_terrain_cost']=50.
         self.assertFalse(row['solid']);self.assertLess(row['terrain_cost'],50.)
-        with patch.object(m,'observed_cell',side_effect=lambda key:
-                          row if tuple(key)==(1,8,0) else original(key)):
+        with patch.object(m,'observed_cell',side_effect=lambda key,*args,**kwargs:
+                          row if tuple(key)==(1,8,0) else original(key,*args,**kwargs)):
             self.assertTrue(v.visible([0.,0.,0.],0.,[[1.5,0.,0.]])[0])
 
     def test_grid_barrier_at_a_diagonal_corner_cannot_be_skipped(self):

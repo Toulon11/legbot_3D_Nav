@@ -5,6 +5,7 @@
 #include "bspline_opt/uniform_bspline.h"            // 奥迪ometry消息类型  // 均匀B样条优化库
 #include <nav_msgs/msg/odometry.hpp>
 #include <ego_planner/msg/bspline.hpp>
+#include <ego_planner/msg/standalone_state.hpp>
 
 #include <std_msgs/msg/empty.hpp>
 #include <visualization_msgs/msg/marker.hpp>
@@ -25,6 +26,9 @@ using namespace std::placeholders;   // 将tf监听绑定到ROS回调函数
 #include <legbot_runtime/transforms.hpp>
 
 legbot::Publisher pos_vel_pub;
+legbot::Publisher standalone_state_pub_;
+bool publish_standalone_state_=false;
+builtin_interfaces::msg::Time measured_pose_stamp_;
 std::string odom_topic;
 
 using ego_planner::UniformBspline;
@@ -32,6 +36,8 @@ using namespace std;
 
 bool receive_traj_ = false;
 bool have_odom_ = false;
+bool standalone_stopped_ = false;
+legbot::Time standalone_stop_time_;
 vector<UniformBspline> traj_;
 double traj_duration_;
 legbot::Time start_time_;
@@ -88,6 +94,13 @@ void bsplineCallback(ego_planner::msg::Bspline::ConstSharedPtr msg)
     pos_pts(0, i) = msg->pos_pts[i].x;
     pos_pts(1, i) = msg->pos_pts[i].y;
     pos_pts(2, i) = msg->pos_pts[i].z;
+  }
+  if(standalone_stopped_) {
+    const bool moving=(pos_pts.colwise()-pos_pts.col(0)).colwise().norm().maxCoeff()>1e-6;
+    // Late pre-stop splines and the planner's stationary hold cannot restart
+    // either position correction or yaw control after explicit cancellation.
+    if(!moving || legbot::Time(msg->start_time)<standalone_stop_time_)return;
+    standalone_stopped_=false;
   }
 
   UniformBspline pos_traj(pos_pts, msg->order, 0.1);
@@ -155,6 +168,7 @@ void odometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &msg,legbot_
       odom2map_Pose.orientation.z = q_map.z();
       odom2map_Pose.orientation.w = q_map.w();
       have_odom_ = true;
+      measured_pose_stamp_=msg->header.stamp;
       last_odom_time_ = legbot::Time::now();
     }
     catch(const legbot_tf::TransformException& e)
@@ -224,15 +238,29 @@ void waypointCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg)
 }
 
 
+void publishCommand(const geometry_msgs::msg::Twist& command)
+{
+  pos_vel_pub.publish(command);
+  if(publish_standalone_state_) {
+    ego_planner::msg::StandaloneState state;
+    state.header.stamp=legbot::Time::now();state.header.frame_id="map";
+    state.pose_stamp=measured_pose_stamp_;
+    state.stop_accepted=standalone_stopped_;
+    state.active_reference=receive_traj_ && !standalone_stopped_;
+    state.command=command;
+    standalone_state_pub_.publish(state);
+  }
+}
+
 void cmdCallback(const legbot::TimerEvent &e)
 {
   geometry_msgs::msg::Twist robotVelocity_BASE_frame;
 
   legbot::Time time_now = legbot::Time::now();
-  if (!receive_traj_ || !have_odom_ || (time_now - last_odom_time_).toSec() > odom_timeout_)
+  if (standalone_stopped_ || !receive_traj_ || !have_odom_ || (time_now - last_odom_time_).toSec() > odom_timeout_)
   {
     ROS_WARN_THROTTLE(1.0, "[Traj server] No valid trajectory/odometry; publishing zero command.");
-    pos_vel_pub.publish(robotVelocity_BASE_frame);
+    publishCommand(robotVelocity_BASE_frame);
     return;
   }
 
@@ -353,7 +381,7 @@ void cmdCallback(const legbot::TimerEvent &e)
   // cout << "velocity: " << robotVelocity_BASE_frame.linear.x << "  " << robotVelocity_BASE_frame.angular.y <<endl;
   // cout << "yaw_velocity: " << robotVelocity_BASE_frame.angular.z<<endl;
 
-  pos_vel_pub.publish(robotVelocity_BASE_frame);
+  publishCommand(robotVelocity_BASE_frame);
 
 }
 
@@ -381,6 +409,17 @@ int main(int argc, char **argv)
   nh.param("traj_server/time_forward", time_forward_, -1.0);
 
   legbot::Subscriber bspline_sub = node.subscribe("planning/bspline", 10, bsplineCallback);
+  bool identified_tasks=false;
+  nh.param("task_interface/enabled",identified_tasks,false);
+  publish_standalone_state_=!identified_tasks;
+  if(publish_standalone_state_)standalone_state_pub_=node.advertise<ego_planner::msg::StandaloneState>(
+      "/ego/standalone_state",10);
+  legbot::Subscriber standalone_stop_sub;
+  if(!identified_tasks)standalone_stop_sub=node.subscribe<std_msgs::msg::Empty>(
+      "/ego/standalone_stop",10,[](std_msgs::msg::Empty::ConstSharedPtr) {
+        standalone_stop_time_=legbot::Time::now();standalone_stopped_=true;
+        receive_traj_=false;yaw_error_integral_=0.;last_yaw_error_=0.;
+      });
 
   legbot::Subscriber odom_sub = node.subscribe<nav_msgs::msg::Odometry>(odom_topic, 10, std::bind(odometryCallback, std::placeholders::_1, &tf_listener_));
 

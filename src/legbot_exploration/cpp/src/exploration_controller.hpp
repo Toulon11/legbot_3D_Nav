@@ -96,6 +96,7 @@ struct ExplorationSettings {
   std::size_t min_new_cells_ = 8;
   double no_frontier_hold_ = 8.0;
   double occupancy_timeout_ = 2.0, occupancy_height_tolerance_ = 0.5;
+  double raw_projection_resolution_=0.;
   bool require_planner_occupancy_ = false;
   bool observation_only_ = true;
   bool bounds_relative_to_start_ = false;
@@ -311,7 +312,7 @@ class ExplorationController {
   };
   std::optional<FloorComparison> floor_comparison_;
   FrontierSelection select_distance_band_target(std::optional<XY> platform);
-  bool dispatch_floor_route(const FloorRoute &route);
+  bool dispatch_floor_route(const FloorRoute &route, std::string *failure = nullptr);
   bool select_floor_target(const std::vector<FloorComparison::Target> &targets);
   bool review_nearby_floor_routes(FloorComparison &comparison,std::string &reason);
   bool direct_floor_route(const PlannerResult &route);
@@ -348,6 +349,7 @@ class ExplorationController {
   void run_blocker_recovery(double current);
   void run_scan_escape(double current);
   bool delegate_local_recovery(double current);
+  bool dispatch_local_recovery(const PctRecoveryAction &action);
   void recover_blocked_ascent(const PctFrontier &forward={});
 
   bool refresh_exploration_height();
@@ -362,7 +364,15 @@ class ExplorationController {
   bool skipping_start_floor() const;
   void dispatch_ascent_targets(bool can_send,
       const char *waiting_state="pct_waiting_for_ascent");
-  enum class FrontierMode { floor, cross_layer, floor_ascent };
+  bool try_ascent_platform_observation();
+  struct AscentObserverSearch {
+    XY band;Point anchor;std::uint64_t geometry;bool pending=false;
+  };
+  std::optional<AscentObserverSearch> ascent_observer_search_;
+  // A bounded platform observation owns the existing floor identity until
+  // a genuine ascent is accepted. Estimated map slope is not a new platform.
+  std::optional<XY> ascent_observer_floor_;
+  enum class FrontierMode { floor, cross_layer, floor_ascent, platform_observation };
   FrontierSelection select_exploration_target(std::optional<XY> platform, FrontierMode mode,
       std::optional<double> minimum_frontier_height=std::nullopt);
   void run_pct_cycle(double current);
@@ -382,7 +392,7 @@ class ExplorationController {
   void publish_coverage_grid(const std::unordered_map<Cell, int, CellHash> &grid);
   void sample_support_height(const nav_msgs::msg::Odometry &msg,double q_norm);
   bool read_occupancy_points(const sensor_msgs::msg::PointCloud2 &msg,
-      std::vector<XY> &output, std::vector<Point> *nearby=nullptr);
+      std::vector<XY> &output, std::vector<Point> *nearby=nullptr, double raw_resolution=0.);
   bool scan_start_inflated(const Point &base,double heading) const;
   bool planner_occupancy_fresh(double current) const;
   bool planner_blocks(const XY &xy) const;

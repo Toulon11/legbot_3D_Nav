@@ -828,7 +828,8 @@ void ExplorationController::run_blocker_recovery(double current) {
   }
   const bool can_move=planner_occupancy_fresh(current) && raw_occupancy_wall_>0. &&
       current-raw_occupancy_wall_<=options_.occupancy_timeout_ &&
-      output_.recovery_reverse_subscribers()>0;
+      (output_.recovery_reverse_subscribers()>0 ||
+       (output_.recovery_goal_ready && output_.recovery_goal_ready()));
   const auto stance_clear=[&](const Point &p) {
     return !scan_start_inflated(p,constraints.ascent.value_or(*base_yaw_));
   };
@@ -866,9 +867,14 @@ void ExplorationController::run_blocker_recovery(double current) {
   }
   if(action->kind==Kind::scan) {start_scan(*action);return;}
   if(output_.recovery_goal_ready && output_.recovery_goal_ready()) {
-    // A deployed local owner supersedes the old outer movement loop. When
-    // no safe final destination was admitted above, only in-place evidence
-    // acquisition remains legal; do not resurrect PCT-selected side steps.
+    // Evidence recovery chose a checked observer/approach. The local backend
+    // still owns its route and any escape manoeuvres; retain this task so
+    // arrival is followed by the requested observation, not a fresh recovery.
+    task.motion_start=*base_;task.motion_yaw=*base_yaw_;
+    task.motion_height_band=constraints.height_band;
+    auto destination=*action;
+    if(!task.unsafe_start && !task.blockers.empty())destination.targeted=true;
+    if(dispatch_local_recovery(destination))return;
     finish_blocker_recovery("local_recovery_no_safe_destination");return;
   }
   task.action=action;
@@ -895,6 +901,14 @@ bool ExplorationController::delegate_local_recovery(double current) {
   auto &task=*recovery_.blocker_recovery_;
   if(task.local_goal_delegated) {
     if(task.stopped_pose) {
+      if(task.action && task.action->targeted) {
+        // Reaching an observer is not proof that its missing map cells were
+        // measured. Rejoin the existing fresh-map, stop-check and scan phase
+        // with the same blockers and failed-view history.
+        task.local_goal_delegated=false;
+        report("local_recovery_observer_reached","verify_stop_then_observe");
+        return false;
+      }
       // Final backend receipt is for the original safe destination, never an
       // intermediate side step. Ordinary observation remains a separate task.
       recovery_.save_attempts(*task.stopped_pose,std::move(task.planner));
@@ -920,6 +934,10 @@ bool ExplorationController::delegate_local_recovery(double current) {
   auto targets=task.goal.observations;
   if(targets.empty() && navigation_goal_)targets=navigation_goal_->target.observations;
   if(targets.empty()) {
+    // No navigation endpoint and a safe origin means this is an evidence
+    // task. Arbitrary nearby safe points neither observe its gap nor settle
+    // it; let the observer planner select the destination below instead.
+    if(!task.unsafe_start)return false;
     targets=shared_layer_->pct->recovery_targets(shared_layer_->current_version.load(),*base_);
   }
   std::optional<Point> selected;
@@ -931,7 +949,13 @@ bool ExplorationController::delegate_local_recovery(double current) {
     if(safe.ready){selected=target;break;}
   }
   if(!selected)return false; // No safe destination: retain observation-only evidence acquisition.
-  const auto target=*selected;
+  return dispatch_local_recovery({PctRecoveryAction::Kind::delegate,*selected,{},*base_yaw_});
+}
+
+bool ExplorationController::dispatch_local_recovery(const PctRecoveryAction &action) {
+  if(!recovery_.blocker_recovery_ || !base_ || !base_yaw_)return false;
+  auto &task=*recovery_.blocker_recovery_;
+  const auto target=action.position;
   PlannerResult plan;plan.kind=PlannerKind::recovery_layer;plan.source="recovery_local_goal";
   plan.reason="ok";plan.backend_metadata="{\"route_validated\":false,\"owner\":\"local_backend\",\"goal_only\":true}";
   auto &goal=plan.goal;goal.goal_id=++goal_id_;goal.attempt_id=++planning_attempt_id_;
@@ -942,7 +966,9 @@ bool ExplorationController::delegate_local_recovery(double current) {
   plan.route.points={goal.observation};plan.waypoints={goal.observation};plan.xyz={target};
   if(!path_processor_.load(goal,plan,true))return false;
   task.local_goal_delegated=true;
-  task.action=PctRecoveryAction{PctRecoveryAction::Kind::delegate,target,{},*base_yaw_};
+  // The backend receives a destination only, even if evidence search chose
+  // a short reposition; it decides its own spline/escape implementation.
+  task.action=action;task.action->kind=PctRecoveryAction::Kind::delegate;
   task.stopped_pose.reset();task.replan=false;
   control_mode_=ExplorationMode::recovery;
   publish_target(goal.target,"backend_owned_recovery_goal");

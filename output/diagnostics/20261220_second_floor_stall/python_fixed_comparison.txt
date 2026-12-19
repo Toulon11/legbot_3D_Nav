@@ -1,0 +1,133 @@
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 0.647000 ms
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 1.162000 ms
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 3.401000 ms
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 0.054000 ms
+Diagonal heuristic is used
+start searching
+path not found
+, time elapsed: 0.045000 ms
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 0.007000 ms
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 0.454000 ms
+Diagonal heuristic is used
+start searching
+path not found
+, time elapsed: 0.085000 ms
+start searching
+path found, time elapsed: 0.125000 ms
+Diagonal heuristic is used
+Diagonal heuristic is used
+Diagonal heuristic is used
+Astar initialized, max_x: 31, max_y: 31, max_layers: 1, time elapsed: 0.010000 ms
+start searching
+path found, time elapsed: 0.143000 ms
+start searching
+path found, time elapsed: 0.362000 ms
+start searching
+path found, time elapsed: 0.212000 ms
+start searching
+path found, time elapsed: 0.501000 ms
+Diagonal heuristic is used
+start searching
+path not found
+, time elapsed: 0.119000 ms
+path is empty
+, convert to matrix failed
+start searching
+path not found
+, time elapsed: 0.099000 ms
+Diagonal heuristic is used
+Diagonal heuristic is used
+start searching
+path not found
+, time elapsed: 0.981000 ms
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 0.005000 ms
+Diagonal heuristic is used
+start searching
+path not found
+, time elapsed: 0.001000 ms
+start searching
+path not found
+, time elapsed: 0.001000 ms
+Diagonal heuristic is used
+start searching
+path is empty
+, convert to matrix failed
+start searching
+path found, time elapsed: 0.047000 ms
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 0.451000 ms
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 0.272000 ms
+start searching
+path found, time elapsed: 0.236000 ms
+Diagonal heuristic is used
+Diagonal heuristic is used
+Diagonal heuristic is used
+Diagonal heuristic is used
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 0.292000 ms
+start searching
+path found, time elapsed: 0.005000 ms
+Diagonal heuristic is used
+Diagonal heuristic is used
+Diagonal heuristic is used
+Diagonal heuristic is used
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 0.317000 ms
+Diagonal heuristic is used
+Diagonal heuristic is used
+........F.F...F....F............
+======================================================================
+FAIL: test_new_floor_preserves_old_gc_below_an_observed_underside (test_native_accessor.NativeAccessorTest.test_new_floor_preserves_old_gc_below_an_observed_underside)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/likai/legbot_3D_Nav/src/legbot_exploration/test/test_native_accessor.py", line 280, in test_new_floor_preserves_old_gc_below_an_observed_underside
+    self.assertAlmostEqual(read(5)[1],old_floor,places=5)
+AssertionError: -100.0 != 1.46 within 5 places (101.46 difference)
+
+======================================================================
+FAIL: test_platform_arrival_preserves_the_measured_tread_across_cut_boundary (test_native_accessor.NativeAccessorTest.test_platform_arrival_preserves_the_measured_tread_across_cut_boundary)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/likai/legbot_3D_Nav/src/legbot_exploration/test/test_native_accessor.py", line 197, in test_platform_arrival_preserves_the_measured_tread_across_cut_boundary
+    self.assertTrue(mapping.frontier_observed(4,(-1,0)),'confirmed tread boundary')
+AssertionError: False is not true : confirmed tread boundary
+
+======================================================================
+FAIL: test_route_can_use_a_measured_tread_above_its_riser (test_native_accessor.NativeAccessorTest.test_route_can_use_a_measured_tread_above_its_riser)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/likai/legbot_3D_Nav/src/legbot_exploration/test/test_native_accessor.py", line 228, in test_route_can_use_a_measured_tread_above_its_riser
+    self.assertIsNotNone(planner.plan((-.6,0.,-.002),(.6,0.,.1)))
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_export_uses_navigation_footprint_cost_and_preserves_wire_evidence_bits (test_navigation_cache.NavigationCacheTest.test_export_uses_navigation_footprint_cost_and_preserves_wire_evidence_bits)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/likai/legbot_3D_Nav/src/legbot_exploration/test/test_navigation_cache.py", line 37, in test_export_uses_navigation_footprint_cost_and_preserves_wire_evidence_bits
+    self.assertEqual(rows['cost'][at],50.)
+AssertionError: 0.0 != 50.0
+
+----------------------------------------------------------------------
+Ran 32 tests in 1.774s
+
+FAILED (failures=4)

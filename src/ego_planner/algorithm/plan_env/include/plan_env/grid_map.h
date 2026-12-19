@@ -15,6 +15,7 @@
 #include <deque>
 #include <optional>
 #include <unordered_set>
+#include <unordered_map>
 #include <visualization_msgs/msg/marker.hpp>
 
 #include <pcl/point_cloud.h>
@@ -209,6 +210,11 @@ private:
   legbot_tf::TransformListener tf_listener_;
   // Only occupied addresses and touched inflation are indexed; no dense map copy.
   std::unordered_set<int> cloud_obstacles_;
+  // Retained measured Z bounds; voxel addressing must not lift a tread into
+  // the body band. Bounds only grow until the occupied source is ray-cleared.
+  std::unordered_map<int,Eigen::Vector2d> cloud_hit_heights_;
+  void recordCloudHeight(int address, double z);
+  bool cloudHeightOverlap(int address, double lower, double upper) const;
   std::vector<int> cloud_inflated_;
   std::deque<std::pair<std::int64_t,Eigen::Vector3d>> cloud_origins_;
   std::int64_t last_cloud_stamp_ = 0;
@@ -339,7 +345,9 @@ inline void GridMap::setOccupancy(Eigen::Vector3d pos, double occ) {
   Eigen::Vector3i id;
   posToIndex(pos, id);
 
-  md_.occupancy_buffer_[toAddress(id)] = occ;
+  const int address=toAddress(id);
+  cloud_hit_heights_.erase(address); // Manual occupancy has no measured bounds.
+  md_.occupancy_buffer_[address] = occ;
 }
 
 inline int GridMap::getOccupancy(Eigen::Vector3d pos) {

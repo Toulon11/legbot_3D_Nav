@@ -36,6 +36,20 @@ Eigen::Vector3i GridMap::cloudIndex(int address) const {
   return {address/yz,(address%yz)/mp_.map_voxel_num_.z(),address%mp_.map_voxel_num_.z()};
 }
 
+void GridMap::recordCloudHeight(int address, double z) {
+  auto [it,inserted]=cloud_hit_heights_.try_emplace(address,z,z);
+  if(!inserted) {
+    it->second.x()=std::min(it->second.x(),z);
+    it->second.y()=std::max(it->second.y(),z);
+  }
+}
+
+bool GridMap::cloudHeightOverlap(int address,double lower,double upper) const {
+  const auto it=cloud_hit_heights_.find(address);
+  if(it==cloud_hit_heights_.end())return true; // No point evidence: conservative voxel.
+  return it->second.y()>=lower-1e-9 && it->second.x()<=upper+1e-9;
+}
+
 void GridMap::cloudOriginCallback(nav_msgs::msg::Odometry::ConstSharedPtr msg) {
   const auto stamp=cloudStamp(msg->header.stamp);
   const auto& p=msg->pose.pose.position;
@@ -72,7 +86,10 @@ void GridMap::integrateRetainedCloud(const sensor_msgs::msg::PointCloud2& msg,
         ((point-md_.camera_pos_).array()/mp_.robot_clearance_.array()).square().sum()<1.)continue;
     Eigen::Vector3i id;posToIndex(point,id);const int address=toAddress(id);
     endpoints.emplace(address,point);
-    if(((point-md_.camera_pos_).cwiseAbs().array()<mp_.local_update_range_.array()).all())hits.insert(address);
+    if(((point-md_.camera_pos_).cwiseAbs().array()<mp_.local_update_range_.array()).all()) {
+      recordCloudHeight(address,point.z());
+      hits.insert(address);
+    }
   }
   if(endpoints.empty())return; // Invalid/self-only frames are not fresh evidence.
   // Drop only geometry outside the rolling local window, never for age or
@@ -82,6 +99,7 @@ void GridMap::integrateRetainedCloud(const sensor_msgs::msg::PointCloud2& msg,
     if(((point-md_.camera_pos_).cwiseAbs().array()>
         (mp_.local_update_range_.array()+mp_.resolution_)).any()) {
       md_.occupancy_buffer_[*it]=mp_.clamp_min_log_-mp_.unknown_flag_;
+      cloud_hit_heights_.erase(*it);
       it=cloud_obstacles_.erase(it);
     } else ++it;
   }
@@ -121,7 +139,9 @@ void GridMap::integrateRetainedCloud(const sensor_msgs::msg::PointCloud2& msg,
   for(int address:misses)if(!hits.count(address)) {
     auto& value=md_.occupancy_buffer_[address];
     value=std::max(mp_.clamp_min_log_,value+mp_.prob_miss_log_);
-    if(value<=mp_.min_occupancy_log_) {cloud_obstacles_.erase(address);++removed;}
+    if(value<=mp_.min_occupancy_log_) {
+      cloud_obstacles_.erase(address);cloud_hit_heights_.erase(address);++removed;
+    }
   }
   // Rebuild all contributions, so clearing one obstacle cannot erase
   // inflation still supplied by a neighboring retained obstacle.

@@ -6,6 +6,33 @@ import time
 
 def install(mode):
     import os
+    cached_station_test=bool(os.environ.get('EXPLORATION_TEST_REJECT_CACHED_STATION'))
+    cached_geometry_test=bool(os.environ.get('EXPLORATION_TEST_REJECT_CACHED_GEOMETRY'))
+    if cached_geometry_test:
+        native_ready=OnlinePct.route_ready
+        def route_ready(self,buffer,version,start,path,floor=None,tolerance=.15):
+            failed=getattr(self,'_cached_geometry_pose',None)
+            if failed is not None and path and all(abs(a-b)<1e-6 for a,b in zip(failed,path[-1])):
+                self.route_validation_reason='edge_interior:missing_footprint:(0.1, 0.1, 0.32)'
+                print('TEST cached geometry rejected after planning',flush=True)
+                return False
+            return native_ready(self,buffer,version,start,path,floor,tolerance)
+        OnlinePct.route_ready=route_ready
+    if cached_station_test:
+        native_view=OnlinePct._floor_candidate_view
+        native_task=OnlinePct.observation_task
+        def same_failed(self,xyz):
+            pose=getattr(self,'_cached_failed_pose',None)
+            return pose is not None and all(abs(a-b)<1e-6 for a,b in zip(pose,xyz))
+        def candidate_view(self,version,cid,xyz,ground,yaw,require_visibility=False):
+            if same_failed(self,xyz):return dict(ready=False,reason='failed_observation_station',gain=0)
+            return native_view(self,version,cid,xyz,ground,yaw,require_visibility)
+        def observation_task(self,buffer,version,operation,cid,xyz,yaw=0.,half_angle=0.,blockers=None):
+            if operation=='floor_attempt' and same_failed(self,xyz):
+                return dict(ready=False,reason='failed_observation_station')
+            return native_task(self,buffer,version,operation,cid,xyz,yaw,half_angle,blockers)
+        OnlinePct._floor_candidate_view=candidate_view
+        OnlinePct.observation_task=observation_task
     reopen_test=bool(os.environ.get('EXPLORATION_TEST_OBSERVER_REOPEN'))
     if reopen_test:
         import copy
@@ -34,6 +61,16 @@ def install(mode):
                         sum(math.dist(a[:2],b[:2]) for a,b in zip(points,points[1:])))
                 upper=getattr(self,'_first_prediction_min',float('-inf'))+1.
                 if length<=upper+.001:
+                    if cached_geometry_test and not hasattr(self,'_cached_geometry_pose'):
+                        self._cached_geometry_pose=tuple(target)
+                        print('TEST planned station gets a changed edge certificate',flush=True)
+                        return answer
+                    if cached_geometry_test and tuple(target)==getattr(self,'_cached_geometry_pose',None):
+                        return answer
+                    if cached_station_test and not hasattr(self,'_cached_failed_pose'):
+                        self._cached_failed_pose=tuple(target)
+                        print('TEST cached station became unavailable after planning',flush=True)
+                        return answer
                     self._first_complete_ready=True
                     print('TEST first safe complete route ready length='+str(length)+' upper='+str(upper),flush=True)
             return answer

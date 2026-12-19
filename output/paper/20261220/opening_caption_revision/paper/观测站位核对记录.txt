@@ -1,0 +1,7 @@
+2026-11-30 D观测站位选择完整初稿落地
+按用户已审核的六部分初稿写入，保留大小圈说明及图，新增候选/遮挡/完整绕行图与失败分类表。
+只修改论文，没有修改机器人源码。
+对照：pct_frontier_observers.candidates/select/_safe_views；pct_observation.visible/floor_view；pct_observation_poses._stances/_arrival_area；route_orchestrator.route_effort；exploration_policy的有限跨簇比较；exploration_route_dispatch的完整路线优先分派。
+公式：2m范围内物理候选；R_use=R_view-e_xy-r/sqrt(2)；量程delta=e_xy+r/sqrt(2)；去重可见成员收益；完整路线水平弧长；ratio=L/max(.25,dE)且excess=L-dE，默认阈值2与1.5m；score=(1+L)/sqrt(clamp(gain,1,64))。最多3个不同簇，共用预算，保留长完整路线为后备，不声称全局最优。
+限制：可见收益是预计边界数量而非实测面积；遮挡使用实际射线高度；路径失败/超时/已知不安全分别记录；分段最大推进留给统一导航；已接受路线不因簇解决取消，运动安全例外保留。
+图件为概念示意，不代表实际实验站位或已验收路线；有收益相同假设，橙虚线仅为欧氏距离。

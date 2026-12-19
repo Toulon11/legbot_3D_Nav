@@ -700,11 +700,11 @@ class FrontierIndex:
         self.last_work['reopened_floor_clusters']=len(resumed)
 
     def floor_work_available(self, floor, selection_layer=None):
-        if getattr(self.map,'radar_frontier_layer',None) is not None:
-            selection_layer=self.map.radar_frontier_layer
+        # Ordinary-floor membership is defined by measured source heights,
+        # not by the storage cut containing the current robot. A flat floor
+        # can straddle a cut boundary without becoming two physical floors.
         for cluster in self.physical_tasks()[0].values():
             for key in cluster['members']:
-                if selection_layer is not None and key[0]!=selection_layer:continue
                 node=self.nodes[key]
                 if (abs(node.height-floor[0])<=floor[1] and
                         any(abs(source[2]-floor[0])<=floor[1] for source in node.sources) and
@@ -1313,7 +1313,8 @@ class FrontierIndex:
     def query(self, base=None, minimum_distance=0., window_size=None, query_budget=0., continuation=None,
               floor=None, stairs=(), evaluate_observers=True, fast=False, prune_disconnected=False,
               floor_selection=None, attempt_scope=None, max_attempts=2, ascent_limits=None,
-              ordinary_floor=True, review_remaining=None, selection_layer=None, excluded_clusters=(),nearby_review=False):
+              ordinary_floor=True, review_remaining=None, selection_layer=None, excluded_clusters=(),nearby_review=False,
+              platform_evidence=None, floor_identity=None,exclude_platform=None):
         began=time.monotonic()
         if getattr(self.map,'radar_frontier_layer',None) is not None:
             selection_layer=self.map.radar_frontier_layer
@@ -1323,6 +1324,8 @@ class FrontierIndex:
         seek_ascent=managed_cross and continuation is None
         bounded_floor=evaluate_observers and (managed_cross or (floor is not None and continuation is None))
         ordinary_floor=ordinary_floor and bounded_floor and not managed_cross
+        if floor is not None and continuation is None and not managed_cross:
+            selection_layer=None
         local_first=ordinary_floor and window_size is not None
         if nearby_review and (not local_first or floor_selection is None or query_budget<=0.):
             raise ValueError('nearby_review_requires_bounded_floor_query')
@@ -1331,10 +1334,11 @@ class FrontierIndex:
         small_limit=s.floor_failed_small_cluster_max_cells if ordinary_floor else 0
         bounded_review=ordinary_floor and review_enabled and review_remaining is not None
         connectivity_deadline=began+.08
-        task_scope=attempt_scope if managed_cross else floor
+        task_scope=attempt_scope if managed_cross else (floor_identity if floor_identity is not None else floor)
         floor_selection=floor_selection if bounded_floor else None
         prune_disconnected=prune_disconnected and bounded_floor and not managed_cross and base is not None
-        connectivity=self.map.floor_connectivity(floor) if prune_disconnected else self.map.connectivity
+        connectivity=(platform_evidence if platform_evidence is not None else
+                      self.map.floor_connectivity(floor) if prune_disconnected else self.map.connectivity)
         component=connectivity.component(self.map.indices(base)) if evaluate_observers and base is not None else None
         unreachable=0
         window=None
@@ -1382,7 +1386,8 @@ class FrontierIndex:
         if floor is not None:
             def belongs(key):
                 node=self.nodes[key]
-                return on_floor(node.height) and any(on_floor(src[2]) for src in node.sources)
+                return on_floor(node.height) and any(on_floor(src[2]) and
+                    (platform_evidence is None or platform_evidence.contains_source(src)) for src in node.sources)
             floor_members=belongs
         if seek_ascent:
             max_step,min_rise=ascent_limits
@@ -1393,7 +1398,9 @@ class FrontierIndex:
                 low=(band[0]+band[1]+1e-7 if band is not None else base[2]+min_rise)
                 high=math.inf
                 return (low-s.surface_noise_tolerance<=node.height<=high and
-                        any(low<=source[2]<=high for source in node.sources))
+                        any(low<=source[2]<=high and
+                            (exclude_platform is None or not exclude_platform.contains_source(source))
+                            for source in node.sources))
 
             floor_members=ascending_member
         elif managed_cross:
@@ -1722,7 +1729,8 @@ class FrontierIndex:
             if ascent_limits is not None:observer_options['ascent_limits']=ascent_limits
             if floor is not None:observer_options['floor']=floor
             observer_options['physical']=physical_entries[cid,failures]
-            if prune_disconnected:observer_options['connectivity']=connectivity
+            if prune_disconnected or platform_evidence is not None:
+                observer_options['connectivity']=connectivity
             if fast:observer_options['minimum_gain']=1
             if observer_started is None:
                 observer_started=time.monotonic()

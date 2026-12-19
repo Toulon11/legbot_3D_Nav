@@ -724,24 +724,7 @@ class FixedLayerMap:
                 changed.add(key)
         if staged is not None:
             self.columns.update(staged)
-        blocking_changed=False
-        for xy,previous in obstacle_changes.items():
-            self._obstacle_changes.setdefault(xy,previous)
-            tile=xy[0]//s.block_size,xy[1]//s.block_size
-            def cuts(intervals):
-                return {k for low,high in intervals for k in range(
-                    math.ceil((low-s.origin_z-1e-7)/s.slice_dh),
-                    math.floor((high-s.origin_z+1e-7)/s.slice_dh)+1)}
-            before,after=cuts(previous),cuts(self.columns[xy].obstacle_intervals)
-            for k in before-after:
-                cells=self._obstacle_tiles[k,*tile]
-                cells.remove(xy)
-                if not cells:del self._obstacle_tiles[k,*tile]
-            for k in after-before:self._obstacle_tiles.setdefault((k,*tile),set()).add(xy)
-            blocking_changed |= before!=after
-        if blocking_changed:
-            self._invalidate_auxiliary((k,*xy) for xy,old in obstacle_changes.items()
-                for k in cuts(old)^cuts(self.columns[xy].obstacle_intervals))
+        self._commit_obstacle_changes(obstacle_changes)
         self.export_dirty_columns.update(changed)
         self.integrated_serial += 1
         affected=self.surface_relations.invalidate(changed)
@@ -760,6 +743,27 @@ class FixedLayerMap:
         self.last_integration_time=now
         self.error=''
         return self.surface_records
+
+    def _commit_obstacle_changes(self, obstacle_changes):
+        s=self.settings
+        blocking_changed=False
+        for xy,previous in obstacle_changes.items():
+            self._obstacle_changes.setdefault(xy,previous)
+            tile=xy[0]//s.block_size,xy[1]//s.block_size
+            def cuts(intervals):
+                return {k for low,high in intervals for k in range(
+                    math.ceil((low-s.origin_z-1e-7)/s.slice_dh),
+                    math.floor((high-s.origin_z+1e-7)/s.slice_dh)+1)}
+            before,after=cuts(previous),cuts(self.columns[xy].obstacle_intervals)
+            for k in before-after:
+                cells=self._obstacle_tiles[k,*tile]
+                cells.remove(xy)
+                if not cells:del self._obstacle_tiles[k,*tile]
+            for k in after-before:self._obstacle_tiles.setdefault((k,*tile),set()).add(xy)
+            blocking_changed |= before!=after
+        if blocking_changed:
+            self._invalidate_auxiliary((k,*xy) for xy,old in obstacle_changes.items()
+                for k in cuts(old)^cuts(self.columns[xy].obstacle_intervals))
 
     def _remember_obstacles(self, column, heights):
         s=self.settings

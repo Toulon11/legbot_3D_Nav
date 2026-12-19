@@ -15,6 +15,7 @@ def generate_launch_description():
     actions.append(DeclareLaunchArgument('map_size_z', default_value='50.0'))
     actions.append(DeclareLaunchArgument('planning_horizon', default_value='2.5'))
     actions.append(DeclareLaunchArgument('trajectory_speed_timing', default_value='false'))
+    actions.append(DeclareLaunchArgument('standalone_preprocess_reference', default_value='true'))
     actions.append(DeclareLaunchArgument('max_vel', default_value='0.75'))
     actions.append(DeclareLaunchArgument('max_acc', default_value='0.5'))
     actions.append(DeclareLaunchArgument('collision_clearance', default_value='0.35'))
@@ -39,6 +40,7 @@ def generate_launch_description():
     actions.append(DeclareLaunchArgument('task_interface', default_value='false'))
     actions.append(Node(package='ego_planner', executable='traj_server', name='traj_server', output="screen",
         parameters=[config, geometry, {
+            'task_interface.enabled': ParameterValue(LaunchConfiguration('task_interface'), value_type=bool),
             'odometry_topic': ParameterValue(LaunchConfiguration('odom_topic'), value_type=str),
             'global_path_topic': ParameterValue(LaunchConfiguration('global_path_topic'), value_type=str),
             'traj_server.max_command_speed': ParameterValue(LaunchConfiguration('max_vel'), value_type=float),
@@ -68,6 +70,7 @@ def generate_launch_description():
             'grid_map.robot_clearance_z': ParameterValue(LaunchConfiguration('robot_clearance_z'), value_type=float),
             'grid_map.frame_id': ParameterValue(LaunchConfiguration('frame_id'), value_type=str),
             'manager.max_vel': ParameterValue(LaunchConfiguration('max_vel'), value_type=float),
+            'fsm.standalone_preprocess_reference': ParameterValue(LaunchConfiguration('standalone_preprocess_reference'), value_type=bool),
             'manager.max_acc': ParameterValue(LaunchConfiguration('max_acc'), value_type=float),
             'manager.planning_horizon': ParameterValue(LaunchConfiguration('planning_horizon'), value_type=float),
             'manager.trajectory_speed_timing': ParameterValue(LaunchConfiguration('trajectory_speed_timing'), value_type=bool),

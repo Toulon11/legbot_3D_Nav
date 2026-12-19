@@ -11,6 +11,7 @@ inline bool terminal_partial_frontier_failure(std::string_view reason) {
 }
 inline bool ordinary_frontier_policy(std::string_view policy) {
   return policy=="pct_frontier" || policy=="pct_frontier_fast" ||
-      policy=="pct_frontier_review" || policy=="pct_frontier_approach";
+      policy=="pct_frontier_review" || policy=="pct_frontier_approach" ||
+      policy=="pct_platform_observation";
 }
 }

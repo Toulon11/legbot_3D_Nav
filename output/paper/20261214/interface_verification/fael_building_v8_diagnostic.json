@@ -1,0 +1,32 @@
+{
+  "stage": "multi_floor_interface_diagnostic_only",
+  "formal_eligible": false,
+  "result": "log/fael_building_interface_v8_20261214_01/trial/results/20261214T153220Z_9ed2dc4e.json",
+  "termination": "baseline_native_finish",
+  "settlement": "failed",
+  "visited_floors": [
+    "floor_1"
+  ],
+  "evaluator_dropped_frames": 0,
+  "measurement_valid": false,
+  "evaluator_error": "final scoring: TimeoutExpired(['/home/likai/legbot_3D_Nav/.venv-jazzy/bin/python', '-m', 'legbot_exploration.voxel_geometry', '/home/likai/legbot_3D_Nav/src/legbot_exploration/result/.reference_cache/voxel_52a31e2cd61bf96bfaaf53d989c356031001d8b09f6b1f3abe13b16505730db2.npz', '/tmp/legbot_surface_score_o07faf16/points.npy', '/tmp/legbot_surface_score_o07faf16/result.json', '[0.05, 0.1, 0.2]'], 20.0)",
+  "native_events": [
+    {
+      "kind": "finished",
+      "wall": 1797262770.3611972,
+      "sim": 422.86,
+      "native": true
+    },
+    {
+      "kind": "native_complete_independently_stopped",
+      "wall": 1797262772.6469362,
+      "sim": 425.14000000000004,
+      "native_finish_sim": 422.86,
+      "stop_dwell_sim_seconds": 2.0,
+      "unpaired_clouds": 0,
+      "late_evidence": 0
+    }
+  ],
+  "native_end_evidence": "ros1.log: sim422.836 tour points detection finished, get 0 points to view, followed by native exploration process finished",
+  "limits": "No upstairs traversal verified. Source indicates planar sampling/execution limitations; this trial does not prove original FAEL cannot traverse floors. Geometry timeout invalidates whole 3D measurement; raw result unchanged."
+}

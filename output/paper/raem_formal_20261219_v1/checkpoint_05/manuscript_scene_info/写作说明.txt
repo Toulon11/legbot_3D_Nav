@@ -1,0 +1,3 @@
+v0.7。34页。第27页新增场景来源与结构特点，第28页表XII列明两个场景的尺寸、楼层高程及出生点，图14给出单层及四层静态分层布局。第30页表XIII保留40次统一量化对比。原始实验数据未改。
+布局图直接读取冻结实验资产的完整静态碰撞三角面，非在线覆盖图或可通行性证明；资产校验见experiments/formal/scene_layout_provenance.json。
+编译：latexmk -xelatex -interaction=nonstopmode -halt-on-error main.tex

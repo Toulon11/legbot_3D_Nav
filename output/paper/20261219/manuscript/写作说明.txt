@@ -1,0 +1,11 @@
+中文讨论稿 v0.4，2026-12-19，33页。
+
+第V节加入共同平台预实验。单层 ExplorationFlatCentered.sdf 和四层 BuildingCrossLayerTest.sdf 各比较本文方法、TARE、FAEL、HPHS，每方法3次，共24次有效测量。表XII给出均值、样本标准差及时间、路程、体积的极值，报告逐层达标与独立返航。表XIII列出本文方法的四层逐轮覆盖及返航，图14给出两个场景的RAEM式代表轮次曲线。旧单次流程验证及其规划耗时在第V节单列。
+
+数据来源为 output/paper/20261218/raem_preexperiments。experiments/raem 保存现行批次摘要、逐层及逐轮测量表、完整性审核和表格生成脚本。实验数据核对记录.json及编译验证.json为此前版本随稿保存的核对材料。现行预实验核对见 experiments/raem/preexperiment_integrity.json。
+
+在本目录复算与编译：
+python3 experiments/raem/export_rows.py
+latexmk -xelatex -interaction=nonstopmode -halt-on-error main.tex
+
+基线结果对应共同GO2/EGO平台的适配版本。原生早停与无进展失败保留在结果中。正式20次重复尚未开始。现稿另存于项目，2026-12-15的讨论稿保留。

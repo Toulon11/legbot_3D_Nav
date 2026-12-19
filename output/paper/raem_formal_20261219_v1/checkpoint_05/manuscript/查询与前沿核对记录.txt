@@ -1,0 +1,9 @@
+2026-11-30 C部分正文与图表核对
+仅修改论文，无机器人代码变化。
+正文：method_frontiers.tex，置于增量建图之后、观测站位之前。
+实现：interval_map.observed_at_height/_prepare_frontier_query/_query_frontier_updates/frontier_cell/frontier_cost；fixed_layer_map.frontier_height_compatible/ground_band_obstacle；pct_frontier_index.SliceFrontiers._summary/_boundaries/_qualified_boundary/update；pct_frontier_components。
+已确认：有序互斥区间二分定位；主雷达Z共享已知性；阻挡优先；来源中心T在0至20内而非完整足迹门限；未知侧八邻接、邻接明确障碍排除；辅助高度不写G；显示高度取来源中位数；纯水平八连接；端点事件与变化输入签名更新；簇分裂可能扩展检查。
+相对原讨论稿澄清：辅助区间目录使用有效U，无顶面C_clear参与已有区间边界判断时仍不是实测C，不借此建立新支撑。辅助容差为min(0.16m,step_max)。查询命中节点不等于运动或停车安全。
+图：query_and_frontiers.pdf/svg/png；中间示例的成员与两个连通簇按八邻域和障碍排除规则计算；不是实验数据，也不是存储块尺寸图。
+表：查询/前沿资格/后续验收8类情况。
+保留40篇唯一有序引用，不增加重复引用。

@@ -57,5 +57,20 @@
     "description": "customized simulation scenario",
     "asset_comparison_status": "RAEM source world/mesh unavailable in this audit; visual similarity insufficient"
   },
-  "dataset_status": "Public simulation mesh copy confirmed; standardized public benchmark dataset not established."
+  "dataset_status": "Public simulation mesh copy confirmed; standardized public benchmark dataset not established.",
+  "rechecked_date": "2026-12-14",
+  "gazebo_version": "8.15.0",
+  "ros_distribution": "jazzy",
+  "robot_upstream_lock": "docs/GO2_UPSTREAM_LOCK.json",
+  "spawn_ground_m": [
+    -6.75,
+    9.6,
+    0.0
+  ],
+  "spawn_yaw_radians": -1.5707963,
+  "ground_size_m": [
+    22,
+    23
+  ],
+  "physics_step_s": 0.001
 }

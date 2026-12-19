@@ -1,0 +1,27 @@
+{
+  "scope": "fixed_reference_first_floor_subset_timing_not_recovered_trial_score",
+  "reference": "src/legbot_exploration/result/.reference_cache/voxel_52a31e2cd61bf96bfaaf53d989c356031001d8b09f6b1f3abe13b16505730db2.npz",
+  "reference_samples": 1547965,
+  "reconstruction_samples": 506395,
+  "full_nearest_neighbor_wall_seconds": 24.02665724099643,
+  "bounded_nearest_neighbor_wall_seconds": 0.25438940100139007,
+  "threshold_match_masks_exactly_equal": true,
+  "end_to_end_geometry_wall_seconds": 1.729711045998556,
+  "geometry": {
+    "0.05": {
+      "precision": 1.0,
+      "recall": 0.3297225712467659,
+      "f1": 0.4959268623042377
+    },
+    "0.1": {
+      "precision": 1.0,
+      "recall": 0.33486028430875375,
+      "f1": 0.5017158548276959
+    },
+    "0.2": {
+      "precision": 1.0,
+      "recall": 0.34472484843003554,
+      "f1": 0.5127068914246677
+    }
+  }
+}

@@ -205,6 +205,9 @@ le::ExplorationSettings declare_exploration_settings(
   options.min_new_cells_ = static_cast<std::size_t>(recovery_min_new_cells);
   options.occupancy_timeout_ = node.declare_parameter<double>("planner_occupancy_timeout", 2.0);
   options.occupancy_height_tolerance_ = node.declare_parameter<double>("planner_occupancy_height_tolerance", 0.5);
+  options.raw_projection_resolution_=node.declare_parameter<double>("planner_raw_occupancy_body_resolution",0.);
+  if(!std::isfinite(options.raw_projection_resolution_) || options.raw_projection_resolution_<0.)
+    throw std::invalid_argument("invalid raw occupancy body resolution");
   options.require_planner_occupancy_ = node.declare_parameter<bool>("require_planner_occupancy", false);
   options.observation_only_ = node.declare_parameter<bool>("observation_only", true);
   options.bounds_relative_to_start_ = node.declare_parameter<bool>("bounds_relative_to_start", false);

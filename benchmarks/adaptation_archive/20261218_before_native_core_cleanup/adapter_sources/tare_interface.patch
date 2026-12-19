@@ -1,0 +1,286 @@
+--- a/include/utils/benchmark_sensor_model.hpp
++++ b/include/utils/benchmark_sensor_model.hpp
+@@ -0,0 +1,48 @@
++#pragma once
++#include <Eigen/Core>
++#include <Eigen/Geometry>
++#include <geometry_msgs/Pose.h>
++#include <sensor_msgs/PointCloud2.h>
++#include <sensor_msgs/point_cloud2_iterator.h>
++#include <cmath>
++
++// Frozen physical sensor calibration for the benchmark overlay. No terrain,
++// frontier, graph or tour policy is supplied by the benchmark.
++namespace tare_benchmark {
++inline Eigen::Vector3d robot = Eigen::Vector3d::Zero();
++inline double robot_yaw = 0.;
++inline Eigen::Matrix3d robot_rotation=Eigen::Matrix3d::Identity();
++inline Eigen::Vector3d measured_origin=Eigen::Vector3d::Zero();
++inline double heading(const Eigen::Vector3d& candidate) {
++  const auto d = candidate - robot;
++  return d.head<2>().norm() < .01 ? robot_yaw : std::atan2(d.y(), d.x());
++}
++inline Eigen::Vector3d origin(const Eigen::Vector3d& candidate) {
++  if((candidate-robot).norm()<.01)
++    return candidate+robot_rotation*Eigen::Vector3d(.15,0,.15);
++  const double a=heading(candidate);
++  return candidate + Eigen::Vector3d(.15*std::cos(a),.15*std::sin(a),.15);
++}
++inline bool visible(const Eigen::Vector3d& point,const Eigen::Vector3d& candidate) {
++  const Eigen::Vector3d diff=point-origin(candidate);
++  const double range=diff.norm();
++  if(!std::isfinite(range)||range<.7||range>4.)return false;
++  const Eigen::Matrix3d body=(candidate-robot).norm()<.01 ? robot_rotation :
++      Eigen::AngleAxisd(heading(candidate),Eigen::Vector3d::UnitZ()).toRotationMatrix();
++  const Eigen::Vector3d local=Eigen::AngleAxisd(-.7853981633974483,Eigen::Vector3d::UnitY()) *
++      (body.transpose()*diff);
++  const double elevation=std::atan2(local.z(),local.head<2>().norm());
++  return elevation>=-.12217304763960307 && elevation<=.9075712110370514;
++}
++inline void update(const geometry_msgs::Pose& pose) {
++  robot=Eigen::Vector3d(pose.position.x,pose.position.y,pose.position.z);
++  const auto& q=pose.orientation;
++  robot_rotation=Eigen::Quaterniond(q.w,q.x,q.y,q.z).normalized().toRotationMatrix();
++  robot_yaw=std::atan2(2*(q.w*q.z+q.x*q.y),1-2*(q.y*q.y+q.z*q.z));
++}
++inline void frame_origin(const sensor_msgs::PointCloud2& cloud) {
++  if(!cloud.width)return;
++  sensor_msgs::PointCloud2ConstIterator<float> x(cloud,"sensor_x"),y(cloud,"sensor_y"),z(cloud,"sensor_z");
++  measured_origin=Eigen::Vector3d(*x,*y,*z);
++}
++}
+--- a/include/lidar_model/lidar_model.h
++++ b/include/lidar_model/lidar_model.h
+@@ -21,6 +21,7 @@
+ #include <pcl/point_types.h>
+ 
+ #include <utils/misc_utils.h>
++#include <utils/benchmark_sensor_model.hpp>
+ 
+ namespace lidar_model_ns
+ {
+@@ -42,14 +43,18 @@
+   template <class PointType>
+   void UpdateCoverage(const PointType& point)
+   {
+-    double distance_to_point = misc_utils_ns::PointXYZDist<PointType, geometry_msgs::Point>(point, pose_.position);
++    const Eigen::Vector3d candidate(pose_.position.x,pose_.position.y,pose_.position.z);
++    if(!tare_benchmark::visible(Eigen::Vector3d(point.x,point.y,point.z),candidate))
++      return;
++    const auto sensor=tare_benchmark::origin(candidate);
++    const double distance_to_point=(Eigen::Vector3d(point.x,point.y,point.z)-sensor).norm();
+ 
+     if (isZero(distance_to_point))
+       return;
+ 
+-    double dx = point.x - pose_.position.x;
+-    double dy = point.y - pose_.position.y;
+-    double dz = point.z - pose_.position.z;
++    double dx = point.x - sensor.x();
++    double dy = point.y - sensor.y();
++    double dz = point.z - sensor.z();
+ 
+     int horizontal_angle = GetHorizontalAngle(dx, dy);
+     int vertical_angle = GetVerticalAngle(dz, distance_to_point);
+@@ -90,14 +95,18 @@
+   template <class PointType>
+   bool CheckVisibility(const PointType& point, double occlusion_threshold) const
+   {
+-    double distance_to_point = misc_utils_ns::PointXYZDist<PointType, geometry_msgs::Point>(point, pose_.position);
++    const Eigen::Vector3d candidate(pose_.position.x,pose_.position.y,pose_.position.z);
++    if(!tare_benchmark::visible(Eigen::Vector3d(point.x,point.y,point.z),candidate))
++      return false;
++    const auto sensor=tare_benchmark::origin(candidate);
++    const double distance_to_point=(Eigen::Vector3d(point.x,point.y,point.z)-sensor).norm();
+ 
+     if (isZero(distance_to_point))
+       return false;
+ 
+-    double dx = point.x - pose_.position.x;
+-    double dy = point.y - pose_.position.y;
+-    double dz = point.z - pose_.position.z;
++    double dx = point.x - sensor.x();
++    double dy = point.y - sensor.y();
++    double dz = point.z - sensor.z();
+ 
+     int horizontal_angle = GetHorizontalAngle(dx, dy);
+     int vertical_angle = GetVerticalAngle(dz, distance_to_point);
+@@ -264,7 +273,7 @@
+   // Horizontal field-of-view in degrees
+   static const int kHorizontalFOV = 360;
+   // Vertical field-of-view in degrees
+-  static const int kVerticalFOV = 24;
++  static const int kVerticalFOV = 180;
+   // Horizontal resolution
+   static const int kHorizontalResolution = 2;
+   // Vertical resolution
+@@ -276,7 +285,7 @@
+   // Vertical angle offset, eg, angle [75, 105] -> indices [0, 30]
+   static const int kVerticalAngleOffset = -(90 - kVerticalFOV / 2);
+   // The distance that a ray can reach from the direction determined by the horizontal angle and vertical angle
+-  std::array<float, kHorizontalVoxelSize * kVerticalVoxelSize> covered_voxel_;
++  std::array<float, kHorizontalVoxelSize * kVerticalVoxelSize> covered_voxel_{};
+   // Whether a voxel is reset
+   std::array<bool, kHorizontalVoxelSize * kVerticalVoxelSize> reset_;
+   // Pose of the lidar model
+--- a/src/utils/misc_utils.cpp
++++ b/src/utils/misc_utils.cpp
+@@ -3,6 +3,7 @@
+ //
+ 
+ #include "../include/utils/misc_utils.h"
++#include <utils/benchmark_sensor_model.hpp>
+ #include <functional>
+ #include <queue>
+ 
+@@ -740,6 +741,8 @@
+ bool InFOVSimple(const Eigen::Vector3d& point_position, const Eigen::Vector3d& viewpoint_position,
+                  double vertical_fov_ratio, double range, double xy_dist_threshold, double z_diff_threshold, bool print)
+ {
++  return tare_benchmark::visible(point_position,viewpoint_position);
++
+   Eigen::Vector3d diff = point_position - viewpoint_position;
+   double xy_dist = sqrt(diff.x() * diff.x() + diff.y() * diff.y());
+   if (xy_dist < xy_dist_threshold && std::abs(diff.z()) < z_diff_threshold)
+--- a/src/viewpoint_manager/viewpoint_manager.cpp
++++ b/src/viewpoint_manager/viewpoint_manager.cpp
+@@ -63,7 +63,7 @@
+   kNeighborRange = misc_utils_ns::getParam<double>(nh, "kNeighborRange", 3.0);
+ 
+   kVerticalFOVRatio = tan(M_PI / 15);
+-  kDiffZMax = kSensorRange * kVerticalFOVRatio;
++  kDiffZMax = kSensorRange;
+   kInFovXYDistThreshold = 3 * (kCoveragePointCloudResolution / 2) / tan(M_PI / 15);
+   kInFovZDiffThreshold = 3 * kCoveragePointCloudResolution;
+ 
+@@ -723,6 +723,8 @@
+ 
+ bool ViewPointManager::InFOV(const Eigen::Vector3d& point_position, const Eigen::Vector3d& viewpoint_position)
+ {
++  return tare_benchmark::visible(point_position,viewpoint_position);
++
+   Eigen::Vector3d diff = point_position - viewpoint_position;
+   double xy_diff = sqrt(diff.x() * diff.x() + diff.y() * diff.y());
+   double z_diff = std::abs(diff.z());
+@@ -738,6 +740,8 @@
+ 
+ bool ViewPointManager::InFOVAndRange(const Eigen::Vector3d& point_position, const Eigen::Vector3d& viewpoint_position)
+ {
++  return tare_benchmark::visible(point_position,viewpoint_position);
++
+   Eigen::Vector3d diff = point_position - viewpoint_position;
+   double z_diff = std::abs(diff.z());
+   if (z_diff > vp_.kDiffZMax)
+--- a/src/planning_env/planning_env.cpp
++++ b/src/planning_env/planning_env.cpp
+@@ -275,7 +275,7 @@
+   double coverage_dilation_radius = viewpoint_manager->GetCoverageDilationRadius();
+   std::vector<int> covered_point_indices;
+   double vertical_fov_ratio = 0.3;  // bigger fov than viewpoints
+-  double diff_z_max = sensor_range * vertical_fov_ratio;
++  double diff_z_max = sensor_range;
+   double xy_dist_threshold = 3 * (parameters_.kSurfaceCloudDwzLeafSize / 2) / 0.3;
+   double z_diff_threshold = 3 * parameters_.kSurfaceCloudDwzLeafSize;
+   for (int i = 0; i < planner_cloud_->cloud_->points.size(); i++)
+--- a/src/sensor_coverage_planner/sensor_coverage_planner_ground.cpp
++++ b/src/sensor_coverage_planner/sensor_coverage_planner_ground.cpp
+@@ -261,6 +261,7 @@
+   tf::Matrix3x3(tf::Quaternion(geo_quat.x, geo_quat.y, geo_quat.z, geo_quat.w)).getRPY(roll, pitch, yaw);
+ 
+   pd_.robot_yaw_ = yaw;
++  tare_benchmark::update(state_estimation_msg->pose.pose);
+ 
+   if (state_estimation_msg->twist.twist.linear.x > 0.4)
+   {
+@@ -280,7 +281,16 @@
+     return;
+   }
+   pcl::PointCloud<pcl::PointXYZ>::Ptr registered_scan_tmp(new pcl::PointCloud<pcl::PointXYZ>());
+-  pcl::fromROSMsg(*registered_scan_msg, *registered_scan_tmp);
++  tare_benchmark::frame_origin(*registered_scan_msg);
++  pcl::PointCloud<pcl::PointXYZI> benchmark_frame, benchmark_free;
++  pcl::fromROSMsg(*registered_scan_msg,benchmark_frame);
++  for(const auto& point:benchmark_frame.points) {
++    if(point.intensity<0)benchmark_free.push_back(point);
++    else {pcl::PointXYZ hit;hit.x=point.x;hit.y=point.y;hit.z=point.z;registered_scan_tmp->push_back(hit);}
++  }
++  if(registered_scan_tmp->empty()) {
++    pd_.planning_env_->UpdateBenchmarkFree(benchmark_free);return;
++  }
+   if (registered_scan_tmp->points.empty())
+   {
+     return;
+@@ -293,6 +303,7 @@
+ 
+   pd_.planning_env_->UpdateRobotPosition(pd_.robot_position_);
+   pd_.planning_env_->UpdateRegisteredCloud<pcl::PointXYZI>(pd_.registered_cloud_->cloud_);
++  pd_.planning_env_->UpdateBenchmarkFree(benchmark_free);
+ 
+   registered_cloud_count_ = (registered_cloud_count_ + 1) % 5;
+   if (registered_cloud_count_ == 0)
+@@ -1165,7 +1176,7 @@
+     double r = sqrt(dx * dx + dy * dy);
+     double extend_dist =
+         lookahead_point_in_line_of_sight_ ? pp_.kExtendWayPointDistanceBig : pp_.kExtendWayPointDistanceSmall;
+-    if (r < extend_dist && pp_.kExtendWayPoint)
++    if (r > 1e-6 && r < extend_dist && pp_.kExtendWayPoint)
+     {
+       dx = dx / r * extend_dist;
+       dy = dy / r * extend_dist;
+@@ -1218,6 +1229,9 @@
+   std_msgs::Bool exploration_finished_msg;
+   exploration_finished_msg.data = exploration_finished_;
+   exploration_finish_pub_.publish(exploration_finished_msg);
++  static ros::Publisher benchmark_stopped_pub = ros::NodeHandle().advertise<std_msgs::Bool>("/benchmark/tare_stopped",1,true);
++  std_msgs::Bool benchmark_stopped; benchmark_stopped.data=stopped_;
++  benchmark_stopped_pub.publish(benchmark_stopped);
+ }
+ 
+ void SensorCoveragePlanner3D::PrintExplorationStatus(std::string status, bool clear_last_line)
+--- a/include/planning_env/planning_env.h
++++ b/include/planning_env/planning_env.h
+@@ -125,6 +125,9 @@
+     }
+     robot_position_update_ = true;
+   }
++  void UpdateBenchmarkFree(const pcl::PointCloud<pcl::PointXYZI>& cloud) {
++    rolling_occupancy_grid_->UpdateMeasuredFree(cloud,tare_benchmark::measured_origin);
++  }
+   template <class PCLPointType>
+   void UpdateRegisteredCloud(typename pcl::PointCloud<PCLPointType>::Ptr& cloud)
+   {
+@@ -138,7 +141,7 @@
+       if (parameters_.kUseFrontier)
+       {
+         rolling_occupancy_grid_->UpdateOccupancy<PCLPointType>(cloud);
+-        rolling_occupancy_grid_->RayTrace(robot_position_);
++        rolling_occupancy_grid_->RayTrace(tare_benchmark::measured_origin);
+         rolling_occupancy_grid_->GetVisualizationCloud(rolling_occupancy_grid_cloud_->cloud_);
+         // rolling_occupancy_grid_cloud_->Publish();
+       }
+--- a/include/rolling_occupancy_grid/rolling_occupancy_grid.h
++++ b/include/rolling_occupancy_grid/rolling_occupancy_grid.h
+@@ -67,6 +67,23 @@
+   void UpdateOccupancyStatus(const pcl::PointCloud<pcl::PointXYZI>::Ptr& cloud);
+   void RayTrace(const Eigen::Vector3d& origin, const Eigen::Vector3d& range);
+   void RayTrace(const Eigen::Vector3d& origin);
++  void UpdateMeasuredFree(const pcl::PointCloud<pcl::PointXYZI>& cloud,const Eigen::Vector3d& origin) {
++    if(!initialized_)return;
++    const Eigen::Vector3i start=occupancy_array_->Pos2Sub(origin);
++    if(!occupancy_array_->InRange(start))return;
++    for(const auto& point:cloud.points) {
++      Eigen::Vector3d diff=Eigen::Vector3d(point.x,point.y,point.z)-origin;
++      if(!std::isfinite(diff.norm())||diff.norm()<4.)continue;
++      const Eigen::Vector3i end=occupancy_array_->Pos2Sub(origin+diff.normalized()*4.);
++      if(!occupancy_array_->InRange(end))continue;
++      std::vector<Eigen::Vector3i> cells;RayTraceHelper(start,end,cells);
++      for(const auto& sub:cells) {
++        const int ind=rolling_grid_->GetArrayInd(occupancy_array_->Sub2Ind(sub));
++        if(occupancy_array_->GetCellValue(ind)==OCCUPIED)break;
++        occupancy_array_->SetCellValue(ind,FREE);
++      }
++    }
++  }
+   void RayTraceHelper(const Eigen::Vector3i& start_sub, const Eigen::Vector3i& end_sub,
+                       std::vector<Eigen::Vector3i>& cells);
+ 

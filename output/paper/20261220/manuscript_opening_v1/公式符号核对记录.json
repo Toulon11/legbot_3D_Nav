@@ -1,0 +1,373 @@
+{
+  "displayed_equations": 56,
+  "equations": [
+    {
+      "file": "method_astar.tex",
+      "label": "eq:astar_interval_state",
+      "formula": "n_{ij}^{k}=\\left(i,j,\\mathrm{id}_{G},G,U,T_{\\mathrm{nav}},\\sigma_{\\mathrm{nav}}\\right),\n\\label{eq:astar_interval_state}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_astar.tex",
+      "label": "eq:astar_physical_key",
+      "formula": "\\operatorname{Key}(n)=\\left(i,j,\\mathrm{id}_{G}\\right).\n\\label{eq:astar_physical_key}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_astar.tex",
+      "label": "eq:astar_node_admission",
+      "formula": "0\\le T_{\\mathrm{nav}}(n_b)\\le T_{\\mathrm{adm}},\n\\label{eq:astar_node_admission}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_astar.tex",
+      "label": "eq:navigation_support_step",
+      "formula": "|G_b-G_a|\\le h_{\\mathrm{step}},\n\\label{eq:navigation_support_step}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_astar.tex",
+      "label": "eq:navigation_shared_clearance",
+      "formula": "\\min(U_a,U_b)-\\max(G_a,G_b)\\ge h_{\\min}.\n\\label{eq:navigation_shared_clearance}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_astar.tex",
+      "label": "eq:astar_search_index",
+      "formula": "\\xi(n)=\\left(q_r(G_n),i_n,j_n\\right).\n\\label{eq:astar_search_index}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_astar.tex",
+      "label": "eq:navigation_astar_cost",
+      "formula": "\\begin{aligned}\ng(n_b)={}&g(n_a)+\\|\\xi(n_b)-\\xi(n_a)\\|_2\\\\\n&+\\lambda_T T_{\\mathrm{nav}}(n_b),\n\\end{aligned}\n\\label{eq:navigation_astar_cost}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_astar.tex",
+      "label": "eq:navigation_astar_priority",
+      "formula": "f(n)=g(n)+h(n,n_g).\n\\label{eq:navigation_astar_priority}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_astar.tex",
+      "label": "eq:astar_diagonal_heuristic",
+      "formula": "h=\\sqrt{3}\\,d_1+\\sqrt{2}\\,(d_2-d_1)+(d_3-d_2).\n\\label{eq:astar_diagonal_heuristic}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_costs.tex",
+      "label": "eq:clearance_cost",
+      "formula": "c_{\\mathrm{clr}}(n)=\n\\begin{cases}\n50, & h(n)<h_{\\min},\\\\\n20\\max\\{0,h_{\\mathrm{des}}-h(n)\\}, & h(n)\\ge h_{\\min}.\n\\end{cases}\n\\label{eq:clearance_cost}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_costs.tex",
+      "label": "eq:terrain_height_features",
+      "formula": "\\begin{aligned}\nq&=\\delta_x^2+\\delta_y^2,\\quad m=\\max(\\delta_x^2,\\delta_y^2),\\\\\nS&=(1.2r s_{\\max})^2,\n\\end{aligned}\n\\label{eq:terrain_height_features}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_costs.tex",
+      "label": "eq:terrain_relief_cost",
+      "formula": "c_{\\mathrm{rel}}(n)=\n\\begin{cases}\n15q/S, & q\\le S,\\\\\n20m/h_{\\mathrm{step}}^2,\n & \\substack{q>S,\\ m\\le h_{\\mathrm{step}}^2,\\\\N_f\\ge N_{\\mathrm{req}}},\\\\\n50, & \\text{其余已完成地形判断的情况}.\n\\end{cases}\n\\label{eq:terrain_relief_cost}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_costs.tex",
+      "label": "eq:base_terrain_cost",
+      "formula": "T(n)=c_{\\mathrm{clr}}(n)+c_{\\mathrm{rel}}(n).\n\\label{eq:base_terrain_cost}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_costs.tex",
+      "label": "eq:inflated_terrain_cost",
+      "formula": "\\begin{aligned}\nw(d)=\\operatorname{clip}\n\\left(1-\\frac{d-R}{\\epsilon_s+r},0,1\\right),\\\\\n\\widetilde T(n)=\\max_{u\\in\\mathcal B(n)}\n\\{w(d_{nu})T(u)\\}.\n\\end{aligned}\n\\label{eq:inflated_terrain_cost}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_costs.tex",
+      "label": "eq:stop_disk_radius",
+      "formula": "R_{\\mathrm{stop}}=R+\\epsilon_s+e_{xy}.\n\\label{eq:stop_disk_radius}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_frontiers.tex",
+      "label": "eq:radar_query_height",
+      "formula": "z_q(t)=\\big[\\mathbf p_L^W(t)\\big]_z.\n\\label{eq:radar_query_height}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_frontiers.tex",
+      "label": "eq:shared_height_query",
+      "formula": "Q_t(c_{ij})=\n\\begin{cases}\n\\mathrm B, & z_q(t)\\in\\mathcal B_{ij},\\\\\nn_{ij}^{k}, & z_q(t)\\in I_{ij}^{k}\\text{且无占据冲突},\\\\\n\\mathrm U, & \\text{其余情况}.\n\\end{cases}\n\\label{eq:shared_height_query}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_frontiers.tex",
+      "label": "eq:unknown_side_frontier",
+      "formula": "\\mathcal F_t=\\left\\{c\\ \\middle|\\\n\\begin{aligned}\n&Q_t(c)=\\mathrm U,\\\\\n&\\exists v\\in\\mathcal S_t(c):A_t(c,v)=1,\\\\\n&\\forall w\\in\\mathcal N_8(c),\\ b_t(w)=0\n\\end{aligned}\\right\\},\n\\label{eq:unknown_side_frontier}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_frontiers.tex",
+      "label": "eq:frontier_auxiliary_height",
+      "formula": "|H_{\\mathrm{aux}}(c;v)-G_v|\\le h_{\\mathrm{aux}},\n\\label{eq:frontier_auxiliary_height}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_frontiers.tex",
+      "label": "eq:frontier_display_height",
+      "formula": "z_f(c)=\\operatorname{median}\n\\{G_v\\mid v\\in\\mathcal S_t(c),\\ A_t(c,v)=1\\}.\n\\label{eq:frontier_display_height}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_frontiers.tex",
+      "label": "eq:frontier_connected_components",
+      "formula": "\\mathcal K_t=\\operatorname{CC}_8(\\mathcal F_t).\n\\label{eq:frontier_connected_components}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_frontiers.tex",
+      "label": "eq:query_endpoint_events",
+      "formula": "\\begin{aligned}\nz_-&=\\min(z_q(t-1),z_q(t)),\\\\\nz_+&=\\max(z_q(t-1),z_q(t)),\\qquad J_t=[z_-,z_+],\\\\\n\\Delta\\mathcal C_q&=\\bigcup_{\\xi\\in\\mathcal H_t\\cap J_t}\n\\operatorname{Owners}(\\xi).\n\\end{aligned}\n\\label{eq:query_endpoint_events}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:column_assignment",
+      "formula": "\\begin{aligned}\ni&=\\left\\lfloor\\frac{x-x_0}{r}+\\frac12\\right\\rfloor,\\\\\nj&=\\left\\lfloor\\frac{y-y_0}{r}+\\frac12\\right\\rfloor.\n\\end{aligned}\n\\label{eq:column_assignment}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:ordered_occupied_intervals",
+      "formula": "\\begin{aligned}\n\\mathcal O_{ij}&=\\{[a_1,b_1],\\ldots,[a_m,b_m]\\},\\\\\na_\\ell&\\le b_\\ell<a_{\\ell+1}.\n\\end{aligned}\n\\label{eq:ordered_occupied_intervals}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:wall_continuity_merge",
+      "formula": "a'-b<\\tau_z,\n\\label{eq:wall_continuity_merge}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:wall_gap_clearance",
+      "formula": "d_\\ell=a_{\\ell+1}-b_\\ell.\n\\label{eq:wall_gap_clearance}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:low_clearance_intervals",
+      "formula": "\\mathcal L_{ij}=\\bigcup_{\\ell:\\,0<d_\\ell<h_{\\min}}\n(b_\\ell,a_{\\ell+1}),\n\\label{eq:low_clearance_intervals}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:candidate_high_pass_intervals",
+      "formula": "\\widetilde{\\mathcal I}_{ij}=\n\\{(b_\\ell,a_{\\ell+1})\\mid d_\\ell\\ge h_{\\min}\\}.\n\\label{eq:candidate_high_pass_intervals}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:candidate_gap",
+      "formula": "\\widetilde I_{ij}^{\\ell}=(b_\\ell,a_{\\ell+1}),\\qquad\nG=b_\\ell,\\quad C=a_{\\ell+1}.\n\\label{eq:candidate_gap}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:direct_support_source",
+      "formula": "z_s>z_p,\\qquad |z_p-G|\\le\\varepsilon_G,\n\\label{eq:direct_support_source}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:support_provenance",
+      "formula": "\\chi_G=\\chi_{\\mathrm{direct}}\\lor\\chi_{\\mathrm{history}}.\n\\label{eq:support_provenance}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:finite_gap_admission",
+      "formula": "C-G\\ge h_{\\min},\n\\label{eq:finite_gap_admission}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:ray_clearance_connection",
+      "formula": "\\alpha\\le G+\\varepsilon_v,\\qquad \\beta>G,\n\\label{eq:ray_clearance_connection}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:ray_clearance_cap",
+      "formula": "C_{\\mathrm{clear}}=\\min(\\beta,G+H_{\\mathrm{share}}).\n\\label{eq:ray_clearance_cap}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:open_gap_admission",
+      "formula": "C_{\\mathrm{clear}}-G\\ge h_{\\min}.\n\\label{eq:open_gap_admission}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:node_signature",
+      "formula": "\\sigma(I)=(G,C^{\\dagger},U,\\iota,\\mu),\n\\label{eq:node_signature}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:passage_split",
+      "formula": "I_{2a}=(b_2,a_*),\\qquad I_{2b}=(b_*,a_3).\n\\label{eq:passage_split}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_mapping.tex",
+      "label": "eq:local_dependency_update",
+      "formula": "\\mathcal D_t=\\operatorname{Dep}\n(\\Delta\\mathcal N_t,\\Delta\\mathcal O_t,\\Delta\\mathcal E_t),\n\\label{eq:local_dependency_update}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_navigation.tex",
+      "label": "eq:maximum_progress_remaining",
+      "formula": "d_g(n)=\\sqrt{(x_n-x_g)^2+(y_n-y_g)^2+(G_n-G_g)^2}.\n\\label{eq:maximum_progress_remaining}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_navigation.tex",
+      "label": "eq:maximum_progress_selection",
+      "formula": "n^\\star=\\operatorname*{arg\\,min}_{n\\in\\mathcal A_B} d_g(n),\n\\qquad \\mathcal A_B\\subseteq\\mathcal R_B.\n\\label{eq:maximum_progress_selection}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_observation.tex",
+      "label": "eq:observer_candidate_set",
+      "formula": "\\mathcal V(\\mathcal K)=\\left\\{\\mathbf v\\ \\middle|\\\n\\begin{aligned}\n&\\mathbf v\\text{具有已确认支撑及合格通行状态},\\\\\n&\\min_{\\mathbf f\\in\\overline{\\mathcal K}}\n\\|\\mathbf v_{xy}-\\mathbf f_{xy}\\|\\le R_{\\mathrm{view}}\n\\end{aligned}\\right\\}.\n\\label{eq:observer_candidate_set}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_observation.tex",
+      "label": "eq:observer_range_reserve",
+      "formula": "R_{\\mathrm{use}}=\\max\\left(0,R_{\\mathrm{view}}-e_{xy}-\\frac{r}{\\sqrt2}\\right).\n\\label{eq:observer_range_reserve}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_observation.tex",
+      "label": "eq:dual_disk_radii",
+      "formula": "\\begin{aligned}\nR_{\\mathrm{obs}}&=\\max(R+\\epsilon_s,d_{\\min})+e_{xy},\\\\\n\\mathcal D_a(\\mathbf v)&=\\{c:\\ c\\cap B(\\mathbf v_{xy},R_a)\\ne\\varnothing\\}.\n\\end{aligned}\n\\label{eq:dual_disk_radii}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_observation.tex",
+      "label": "eq:observer_sensor_range",
+      "formula": "\\begin{aligned}\n\\delta_d&=e_{xy}+r/\\sqrt2,\\\\\nd_{\\min}+\\delta_d&\\le d_L\\le d_{\\max}-\\delta_d.\n\\end{aligned}\n\\label{eq:observer_sensor_range}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_observation.tex",
+      "label": "eq:observer_visible_gain",
+      "formula": "g(\\mathbf v,\\psi)=\\sum_{\\mathbf f\\in\\overline{\\mathcal K}}\n\\chi_{\\mathrm{vis}}(\\mathbf v,\\psi,\\mathbf f).\n\\label{eq:observer_visible_gain}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_observation.tex",
+      "label": "eq:observer_route_length",
+      "formula": "L(\\mathcal P)=\\sum_{i=0}^{N-1}\n\\|\\mathbf p_{i+1,xy}-\\mathbf p_{i,xy}\\|.\n\\label{eq:observer_route_length}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_observation.tex",
+      "label": "eq:observer_detour_metrics",
+      "formula": "\\rho=\\frac{L}{\\max(d_E,\\varepsilon_d)},\\qquad\n\\Delta L=L-d_E.\n\\label{eq:observer_detour_metrics}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_observation.tex",
+      "label": "eq:observer_detour_trigger",
+      "formula": "\\rho>\\rho_{\\max}\\quad\\land\\quad\n\\Delta L>\\Delta L_{\\max}.\n\\label{eq:observer_detour_trigger}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_observation.tex",
+      "label": "eq:observer_route_score",
+      "formula": "J(\\mathcal P,\\mathbf v,\\psi)=\n\\frac{\\ell_0+L(\\mathcal P)}\n{\\sqrt{\\operatorname{clip}(g(\\mathbf v,\\psi),1,g_{\\max})}}.\n\\label{eq:observer_route_score}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_storage.tex",
+      "label": "eq:physical_storage_address",
+      "formula": "s(n)=\\left\\lfloor\\frac{G(n)-z_0}{\\Delta z}\\right\\rfloor+1.\n\\label{eq:physical_storage_address}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_storage.tex",
+      "label": "eq:sparse_block_address",
+      "formula": "\\begin{aligned}\nb_x&=\\lfloor i/B\\rfloor,\\qquad b_y=\\lfloor j/B\\rfloor,\\\\\n\\hat i&=i-Bb_x,\\qquad \\hat j=j-Bb_y.\n\\end{aligned}\n\\label{eq:sparse_block_address}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_surface_statistics.tex",
+      "label": "eq:welford_surface_mean",
+      "formula": "\\begin{aligned}\nN'&=N+1,\\qquad \\delta=z-\\bar z_N,\\\\\n\\bar z_{N'}&=\\bar z_N+\\delta/N',\\\\\n\\ell'&=\\min(\\ell,z),\\qquad u'=\\max(u,z).\n\\end{aligned}\n\\label{eq:welford_surface_mean}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "method_surface_statistics.tex",
+      "label": "eq:surface_full_span_gate",
+      "formula": "\\max(u,z)-\\min(\\ell,z)\\le\\varepsilon_G.\n\\label{eq:surface_full_span_gate}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "problem_definition.tex",
+      "label": "eq:reference_path_definition",
+      "formula": "\\begin{aligned}\n\\mathcal{P}_t &= (\\mathbf{p}_0,\\mathbf{p}_1,\\ldots,\\mathbf{p}_N),\\\\\n\\mathbf{p}_0 &= \\mathbf{p}_t,\\qquad \\mathbf{p}_N=\\mathbf{v}.\n\\end{aligned}\n\\label{eq:reference_path_definition}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "problem_definition.tex",
+      "label": "eq:effective_upper_bound",
+      "formula": "U_{ij}^{k}=\n\\begin{cases}\nC_{ij}^{k}, & \\text{实测顶面可用时},\\\\\nC_{\\mathrm{clear},ij}^{k}, & \\text{满足无顶面回波例外条件时}.\n\\end{cases}\n\\label{eq:effective_upper_bound}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    },
+    {
+      "file": "problem_definition.tex",
+      "label": "eq:interval_node_height",
+      "formula": "\\begin{aligned}\nI_{ij}^{k} &= (G_{ij}^{k},U_{ij}^{k}),\\\\\nz_{ij}^{k} &= \\frac{G_{ij}^{k}+U_{ij}^{k}}{2}.\n\\end{aligned}\n\\label{eq:interval_node_height}",
+      "definitions": "已人工核对：公式前后或主要符号表给出变量、下标、算子及限定范围。"
+    }
+  ],
+  "citations_unique_and_ordered": 40,
+  "contributions": 4,
+  "operators_explained": [
+    "CC_8",
+    "median",
+    "clip",
+    "Owners",
+    "Dep",
+    "Key",
+    "arg min",
+    "trunc",
+    "floor",
+    "norm",
+    "min/max",
+    "union/intersection",
+    "logical quantifiers"
+  ],
+  "date": "2026-11-30",
+  "cc8_equation_page": 17,
+  "source_sha256": {
+    "method_frontiers.tex": "9dd155c10e6d19547c6f8c7d0c9b01dfe32d95d4ce4eb1164cdfcc4fffac9717",
+    "method_astar.tex": "38744106e557b7435e5db53ad2cf8461be97627ca6f57938031484f3512fc631",
+    "abstract.tex": "f1146c03ed3f0a60d5b894bc1acc9a0ab201bdc58dcc64b902d3820bdad669a0",
+    "introduction.tex": "65c4c72577e9e1dac464d7833e67b9f8f9aa68d5d27c646a2d9c3e20e23133f5",
+    "method_surface_statistics.tex": "76b8f7726bc88a8224ada39141b67ed37e5204de36bccb5b26775297d1e07877",
+    "method_observation.tex": "421825dd7b0bbcdb1abdbfeb84671308079d44d0b3b020d19186bd904dcfcebf",
+    "method_mapping.tex": "2e29398f077ac8a38355be4f119e8f7ba7f869495301910679aff3df41b9cd01",
+    "problem_definition.tex": "c341669e8692e83c79a2f78892fd2698b074a1c88cecbf1251a21e41417a071b",
+    "method_costs.tex": "6b3ea626c463ed6218d548db232e72e8a77ff26388daeee766b18f18784129fc",
+    "method_navigation.tex": "4ef9cd2ee34ff846ac9902fc62a28ecb602932a5a0afdb87b77ba947ec1e9c69",
+    "method_storage.tex": "9174e0f91d7cbccfc425940d994634c9e98ab80e2463e07ca26bb58d8a5673a4"
+  }
+}

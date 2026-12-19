@@ -232,8 +232,12 @@ class Gateway(Node):
     def on_goal(self,m):
         identity=stamp(m.target.header.stamp)
         if identity<=self.last_goal:return
-        if self.obs or self.active or self.motion or self.aux or time.monotonic()<self.stop_until:
+        if self.obs or self.active or self.motion or self.aux:
             self.fail(identity,'ego_task_busy');return
+        # The prior task has already released ownership and published zero.
+        # Admit planning during its short zero-command dwell; execution still
+        # waits for stop_until in tick. Rejecting here can race the upstream
+        # completion callback and strand an otherwise valid next goal.
         self.last_goal=identity
         if not m.has_xy_tolerance or not self.valid_tolerance(m.xy_tolerance):
             self.fail(identity,'ego_missing_or_invalid_task_tolerance');return
@@ -252,6 +256,7 @@ class Gateway(Node):
         while len(self.goal_tolerances)>32:self.goal_tolerances.popitem(last=False)
         self.active=(m,time.monotonic());self.nav_ready=False;self.raw_at=0.
         self.planned_at=None;self.execution_started=None
+        self.navigation_pose_pause_at=None;self.navigation_resume_after=0.
         self.progress_anchor=self.position();self.progress_yaw=yaw(self.odom.pose.pose.orientation);self.progress_at=time.monotonic();self.translation_at=self.progress_at
         self.get_logger().info('EGO task admitted id=%d target=(%.3f,%.3f,%.3f) tolerance=%s execution_watchdog=progress_only'%(
             identity,m.target.pose.position.x,m.target.pose.position.y,m.target.pose.position.z,
@@ -290,6 +295,7 @@ class Gateway(Node):
             self.cancel.publish(String(data=identity));self.navigation_released.publish(String(data=identity))
         self.active=None;self.nav_ready=False;self.raw=Twist();self.stop_until=time.monotonic()+.15
         self.planned_at=None;self.execution_started=None
+        self.navigation_pose_pause_at=None;self.navigation_resume_after=0.
         self.plan.publish(Bool(data=False));self.task.publish(Bool(data=False));self.cmd.publish(Twist())
         self.last_command=Twist()
 
@@ -620,20 +626,32 @@ class Gateway(Node):
             identity=stamp(self.active[0].target.header.stamp)
             authorized=not self.require_activation or self.activation==identity
             failure=None
-            if not self.fresh():failure='ego_execution_stale_pose'
-            elif not self.nav_ready:
+            pose_ready=self.fresh()
+            if not pose_ready:
+                if getattr(self,'navigation_pose_pause_at',None) is None:
+                    self.navigation_pose_pause_at=now
+                # Stale feedback always stops output, but a transient gap must
+                # not discard the PCT reference or cancel native local recovery.
+                if now-self.navigation_pose_pause_at>=self.progress_timeout:
+                    failure='ego_execution_stale_pose'
+            elif getattr(self,'navigation_pose_pause_at',None) is not None:
+                self.navigation_pose_pause_at=None
+                self.navigation_resume_after=now
+            if pose_ready and not self.nav_ready:
                 if now-self.active[1]>self.planning_timeout:failure='ego_planning_timeout'
-            elif self.execution_started is None:
-                if authorized and self.raw_at>=self.planned_at and now-self.raw_at<self.timeout:
+            elif pose_ready and self.execution_started is None:
+                if authorized and now>=getattr(self,'stop_until',0.) and self.raw_at>=self.planned_at and now-self.raw_at<self.timeout:
                     # Planning and mode acquisition cannot count as stalled
                     # motion. Replans do not reset this execution clock.
                     self.execution_started=now
                     self.progress_anchor=self.position();self.progress_yaw=yaw(self.odom.pose.pose.orientation)
                     self.progress_at=self.translation_at=now
                 elif now-self.planned_at>self.handoff_timeout:failure='ego_navigation_activation_timeout'
-            if failure is None and self.execution_started is not None:
+            if pose_ready and failure is None and self.execution_started is not None:
                 if not self.navigation_progress(now):failure='ego_execution_no_progress'
-                elif authorized and now-self.raw_at<self.timeout:out=self.raw
+                elif (authorized and now>=getattr(self,'stop_until',0.) and
+                      self.raw_at>=getattr(self,'navigation_resume_after',0.) and
+                      now-self.raw_at<self.timeout):out=self.raw
             if failure:
                 self.finish_nav();self.fail(identity,failure)
         elif self.obs:

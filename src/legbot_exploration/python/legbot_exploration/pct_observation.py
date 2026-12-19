@@ -233,7 +233,7 @@ class ObservationModel:
         for done in completed:
             if len(done)<5:continue  # Legacy XYZ records are handled by the position query.
             left,right=(-done[4],done[4]) if len(done)==5 else done[4:6]
-            if (left<=wrap(yaw-done[3])<=right and abs(point[2]-done[2])<=s.step_max and
+            if (left-1e-9<=wrap(yaw-done[3])<=right+1e-9 and abs(point[2]-done[2])<=s.step_max and
                 math.hypot(point[0]-done[0],point[1]-done[1])<=s.observation_revisit_radius):
                 return True
         return False
@@ -396,13 +396,31 @@ class ObservationModel:
             self._capture_floor_view(point,yaw)
         return True
 
+    def arm_scan(self, point):
+        """Baseline the requested views before the local owner starts turning.
+
+        Completion is recorded only by finish after a successful scan receipt;
+        fresh measured returns, not the requested heading, establish coverage.
+        """
+        if self.task is None:return False
+        center=self.task['yaw']
+        if not self.arm(point,center):return False
+        side=self.task.get('side_yaw')
+        if side is not None:
+            self.arm(point,side)
+            if self.task.get('floor_attempt') is not None:
+                self._capture_floor_view(point,[center,side])
+        return True
+
     def _capture_floor_view(self, point, yaw):
         m=self.map;index=m.frontier_index;s=m.settings
         task=self.task
         keys=[key for key in task['keys'] if key in index.nodes]
         targets=[(s.origin_x+key[1]*s.resolution,s.origin_y+key[2]*s.resolution,index.nodes[key].height)
                  for key in keys]
-        boundaries=[(key,index.nodes[key]) for key,visible in zip(keys,self.visible(point,yaw,targets)) if visible]
+        visible=np.zeros(len(targets),dtype=bool)
+        for heading in np.atleast_1d(yaw):visible |= self.visible(point,float(heading),targets)
+        boundaries=[(key,index.nodes[key]) for key,keep in zip(keys,visible) if keep]
         baseline={}
         for xy in {key[1:3] for key,_ in boundaries}:
             column=m.columns.get(xy)
@@ -456,7 +474,13 @@ class ObservationModel:
         index=self.map.frontier_index
         # Preserve the actual observation footprint and original frontier ownership.
         offsets=[wrap(v-yaw) for v in task.get('view_yaws',[yaw])]
-        field=self.map.settings.ground_lidar_horizontal_half_angle
+        s=self.map.settings
+        # These intervals suppress BODY headings, not sensor azimuths. A tilted
+        # sensor's vertical field rotates across the ground with the body, even
+        # when its horizontal field is 360 degrees. Only the headings actually
+        # executed belong to its completed interval; other headings must still
+        # pass the normal visibility, support and failed-station checks.
+        field=s.ground_lidar_horizontal_half_angle if abs(s.ground_lidar_pitch)<1e-9 else 0.
         left,right=(max(-math.pi,min(offsets)-field),min(math.pi,max(offsets)+field))
         if half_angle>=math.pi:left,right=-math.pi,math.pi
         record=(*map(float,point),float(yaw),left,right)

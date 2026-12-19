@@ -336,7 +336,8 @@ ExplorationController::FrontierSelection ExplorationController::select_distance_
     if(found==state.proposal_routes.end()) {bands.checked(id,std::nullopt);immediate.reset();continue;}
     auto route=state.routes[found->second];
     route.plan.goal.layer_version=shared_layer_->current_version.load();
-    if(dispatch_floor_route(route)) {
+    std::string rejection;
+    if(dispatch_floor_route(route,&rejection)) {
       const auto effort=route_effort(route.plan,actual_start,route.gain,options_.pct_detour_excess_);
       const bool deferred=state.observer_scope_deferred || !state.deferred_observers.empty();
       RCLCPP_INFO(logger_,"Distance band selected reason=%s converged=%s cluster=%llu proposal=%zu predicted=%.3f length=%.3f cells=%zu band=%zu upper=%.3f partial=%s clusters=%zu cached=%zu compute_ms=%.1f wait_ms=%.1f",
@@ -349,8 +350,35 @@ ExplorationController::FrontierSelection ExplorationController::select_distance_
       policy_.pct_global_fallback_=false;policy_.pct_failed_local_rounds_=0;
       return FrontierSelection::dispatched;
     }
-    // Changed evidence invalidates the cached route, not the whole cluster.
-    bands.retry(id);state.proposal_routes.erase(id);
+    // Changed evidence invalidates this route/stance, not the whole cluster.
+    // Repeating A* cannot make the same rejected connection safe. Persist the
+    // station's existing physical-evidence witness so version-only updates do
+    // not reselect it, while changed local geometry can reopen it normally.
+    const bool geometry_unavailable=rejection.rfind("route_geometry:",0)==0;
+    const bool station_unavailable=rejection=="failed_observation_station" ||
+        rejection=="no_visible_frontier" || rejection=="frontier_resolved" ||
+        rejection=="floor_candidate_context_missing" || rejection=="frontier_floor_changed";
+    if(geometry_unavailable || station_unavailable) {
+      // Replanning the identical destination cannot repair a failed view.
+      // Spend this proposal and continue sibling stations/the other clusters.
+      // Persistent physical evidence history remains owned by the map.
+      bands.checked(id,std::nullopt);
+      const auto &pose=route.frontier.observations.front();
+      if(geometry_unavailable) {
+        const std::vector<PctUnknownBlocker> origin{{*base_,0,shared_layer_->current_version.load()}};
+        shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
+            "floor_reject_route",route.frontier.id,
+            {pose[0],pose[1],pose[2]+options_.layer_body_height_},0.,0.,&origin);
+        RCLCPP_INFO(logger_,"Distance band cached route deferred cluster=%llu proposal=%zu reason=%s",
+            static_cast<unsigned long long>(route.frontier.id),id,rejection.c_str());
+      }
+      shared_layer_->pct->observation_task(shared_layer_->current_version.load(),
+          "floor_compare_exclude",route.frontier.id,
+          {pose[0],pose[1],pose[2]+options_.layer_body_height_},0.);
+      RCLCPP_INFO(logger_,"Distance band cached station consumed cluster=%llu proposal=%zu reason=%s",
+          static_cast<unsigned long long>(route.frontier.id),id,rejection.c_str());
+    } else bands.retry(id);
+    state.proposal_routes.erase(id);
     const auto cluster=state.proposals[id].frontier.id;
     state.revisit.insert(cluster);
     for(int phase=0;phase<3;++phase)state.discovery.unavailable(phase).erase(cluster);

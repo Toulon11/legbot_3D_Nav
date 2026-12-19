@@ -55,6 +55,30 @@ def included(actions,suffix):
 
 
 class BenchmarkConfigurationTest(unittest.TestCase):
+    def test_ego_protocol_target_height_and_home_reach_controller_through_all_launches(self):
+        paper=runpy.run_path(str(ROOT.parent/'legbot_ego_bringup/launch/ego_exploration.launch.py'))
+        original=load_protocol(ROOT.parent/'legbot_ego_bringup/config/paper_benchmark.json')
+        for height in (0.,2.75):
+            p=copy.deepcopy(original);p.update(floors=[dict(name='configured',height=height)],target_floor='configured')
+            p['spawn_ground']=[-11.,6.,height]
+            with tempfile.TemporaryDirectory() as tmp:
+                f=Path(tmp)/'p.json';f.write_text(json.dumps(p));c=context(paper,dict(protocol_file=str(f)))
+                args=arguments(paper['navigation'](c,str(f),p,1,{})[0],c)
+                cross=module('cross_layer_test.launch.py');c=context(cross,args)
+                args=arguments(included(cross['generate_launch_description']().entities,'multi_layer_exploration_demo.launch.py'),c)
+                multi=module('multi_layer_exploration_demo.launch.py');c=context(multi,args)
+                args=arguments(included(multi['generate_launch_description']().entities,'exploration_demo.launch.py'),c)
+                demo=module('exploration_demo.launch.py');c=context(demo,args)
+                args=arguments(included(demo['setup'](c),'exploration.launch.py'),c)
+                explore=module('exploration.launch.py');c=context(explore,args)
+                nodes=[a for a in explore['setup'](c) if isinstance(a,Node)]
+                overlay=evaluate_parameters(c,nodes[-1]._Node__parameters)[-1]
+                try:
+                    scoped=yaml.safe_load(Path(overlay).read_text())
+                    self.assertEqual(scoped['/legbot_explorer']['ros__parameters']['mission_target_height'],height)
+                    self.assertEqual(scoped['/legbot_explorer']['ros__parameters']['mission_home'],p['spawn_ground'])
+                finally:Path(overlay).unlink(missing_ok=True)
+
     def test_trial_id_comes_from_config_and_cli_override_is_optional(self):
         p=load_protocol(ROOT.parent/'legbot_scan_bringup/config/paper_benchmark.json');p['trial_id']=2
         with tempfile.TemporaryDirectory() as tmp:
@@ -283,3 +307,139 @@ class BenchmarkConfigurationTest(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+def test_single_sensor_contract_propagates_through_all_entry_wrappers():
+    paper=runpy.run_path(str(ROOT.parent/'legbot_ego_bringup/launch/ego_exploration.launch.py'))
+    c=context(paper,{'protocol_file':str(ROOT.parent/'legbot_ego_bringup/config/paper_benchmark_single_lidar.json')})
+    with patch('legbot_exploration.reference_preparation.prepare_actions',
+               side_effect=lambda **kwargs:kwargs['on_ready'](dict(ground='/tmp/frozen_ground.npz',voxel='/tmp/frozen_voxel.npz'))) as build:
+        args=arguments(paper['setup'](c)[0],c)
+    from legbot_exploration.evaluation_runtime import evaluation_python
+    from legbot_exploration.benchmark_metrics import default_result_root
+    assert build.call_args.kwargs['cache']==default_result_root()/'.reference_cache'
+    for name,next_file in (('cross_layer_test.launch.py','multi_layer_exploration_demo.launch.py'),
+                           ('multi_layer_exploration_demo.launch.py','exploration_demo.launch.py')):
+        mod=module(name);c=context(mod,args)
+        args=arguments(included(mod['generate_launch_description']().entities,next_file),c)
+    demo=module('exploration_demo.launch.py');c=context(demo,args);actions=demo['setup'](c)
+    from legbot_exploration.evaluation_runtime import evaluation_python
+    import shlex
+    recorder=next(a for a in actions if isinstance(a,Node) and a.node_executable=='record_exploration_metrics')
+    assert perform_substitutions(c,recorder.process_description.prefix)==shlex.quote(evaluation_python())
+    simulation=arguments(included(actions,'simulation.launch.py'),c)
+    profile=json.loads(simulation['sensor_profile_json'])
+    assert simulation['enable_ground_lidar']=='false'
+    assert float(simulation['localization_max_range'])==40.
+    import math
+    assert profile['mount_rpy'][1]==math.pi/4
+    assert profile['max_range']==4.
+    sim=module('simulation.launch.py',bringup=True);sc=context(sim,simulation)
+    transforms=[a for a in sim['setup'](sc) if isinstance(a,Node) and a.node_executable=='cloud_transform']
+    free=next(evaluate_parameters(sc,a._Node__parameters)[-1] for a in transforms
+              if evaluate_parameters(sc,a._Node__parameters)[-1].get('publish_free_only'))
+    assert free['input_topic']=='/livox/points_raw'
+    assert free['output_topic']=='/slam/global_free_rays'
+    assert free['pose_topic']=='/slam/free_ray_origin' and free['target_frame']=='map'
+    assert free['lidar_max_range']==4.
+    localization=next(evaluate_parameters(sc,a._Node__parameters)[-1] for a in transforms
+                      if evaluate_parameters(sc,a._Node__parameters)[-1].get('filter_only'))
+    assert localization['lidar_max_range']==40. and localization['lidar_min_range']==.7
+    assert not any(evaluate_parameters(sc,a._Node__parameters)[-1].get('input_topic')==
+                   '/ground_lidar/points_raw' for a in transforms)
+    lio=arguments(included(actions,'fastlio.launch.py'),c)
+    assert lio['input_cloud_topic']=='/livox/points_filtered' and lio['dense_publish']=='true'
+    assert float(lio['observation_min_range'])==.7 and float(lio['observation_max_range'])==4.
+    assert lio['alignment_mode']=='spawn_pose' and lio['alignment_wait_for_stand']=='true'
+    assert lio['alignment_use_imu_gravity']=='true'
+    control=arguments(included(actions,'go2_demo_control.launch.py'),c)
+    assert control['odom_topic']=='/slam/startup_odometry_base'
+    ego=arguments(included(actions,'ego_native.launch.py'),c)
+    assert ego['support_cloud_topic']==''
+    explore=module('exploration.launch.py');ec=context(explore,arguments(included(actions,'exploration.launch.py'),c))
+    node=next(a for a in explore['setup'](ec) if isinstance(a,Node))
+    overlay=evaluate_parameters(ec,node._Node__parameters)[-1]
+    try:
+        for name in ('/online_layer_map','/legbot_explorer'):
+            v=yaml.safe_load(Path(overlay).read_text())[name]['ros__parameters']
+            assert v['ground_lidar_pitch']==profile['mount_rpy'][1]
+            assert v['ground_lidar_max_range']==4.
+            assert v['planner_raw_occupancy_body_resolution']==.1
+            if name=='/online_layer_map':
+                assert v['free_ray_cloud_topic']=='/slam/global_free_rays'
+                assert v['free_ray_origin_topic']=='/slam/free_ray_origin'
+    finally:Path(overlay).unlink(missing_ok=True)
+
+
+def test_default_gazebo_contract_keeps_physical_single_sensor_and_separate_fastlio_protocol():
+    paper=runpy.run_path(str(ROOT.parent/'legbot_ego_bringup/launch/ego_exploration.launch.py'))
+    config=ROOT.parent/'legbot_ego_bringup/config'
+    p=load_protocol(config/'paper_benchmark.json')
+    estimated=load_protocol(config/'paper_benchmark_fastlio.json')
+    assert p['localization_source']=='gazebo' and estimated['localization_source']=='fastlio'
+    assert p['protocol_id']!=estimated['protocol_id']
+    assert p==load_protocol(config/'paper_benchmark_gazebo.json')
+    assert p['map_resolution']==.2 and p['ego_map_resolution']==.1 and p['ego_max_vel']==1.
+    assert not p['enable_ground_lidar'] and p['sensor_max_range']==4.
+    assert p['execution_parameters']['/global_navigation_adapter']['source']=='gazebo'
+    assert '/laser_mapping' not in p['runtime_parameter_nodes']
+    c=context(paper,{'protocol_file':str(config/'paper_benchmark.json')})
+    with patch('legbot_exploration.reference_preparation.prepare_actions',
+               side_effect=lambda **kw:kw['on_ready'](dict(ground='/tmp/ground.npz',voxel='/tmp/voxel.npz'))):
+        args=arguments(paper['setup'](c)[0],c)
+    for name,next_file in (('cross_layer_test.launch.py','multi_layer_exploration_demo.launch.py'),
+                           ('multi_layer_exploration_demo.launch.py','exploration_demo.launch.py')):
+        mod=module(name);c=context(mod,args)
+        args=arguments(included(mod['generate_launch_description']().entities,next_file),c)
+    demo=module('exploration_demo.launch.py');c=context(demo,args);actions=demo['setup'](c)
+    simulation=arguments(included(actions,'simulation.launch.py'),c)
+    assert simulation['navigation_source']=='ground_truth'
+    assert simulation['enable_ground_lidar']=='false' and simulation['publish_ground_truth']=='true'
+    assert float(simulation['localization_max_range'])==4.
+    sim=module('simulation.launch.py',bringup=True);sc=context(sim,simulation)
+    adapter=next(a for a in sim['setup'](sc) if isinstance(a,Node) and
+                 a.node_executable=='global_navigation_adapter')
+    adapter_parameters=evaluate_parameters(sc,adapter._Node__parameters)[-1]
+    assert adapter_parameters['source']=='gazebo'
+    assert adapter_parameters['observation_min_range']==.7 and adapter_parameters['observation_max_range']==4.
+    assert not any(isinstance(a,IncludeLaunchDescription) and 'fastlio.launch.py' in
+        str(a.launch_description_source.location) for a in actions)
+    control=arguments(included(actions,'go2_demo_control.launch.py'),c)
+    assert control['odom_topic']=='/slam/global_odometry_base'
+
+
+def test_dual_sensor_contract_restores_auxiliary_support_and_estimated_registration():
+    paper=runpy.run_path(str(ROOT.parent/'legbot_ego_bringup/launch/ego_exploration.launch.py'))
+    c=context(paper,{'protocol_file':str(ROOT.parent/'legbot_ego_bringup/config/paper_benchmark_dual_lidar.json')})
+    with patch('legbot_exploration.reference_preparation.prepare_actions',
+               side_effect=lambda **kwargs:kwargs['on_ready'](dict(ground='/tmp/frozen_ground.npz',voxel='/tmp/frozen_voxel.npz'))) as build:
+        args=arguments(paper['setup'](c)[0],c)
+    from legbot_exploration.evaluation_runtime import evaluation_python
+    from legbot_exploration.benchmark_metrics import default_result_root
+    assert build.call_args.kwargs['cache']==default_result_root()/'.reference_cache'
+    for name,next_file in (('cross_layer_test.launch.py','multi_layer_exploration_demo.launch.py'),
+                           ('multi_layer_exploration_demo.launch.py','exploration_demo.launch.py')):
+        mod=module(name);c=context(mod,args)
+        args=arguments(included(mod['generate_launch_description']().entities,next_file),c)
+    demo=module('exploration_demo.launch.py');c=context(demo,args);actions=demo['setup'](c)
+    from legbot_exploration.evaluation_runtime import evaluation_python
+    import shlex
+    recorder=next(a for a in actions if isinstance(a,Node) and a.node_executable=='record_exploration_metrics')
+    assert perform_substitutions(c,recorder.process_description.prefix)==shlex.quote(evaluation_python())
+    simulation=arguments(included(actions,'simulation.launch.py'),c)
+    profile=json.loads(simulation['sensor_profile_json']);aux=profile['auxiliary']
+    assert simulation['enable_ground_lidar']=='true'
+    assert simulation['navigation_source']=='fastlio'
+    assert aux['mount_rpy'][1]==.6108652381980153 and aux['max_range']==4.
+    ego=arguments(included(actions,'ego_native.launch.py'),c)
+    assert ego['support_cloud_topic']=='/ground_lidar/points_registered'
+    sim=module('simulation.launch.py',bringup=True);sc=context(sim,simulation)
+    nodes=[a for a in sim['setup'](sc) if isinstance(a,Node)]
+    auxiliary=next(a for a in nodes if a.node_executable=='cloud_transform' and
+        evaluate_parameters(sc,a._Node__parameters)[-1].get('input_topic')=='/ground_lidar/points_raw')
+    params=evaluate_parameters(sc,auxiliary._Node__parameters)[-1]
+    assert params['target_frame']=='map' and params['lidar_max_range']==4.
+    # Runtime truth-registration node must not exist for navigation.
+    assert not any(a.node_executable=='global_navigation_adapter' for a in nodes)
+    from legbot_bringup.sensor_profile import observation_parameters
+    assert observation_parameters(profile)['ground_lidar_pitch']==aux['mount_rpy'][1]

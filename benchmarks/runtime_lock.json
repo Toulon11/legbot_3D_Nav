@@ -3,10 +3,31 @@
   "sha256": "60e216b60947653dc8989be3821380268315b99b2959c29882781541bfe5a426",
   "isolation": "bubblewrap user namespace; no host package changes",
   "directory": "runtime/focal",
-  "status": "base_extracted_no_ros_yet",
+  "status": "ros_noetic_verified",
   "ubuntu_apt_mirror": "https://mirrors.huaweicloud.com/repository/ubuntu",
   "optional_package_file_exclusions": [
     "/etc/sudoers.d/README"
   ],
-  "exclusion_scope": "project-local rootfs only; optional example file; host sudo configuration never mounted"
+  "exclusion_scope": "project-local rootfs only; optional example file; host sudo configuration never mounted",
+  "verified_date": "2026-12-14",
+  "verification": [
+    "rosversion -d: noetic",
+    "import rospy and rosbridge_library: passed",
+    "FAEL core catkin Release build: passed"
+  ],
+  "hphs_runtime_dependencies": {
+    "opencv": "Ubuntu python3-opencv",
+    "pyquaternion": "0.9.9",
+    "verified_imports": true
+  },
+  "cmu_perception_dependencies": {
+    "source": "upstream_lock.json:CMU_ENV_dependency",
+    "opencv_dev": "Ubuntu Focal libopencv-dev inside isolated rootfs",
+    "release_build_verified": true,
+    "packages": [
+      "terrain_analysis",
+      "terrain_analysis_ext",
+      "sensor_scan_generation"
+    ]
+  }
 }

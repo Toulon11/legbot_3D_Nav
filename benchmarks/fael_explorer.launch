@@ -1,0 +1,17 @@
+<launch>
+  <arg name="init_need_time" default="2.0"/>
+  <node pkg="exploration_manager" type="explorer_node" name="explorer_node" output="screen">
+    <remap from="/odometry" to="/base_link/odometry"/>
+    <remap from="/vehicle_execute" to="/path_execution_node/vehicle_execute"/>
+    <remap from="/vehicle_stop" to="/path_execution_node/vehicle_stop"/>
+    <remap from="/topo_planner" to="/topo_planner_node/topo_planner"/>
+    <remap from="/topo_planner_msgs" to="/topo_planner_node/topo_planner_msgs"/>
+    <param name="run_mode" value="kReal"/>
+    <param name="frame_id" value="map"/>
+    <param name="init_motion_enable" value="true"/>
+    <param name="init_x" value="3.0"/>
+    <param name="init_y" value="0.1"/>
+    <param name="init_z" value="0.0"/>
+    <param name="init_need_time" value="$(arg init_need_time)"/>
+  </node>
+</launch>

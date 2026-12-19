@@ -1,0 +1,275 @@
+{
+  "passed": true,
+  "stage": "preexperiment",
+  "issues": [],
+  "expected_measured_trials": 24,
+  "valid_measured_trials": 24,
+  "invalid_measurement_attempts": 1,
+  "unstarted_launch_attempts": [
+    {
+      "trial_key": "ExplorationFlatCentered_3_TARE",
+      "method": "TARE",
+      "scene": "ExplorationFlatCentered.sdf",
+      "trial_id": 3,
+      "observer_end_reason": "supervisor_exited_before_settlement",
+      "native_inputs_admitted": false,
+      "input_issues": [],
+      "result": null,
+      "termination": null,
+      "settlement_state": null,
+      "wall_s": 2.0,
+      "native_resolution_audit": {
+        "valid": false,
+        "reason": "native_runtime_parameters_missing"
+      }
+    }
+  ],
+  "source_unchanged_through_dataset_completion": true,
+  "groups": [
+    {
+      "scene": "BuildingCrossLayerTest.sdf",
+      "method": "FAEL",
+      "valid_trials": 3,
+      "valid_trial_ids": [
+        1,
+        2,
+        3
+      ],
+      "invalid_attempts": 0,
+      "versions": [
+        "8ed6c511f195aa0916b36dc2b519be9b437a9f68e673f30c53a4c274b485ea99"
+      ],
+      "terminations": {
+        "baseline_native_finish": 3
+      }
+    },
+    {
+      "scene": "BuildingCrossLayerTest.sdf",
+      "method": "HPHS",
+      "valid_trials": 3,
+      "valid_trial_ids": [
+        1,
+        2,
+        3
+      ],
+      "invalid_attempts": 0,
+      "versions": [
+        "70d14391cf9bbb6e7832eac43266590ef8deb4de45d17619604a90698b5da7fa"
+      ],
+      "terminations": {
+        "execution_no_progress": 3
+      }
+    },
+    {
+      "scene": "BuildingCrossLayerTest.sdf",
+      "method": "TARE",
+      "valid_trials": 3,
+      "valid_trial_ids": [
+        1,
+        2,
+        3
+      ],
+      "invalid_attempts": 0,
+      "versions": [
+        "2034574119a7214e6045c0839bad48b11545eda55b751d64d8afa8fcd51f571a"
+      ],
+      "terminations": {
+        "baseline_native_finish": 3
+      }
+    },
+    {
+      "scene": "BuildingCrossLayerTest.sdf",
+      "method": "ours",
+      "valid_trials": 3,
+      "valid_trial_ids": [
+        1,
+        2,
+        3
+      ],
+      "invalid_attempts": 0,
+      "versions": [
+        "a0b4765192d8e1226a4a1beacdf9d97bdd4983bfae7b00a8f60cc6b94b8e31f2"
+      ],
+      "terminations": {
+        "controller_complete": 2,
+        "execution_no_progress": 1
+      }
+    },
+    {
+      "scene": "ExplorationFlatCentered.sdf",
+      "method": "FAEL",
+      "valid_trials": 3,
+      "valid_trial_ids": [
+        1,
+        2,
+        3
+      ],
+      "invalid_attempts": 0,
+      "versions": [
+        "0398b124a035edf8981f2a2e8687ff64c27166d83173bf4d26a1e8894528a3d6"
+      ],
+      "terminations": {
+        "baseline_native_finish": 3
+      }
+    },
+    {
+      "scene": "ExplorationFlatCentered.sdf",
+      "method": "HPHS",
+      "valid_trials": 3,
+      "valid_trial_ids": [
+        1,
+        2,
+        3
+      ],
+      "invalid_attempts": 0,
+      "versions": [
+        "3ea5e36d07d33ead6fe1452048624330aba5ca1776456908f6d43f5c49608b4a"
+      ],
+      "terminations": {
+        "baseline_native_finish": 3
+      }
+    },
+    {
+      "scene": "ExplorationFlatCentered.sdf",
+      "method": "TARE",
+      "valid_trials": 3,
+      "valid_trial_ids": [
+        1,
+        2,
+        3
+      ],
+      "invalid_attempts": 1,
+      "versions": [
+        "e0258376842b2678402ed3787ad65684f4f611925057dfd24eeed74a3b4e57aa"
+      ],
+      "terminations": {
+        "execution_no_progress": 1,
+        "baseline_native_finish": 2
+      }
+    },
+    {
+      "scene": "ExplorationFlatCentered.sdf",
+      "method": "ours",
+      "valid_trials": 3,
+      "valid_trial_ids": [
+        1,
+        2,
+        3
+      ],
+      "invalid_attempts": 0,
+      "versions": [
+        "046d5b1c1db5171370842b1aabf3143d3f94979e9c7076b3aff07df8b26f1b7d"
+      ],
+      "terminations": {
+        "controller_complete": 3
+      }
+    }
+  ],
+  "native_core_audits": {
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_1_FAEL/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_2_FAEL/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_3_FAEL/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_1_HPHS/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_2_HPHS/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_3_HPHS/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_1_TARE/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_2_TARE/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/replacement_trials/ExplorationFlatCentered_3_TARE_retry1/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_1_FAEL/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_2_FAEL/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_3_FAEL/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_1_HPHS/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_2_HPHS/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_3_HPHS/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_1_TARE/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_2_TARE/trial/native_core_audit.json": true,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_3_TARE/trial/native_core_audit.json": true
+  },
+  "original_result_sha256": {
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_1_FAEL/trial/results/20261218T150930Z_d1c079bc.json": "92ad13be539234fa858b7cb056624dac9f27bee9dc54de81245fbfc72df3f2be",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_2_FAEL/trial/results/20261218T153005Z_d3c74be6.json": "8920d9a81e66c100ceee120983366b0f6ce0e1c206ecd2ee09b47de58d661c5a",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_3_FAEL/trial/results/20261219T045706Z_f7e00dfc.json": "e549dde684bf5e2ae5a49154ded40f19a540a2077ff7b6f6adcf5199336bb3ef",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_1_HPHS/trial/results/20261218T150344Z_53adb1df.json": "bfcd7371ba25ef670bdf873d7dc4c389a923e616ca769ea415fddf004a29d620",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_2_HPHS/trial/results/20261218T152231Z_7c0817b6.json": "ddcb9690500730ed85fca62168da70e9d562c6d44c74de9e604cadad32df64ae",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_3_HPHS/trial/results/20261218T154304Z_74d62d99.json": "a22773c1dd3dc975607e8a14a04173dd786e95ad36f2d78d2b58df4f7677cc2a",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_1_TARE/trial/results/20261218T150430Z_a3cab989.json": "24157b7aaa3a370015eaf85a835b967e8e72a890eb8314a7f8f2f5623a1148e6",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_2_TARE/trial/results/20261218T152319Z_918d9fc4.json": "8c59b4e5073abbb827af660752a444ba8df2454a81b2640fe0a474e75e3c9b45",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/interrupted_attempts/ExplorationFlatCentered_3_TARE_attempt1/trial/results/20261218T154359Z_6e955637.json": "02da9477574b777f0112d46dba1353b46f5dc7025a3745a6358da997e3a0a68a",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/replacement_trials/ExplorationFlatCentered_3_TARE_retry1/trial/results/20261219T062853Z_08926dfa.json": "88475a3c0bb8f1fe423c16017f8e489f41b3b404a2d06082a8909b3f8abf8c86",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_1_ours/trial/results/20261218T151015Z_3e1df796.json": "9a4b7e46586d18322cd7da6a175f8ee4f400d3d9e801e8f2b6cae91be12d9651",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_2_ours/trial/results/20261218T153050Z_dee0363d.json": "567360b38bdf74107e2d0fca6b08514b4062cead46115eabd8bcfd0694871112",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_3_ours/trial/results/20261219T045759Z_01b75a7b.json": "a3a574479343a14d4d885009bdf194a1bffc6a56ac320f8c752fa75844de9208",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_1_FAEL/trial/results/20261219T051449Z_8ac86edf.json": "8b2c613757d02667d22706b9f68beef6849c225f9579fb8f0b7b09e06eb02127",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_2_FAEL/trial/results/20261219T054019Z_f0fb8f93.json": "6648f065b71b3a06123456b804f16d20b11c2dbb9471ea4ccf70bbeedaa27276",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_3_FAEL/trial/results/20261219T060628Z_d033dc0d.json": "3d675b7209276dd1122dae85754408699b02b6bece2d6f4c31dd09ef7d1d8f1f",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_1_HPHS/trial/results/20261219T051106Z_fa2828d5.json": "90dad50b342882ab02369de1a7572379a24b867fca72a8d473af935c3877edba",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_2_HPHS/trial/results/20261219T053450Z_70198fe0.json": "0abdcbcbdbf9f96f14b85d3edbdb7c2a13acee519be9be67cbd08def81b8a31e",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_3_HPHS/trial/results/20261219T060246Z_659fe945.json": "6e85cd931e6e85e783d350b0d8559b35278acbcce550f8f0130802406b46cafb",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_1_TARE/trial/results/20261219T051344Z_1b0f65cf.json": "15af4f2a517b4bfc12a4b499c9e9370ef62101119a29258aed28ea5cc388e4c2",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_2_TARE/trial/results/20261219T053726Z_4ed95bc3.json": "fd422be571a95b4e8b1646760b97affcee50c250c3b8601dd798e4690ad2d7a6",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_3_TARE/trial/results/20261219T060525Z_44ce43eb.json": "67ea2eb1c3cf3a4a86e2c8a82192c3f499094085c0449dd20eaf06188a947f19",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_1_ours/trial/results/20261219T051535Z_0cb5046b.json": "796df66d1ea42bf90a0e321e424face9d88e9843a756e0766b3b6975253e61a4",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_2_ours/trial/results/20261219T054108Z_21eee90f.json": "494d3e685a0a5cb5d784b5282d4cc6ca62054bd6d91fd355b4592cae2a2858fb",
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_3_ours/trial/results/20261219T060719Z_c30b52fd.json": "dbae89c825e23ac0c2faee78074b0fabc592344f2b97a47f9b12bde71e120f85"
+  },
+  "fixed_voxel_references": {
+    "ExplorationFlatCentered.sdf": [
+      {
+        "signature": "2a5147f09ae6f6098db00ece21d6b27899ffd04b895bc6d9fe5ece9872e320e4",
+        "occupied_voxels": 58563
+      }
+    ],
+    "BuildingCrossLayerTest.sdf": [
+      {
+        "signature": "52a31e2cd61bf96bfaaf53d989c356031001d8b09f6b1f3abe13b16505730db2",
+        "occupied_voxels": 87780
+      }
+    ]
+  },
+  "hardware": [
+    {
+      "cpu": "x86_64",
+      "gpu": {
+        "available": true,
+        "devices": [
+          "NVIDIA GeForce RTX 5070, GPU-17b6f8fa-a18a-8e77-af8a-8ca7515e00ce, 12227 MiB, 595.99.02"
+        ]
+      },
+      "logical_cpus": 20,
+      "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.39"
+    }
+  ],
+  "evaluator_dropped_frames": {
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_1_FAEL/trial/results/20261218T150930Z_d1c079bc.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_2_FAEL/trial/results/20261218T153005Z_d3c74be6.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_3_FAEL/trial/results/20261219T045706Z_f7e00dfc.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_1_HPHS/trial/results/20261218T150344Z_53adb1df.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_2_HPHS/trial/results/20261218T152231Z_7c0817b6.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_3_HPHS/trial/results/20261218T154304Z_74d62d99.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_1_TARE/trial/results/20261218T150430Z_a3cab989.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_2_TARE/trial/results/20261218T152319Z_918d9fc4.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/replacement_trials/ExplorationFlatCentered_3_TARE_retry1/trial/results/20261219T062853Z_08926dfa.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_1_ours/trial/results/20261218T151015Z_3e1df796.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_2_ours/trial/results/20261218T153050Z_dee0363d.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/ExplorationFlatCentered_3_ours/trial/results/20261219T045759Z_01b75a7b.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_1_FAEL/trial/results/20261219T051449Z_8ac86edf.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_2_FAEL/trial/results/20261219T054019Z_f0fb8f93.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_3_FAEL/trial/results/20261219T060628Z_d033dc0d.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_1_HPHS/trial/results/20261219T051106Z_fa2828d5.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_2_HPHS/trial/results/20261219T053450Z_70198fe0.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_3_HPHS/trial/results/20261219T060246Z_659fe945.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_1_TARE/trial/results/20261219T051344Z_1b0f65cf.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_2_TARE/trial/results/20261219T053726Z_4ed95bc3.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_3_TARE/trial/results/20261219T060525Z_44ce43eb.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_1_ours/trial/results/20261219T051535Z_0cb5046b.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_2_ours/trial/results/20261219T054108Z_21eee90f.json": 0,
+    "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/BuildingCrossLayerTest_3_ours/trial/results/20261219T060719Z_c30b52fd.json": 0
+  },
+  "scene_asset_sha256": {
+    "src/legbot_bringup/models/Building.dae": "40656559c56f37320789c779e59f7db4d4d3d7fcb4387cbaff3010d2cbe9fdc0",
+    "src/legbot_bringup/worlds/BuildingCrossLayerTest.sdf": "e1d48d123395bfbfa4ccb69a22730170043f9ec0d499c3fb6f784925a15a000f",
+    "src/legbot_bringup/worlds/ExplorationFlat.sdf": "582c81bd26ec4aac731315f0e4672d1d27fbb49329e61f8c436612071ababafc",
+    "src/legbot_bringup/worlds/ExplorationFlatCentered.sdf": "51690b455505ac0aaf20809661ea92b860bae0c8b15132fea1c28f549358a708"
+  },
+  "note": "Measured execution failures and native early finishes remain valid; no outcome selection."
+}

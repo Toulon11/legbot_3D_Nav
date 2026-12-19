@@ -1,0 +1,65 @@
+--- a/scripts/explorer.py
++++ b/scripts/explorer.py
+@@ -6,7 +6,7 @@
+ import sensor_msgs.point_cloud2 as pc2
+ from numpy import inf
+ from utils import distance, orientation, diagonal_distance, PolarToCartesian
+-from std_msgs.msg import Float32
++from std_msgs.msg import Float32, Bool
+ from sensor_msgs.msg import PointCloud2, LaserScan
+ from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
+ from nav_msgs.msg import Odometry, Path, OccupancyGrid
+@@ -46,8 +46,8 @@
+         self.check_obs_radius = 0.4
+ 
+         self.angle_increment = np.deg2rad(1.0) # lidar parameter
+-        self.range_min = 0.2
+-        self.range_max = 10
++        self.range_min = 0.7
++        self.range_max = 4.0
+         self.angle_min = -np.pi
+         self.angle_max = np.pi
+ 
+@@ -106,6 +106,9 @@
+         self.global_path_pub = rospy.Publisher("/global_path", Marker, queue_size=1)
+         self.local_goal_pub = rospy.Publisher("/local_goal", Marker, queue_size=1)
+         self.waypoint_pub = rospy.Publisher("/way_point", PointStamped, queue_size=1)
++        self.finished_pub = rospy.Publisher("/benchmark/hphs_finished", Bool, queue_size=1, latch=True)
++        self.reference_prefix_pub = rospy.Publisher("/benchmark/hphs_reference_prefix", Path, queue_size=1)
++        self.waypoint_only_pub = rospy.Publisher("/benchmark/hphs_waypoint_only", PointStamped, queue_size=1)
+         self.runtime_pub = rospy.Publisher("/runtime", Float32, queue_size=1)
+         
+         # Subscriber
+@@ -176,6 +179,23 @@
+             waypoint.point.x = self.local_goal[0]
+             waypoint.point.y = self.local_goal[1]
+         
++        # Preserve the ORIGINAL Navfn geometry to the SAME native
++        # waypoint. No new goal, shortcut, scoring or global planner is added.
++        prefix=Path();prefix.header=waypoint.header
++        prefix.poses=list(path_poses[:16] if len(path_poses)>15 else path_poses)
++        if prefix.poses:
++            from geometry_msgs.msg import PoseStamped
++            endpoint=PoseStamped();endpoint.header=prefix.header
++            endpoint.pose.position.x=waypoint.point.x;endpoint.pose.position.y=waypoint.point.y
++            endpoint.pose.position.z=waypoint.point.z;endpoint.pose.orientation.w=1.
++            if distance([prefix.poses[-1].pose.position.x,prefix.poses[-1].pose.position.y],
++                        [waypoint.point.x,waypoint.point.y])>1e-6:
++                prefix.poses.append(endpoint)
++            self.reference_prefix_pub.publish(prefix)
++        else:
++            # Preserve the upstream fallback without fabricating a successful
++            # global route: native HPHS still sends local_goal on empty Navfn.
++            self.waypoint_only_pub.publish(waypoint)
+         self.waypoint_pub.publish(waypoint)
+         
+     def IndexToCoord(self, idx):
+@@ -887,6 +907,8 @@
+             if num_frontiers == 0:
+                 print('no more frontiers, end exploration!')
+                 self.end_exploration = True
++                self.finished_pub.publish(Bool(data=True))
++                rospy.sleep(.2)
+ 
+         # Publish markers for visualization
+         self.pubFrontierMarkers()

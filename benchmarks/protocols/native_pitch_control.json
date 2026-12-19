@@ -1,0 +1,12 @@
+{
+  "batch_id": "native_pitch_control_v1",
+  "base_protocol": "native_core_smoke_flat.json",
+  "paired_baseline": "native_spawn_matrix_v1",
+  "purpose": "interface_validation",
+  "conditions": [
+    {"pose_id": "arch_east", "mount_pitch_deg": 20.0, "methods": ["HPHS", "TARE", "FAEL"]},
+    {"pose_id": "open_west", "mount_pitch_deg": 20.0, "methods": ["HPHS"]},
+    {"pose_id": "open_west", "mount_pitch_deg": 45.0, "methods": ["HPHS"]}
+  ],
+  "max_sim_seconds": 120.0
+}

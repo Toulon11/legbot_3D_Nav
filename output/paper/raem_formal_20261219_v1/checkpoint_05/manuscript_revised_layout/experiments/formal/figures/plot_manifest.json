@@ -1,0 +1,56 @@
+{
+  "figures": [
+    {
+      "condition_sha256": "82bd3a9667d96d1aab1000de7eb0bf3324c4032853f686aba47acd6f887cfc5a",
+      "stage": "formal",
+      "coverage": "relative_occupied_coverage",
+      "scene": "BuildingCrossLayerTest.sdf",
+      "source_run_ids": {
+        "ours": "20261219T112308Z_24835b2b",
+        "TARE": "20261219T135456Z_8d73d35a",
+        "FAEL": "20261219T135714Z_e80cec57"
+      },
+      "file_stem": "82bd3a9667d9_formal_relative_occupied_coverage"
+    },
+    {
+      "condition_sha256": "82bd3a9667d96d1aab1000de7eb0bf3324c4032853f686aba47acd6f887cfc5a",
+      "stage": "formal",
+      "coverage": "fixed_reference_3d_coverage",
+      "scene": "BuildingCrossLayerTest.sdf",
+      "source_run_ids": {
+        "ours": "20261219T112308Z_24835b2b",
+        "TARE": "20261219T135456Z_8d73d35a",
+        "FAEL": "20261219T135714Z_e80cec57"
+      },
+      "file_stem": "82bd3a9667d9_formal_fixed_reference_3d_coverage"
+    },
+    {
+      "condition_sha256": "fa00e4f66d947f40feba66ef2c21135dc3578c34d80b50e216a9fb8b84d70c6d",
+      "stage": "formal",
+      "coverage": "relative_occupied_coverage",
+      "scene": "ExplorationFlatCentered.sdf",
+      "source_run_ids": {
+        "ours": "20261219T083458Z_bc75876a",
+        "TARE": "20261219T132913Z_35e187f5",
+        "FAEL": "20261219T110230Z_493d7a44",
+        "HPHS": "20261219T082634Z_262c6352"
+      },
+      "file_stem": "fa00e4f66d94_formal_relative_occupied_coverage"
+    },
+    {
+      "condition_sha256": "fa00e4f66d947f40feba66ef2c21135dc3578c34d80b50e216a9fb8b84d70c6d",
+      "stage": "formal",
+      "coverage": "fixed_reference_3d_coverage",
+      "scene": "ExplorationFlatCentered.sdf",
+      "source_run_ids": {
+        "ours": "20261219T083458Z_bc75876a",
+        "TARE": "20261219T132913Z_35e187f5",
+        "FAEL": "20261219T110230Z_493d7a44",
+        "HPHS": "20261219T082634Z_262c6352"
+      },
+      "file_stem": "fa00e4f66d94_formal_fixed_reference_3d_coverage"
+    }
+  ],
+  "status": "generated",
+  "rule": "no best-run selection, fabricated completion, extrapolation or 100-percent clipping"
+}

@@ -1,0 +1,1660 @@
+{
+  "batch_id": "raem_formal_20261219_v1",
+  "directory": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1",
+  "stage": "formal",
+  "repetitions": 20,
+  "plan": [
+    {
+      "slot": "flat_01_HPHS",
+      "scene": "flat",
+      "trial_id": 1,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_01_TARE",
+      "scene": "flat",
+      "trial_id": 1,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_01_FAEL",
+      "scene": "flat",
+      "trial_id": 1,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_01_ours",
+      "scene": "flat",
+      "trial_id": 1,
+      "method": "ours"
+    },
+    {
+      "slot": "building_01_HPHS",
+      "scene": "building",
+      "trial_id": 1,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_01_TARE",
+      "scene": "building",
+      "trial_id": 1,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_01_FAEL",
+      "scene": "building",
+      "trial_id": 1,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_01_ours",
+      "scene": "building",
+      "trial_id": 1,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_02_HPHS",
+      "scene": "flat",
+      "trial_id": 2,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_02_TARE",
+      "scene": "flat",
+      "trial_id": 2,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_02_FAEL",
+      "scene": "flat",
+      "trial_id": 2,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_02_ours",
+      "scene": "flat",
+      "trial_id": 2,
+      "method": "ours"
+    },
+    {
+      "slot": "building_02_HPHS",
+      "scene": "building",
+      "trial_id": 2,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_02_TARE",
+      "scene": "building",
+      "trial_id": 2,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_02_FAEL",
+      "scene": "building",
+      "trial_id": 2,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_02_ours",
+      "scene": "building",
+      "trial_id": 2,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_03_HPHS",
+      "scene": "flat",
+      "trial_id": 3,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_03_TARE",
+      "scene": "flat",
+      "trial_id": 3,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_03_FAEL",
+      "scene": "flat",
+      "trial_id": 3,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_03_ours",
+      "scene": "flat",
+      "trial_id": 3,
+      "method": "ours"
+    },
+    {
+      "slot": "building_03_HPHS",
+      "scene": "building",
+      "trial_id": 3,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_03_TARE",
+      "scene": "building",
+      "trial_id": 3,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_03_FAEL",
+      "scene": "building",
+      "trial_id": 3,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_03_ours",
+      "scene": "building",
+      "trial_id": 3,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_04_HPHS",
+      "scene": "flat",
+      "trial_id": 4,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_04_TARE",
+      "scene": "flat",
+      "trial_id": 4,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_04_FAEL",
+      "scene": "flat",
+      "trial_id": 4,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_04_ours",
+      "scene": "flat",
+      "trial_id": 4,
+      "method": "ours"
+    },
+    {
+      "slot": "building_04_HPHS",
+      "scene": "building",
+      "trial_id": 4,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_04_TARE",
+      "scene": "building",
+      "trial_id": 4,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_04_FAEL",
+      "scene": "building",
+      "trial_id": 4,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_04_ours",
+      "scene": "building",
+      "trial_id": 4,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_05_HPHS",
+      "scene": "flat",
+      "trial_id": 5,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_05_TARE",
+      "scene": "flat",
+      "trial_id": 5,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_05_FAEL",
+      "scene": "flat",
+      "trial_id": 5,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_05_ours",
+      "scene": "flat",
+      "trial_id": 5,
+      "method": "ours"
+    },
+    {
+      "slot": "building_05_HPHS",
+      "scene": "building",
+      "trial_id": 5,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_05_TARE",
+      "scene": "building",
+      "trial_id": 5,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_05_FAEL",
+      "scene": "building",
+      "trial_id": 5,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_05_ours",
+      "scene": "building",
+      "trial_id": 5,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_06_HPHS",
+      "scene": "flat",
+      "trial_id": 6,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_06_TARE",
+      "scene": "flat",
+      "trial_id": 6,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_06_FAEL",
+      "scene": "flat",
+      "trial_id": 6,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_06_ours",
+      "scene": "flat",
+      "trial_id": 6,
+      "method": "ours"
+    },
+    {
+      "slot": "building_06_HPHS",
+      "scene": "building",
+      "trial_id": 6,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_06_TARE",
+      "scene": "building",
+      "trial_id": 6,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_06_FAEL",
+      "scene": "building",
+      "trial_id": 6,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_06_ours",
+      "scene": "building",
+      "trial_id": 6,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_07_HPHS",
+      "scene": "flat",
+      "trial_id": 7,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_07_TARE",
+      "scene": "flat",
+      "trial_id": 7,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_07_FAEL",
+      "scene": "flat",
+      "trial_id": 7,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_07_ours",
+      "scene": "flat",
+      "trial_id": 7,
+      "method": "ours"
+    },
+    {
+      "slot": "building_07_HPHS",
+      "scene": "building",
+      "trial_id": 7,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_07_TARE",
+      "scene": "building",
+      "trial_id": 7,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_07_FAEL",
+      "scene": "building",
+      "trial_id": 7,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_07_ours",
+      "scene": "building",
+      "trial_id": 7,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_08_HPHS",
+      "scene": "flat",
+      "trial_id": 8,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_08_TARE",
+      "scene": "flat",
+      "trial_id": 8,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_08_FAEL",
+      "scene": "flat",
+      "trial_id": 8,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_08_ours",
+      "scene": "flat",
+      "trial_id": 8,
+      "method": "ours"
+    },
+    {
+      "slot": "building_08_HPHS",
+      "scene": "building",
+      "trial_id": 8,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_08_TARE",
+      "scene": "building",
+      "trial_id": 8,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_08_FAEL",
+      "scene": "building",
+      "trial_id": 8,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_08_ours",
+      "scene": "building",
+      "trial_id": 8,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_09_HPHS",
+      "scene": "flat",
+      "trial_id": 9,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_09_TARE",
+      "scene": "flat",
+      "trial_id": 9,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_09_FAEL",
+      "scene": "flat",
+      "trial_id": 9,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_09_ours",
+      "scene": "flat",
+      "trial_id": 9,
+      "method": "ours"
+    },
+    {
+      "slot": "building_09_HPHS",
+      "scene": "building",
+      "trial_id": 9,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_09_TARE",
+      "scene": "building",
+      "trial_id": 9,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_09_FAEL",
+      "scene": "building",
+      "trial_id": 9,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_09_ours",
+      "scene": "building",
+      "trial_id": 9,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_10_HPHS",
+      "scene": "flat",
+      "trial_id": 10,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_10_TARE",
+      "scene": "flat",
+      "trial_id": 10,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_10_FAEL",
+      "scene": "flat",
+      "trial_id": 10,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_10_ours",
+      "scene": "flat",
+      "trial_id": 10,
+      "method": "ours"
+    },
+    {
+      "slot": "building_10_HPHS",
+      "scene": "building",
+      "trial_id": 10,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_10_TARE",
+      "scene": "building",
+      "trial_id": 10,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_10_FAEL",
+      "scene": "building",
+      "trial_id": 10,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_10_ours",
+      "scene": "building",
+      "trial_id": 10,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_11_HPHS",
+      "scene": "flat",
+      "trial_id": 11,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_11_TARE",
+      "scene": "flat",
+      "trial_id": 11,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_11_FAEL",
+      "scene": "flat",
+      "trial_id": 11,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_11_ours",
+      "scene": "flat",
+      "trial_id": 11,
+      "method": "ours"
+    },
+    {
+      "slot": "building_11_HPHS",
+      "scene": "building",
+      "trial_id": 11,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_11_TARE",
+      "scene": "building",
+      "trial_id": 11,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_11_FAEL",
+      "scene": "building",
+      "trial_id": 11,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_11_ours",
+      "scene": "building",
+      "trial_id": 11,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_12_HPHS",
+      "scene": "flat",
+      "trial_id": 12,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_12_TARE",
+      "scene": "flat",
+      "trial_id": 12,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_12_FAEL",
+      "scene": "flat",
+      "trial_id": 12,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_12_ours",
+      "scene": "flat",
+      "trial_id": 12,
+      "method": "ours"
+    },
+    {
+      "slot": "building_12_HPHS",
+      "scene": "building",
+      "trial_id": 12,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_12_TARE",
+      "scene": "building",
+      "trial_id": 12,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_12_FAEL",
+      "scene": "building",
+      "trial_id": 12,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_12_ours",
+      "scene": "building",
+      "trial_id": 12,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_13_HPHS",
+      "scene": "flat",
+      "trial_id": 13,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_13_TARE",
+      "scene": "flat",
+      "trial_id": 13,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_13_FAEL",
+      "scene": "flat",
+      "trial_id": 13,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_13_ours",
+      "scene": "flat",
+      "trial_id": 13,
+      "method": "ours"
+    },
+    {
+      "slot": "building_13_HPHS",
+      "scene": "building",
+      "trial_id": 13,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_13_TARE",
+      "scene": "building",
+      "trial_id": 13,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_13_FAEL",
+      "scene": "building",
+      "trial_id": 13,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_13_ours",
+      "scene": "building",
+      "trial_id": 13,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_14_HPHS",
+      "scene": "flat",
+      "trial_id": 14,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_14_TARE",
+      "scene": "flat",
+      "trial_id": 14,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_14_FAEL",
+      "scene": "flat",
+      "trial_id": 14,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_14_ours",
+      "scene": "flat",
+      "trial_id": 14,
+      "method": "ours"
+    },
+    {
+      "slot": "building_14_HPHS",
+      "scene": "building",
+      "trial_id": 14,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_14_TARE",
+      "scene": "building",
+      "trial_id": 14,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_14_FAEL",
+      "scene": "building",
+      "trial_id": 14,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_14_ours",
+      "scene": "building",
+      "trial_id": 14,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_15_HPHS",
+      "scene": "flat",
+      "trial_id": 15,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_15_TARE",
+      "scene": "flat",
+      "trial_id": 15,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_15_FAEL",
+      "scene": "flat",
+      "trial_id": 15,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_15_ours",
+      "scene": "flat",
+      "trial_id": 15,
+      "method": "ours"
+    },
+    {
+      "slot": "building_15_HPHS",
+      "scene": "building",
+      "trial_id": 15,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_15_TARE",
+      "scene": "building",
+      "trial_id": 15,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_15_FAEL",
+      "scene": "building",
+      "trial_id": 15,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_15_ours",
+      "scene": "building",
+      "trial_id": 15,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_16_HPHS",
+      "scene": "flat",
+      "trial_id": 16,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_16_TARE",
+      "scene": "flat",
+      "trial_id": 16,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_16_FAEL",
+      "scene": "flat",
+      "trial_id": 16,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_16_ours",
+      "scene": "flat",
+      "trial_id": 16,
+      "method": "ours"
+    },
+    {
+      "slot": "building_16_HPHS",
+      "scene": "building",
+      "trial_id": 16,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_16_TARE",
+      "scene": "building",
+      "trial_id": 16,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_16_FAEL",
+      "scene": "building",
+      "trial_id": 16,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_16_ours",
+      "scene": "building",
+      "trial_id": 16,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_17_HPHS",
+      "scene": "flat",
+      "trial_id": 17,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_17_TARE",
+      "scene": "flat",
+      "trial_id": 17,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_17_FAEL",
+      "scene": "flat",
+      "trial_id": 17,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_17_ours",
+      "scene": "flat",
+      "trial_id": 17,
+      "method": "ours"
+    },
+    {
+      "slot": "building_17_HPHS",
+      "scene": "building",
+      "trial_id": 17,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_17_TARE",
+      "scene": "building",
+      "trial_id": 17,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_17_FAEL",
+      "scene": "building",
+      "trial_id": 17,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_17_ours",
+      "scene": "building",
+      "trial_id": 17,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_18_HPHS",
+      "scene": "flat",
+      "trial_id": 18,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_18_TARE",
+      "scene": "flat",
+      "trial_id": 18,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_18_FAEL",
+      "scene": "flat",
+      "trial_id": 18,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_18_ours",
+      "scene": "flat",
+      "trial_id": 18,
+      "method": "ours"
+    },
+    {
+      "slot": "building_18_HPHS",
+      "scene": "building",
+      "trial_id": 18,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_18_TARE",
+      "scene": "building",
+      "trial_id": 18,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_18_FAEL",
+      "scene": "building",
+      "trial_id": 18,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_18_ours",
+      "scene": "building",
+      "trial_id": 18,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_19_HPHS",
+      "scene": "flat",
+      "trial_id": 19,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_19_TARE",
+      "scene": "flat",
+      "trial_id": 19,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_19_FAEL",
+      "scene": "flat",
+      "trial_id": 19,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_19_ours",
+      "scene": "flat",
+      "trial_id": 19,
+      "method": "ours"
+    },
+    {
+      "slot": "building_19_HPHS",
+      "scene": "building",
+      "trial_id": 19,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_19_TARE",
+      "scene": "building",
+      "trial_id": 19,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_19_FAEL",
+      "scene": "building",
+      "trial_id": 19,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_19_ours",
+      "scene": "building",
+      "trial_id": 19,
+      "method": "ours"
+    },
+    {
+      "slot": "flat_20_HPHS",
+      "scene": "flat",
+      "trial_id": 20,
+      "method": "HPHS"
+    },
+    {
+      "slot": "flat_20_TARE",
+      "scene": "flat",
+      "trial_id": 20,
+      "method": "TARE"
+    },
+    {
+      "slot": "flat_20_FAEL",
+      "scene": "flat",
+      "trial_id": 20,
+      "method": "FAEL"
+    },
+    {
+      "slot": "flat_20_ours",
+      "scene": "flat",
+      "trial_id": 20,
+      "method": "ours"
+    },
+    {
+      "slot": "building_20_HPHS",
+      "scene": "building",
+      "trial_id": 20,
+      "method": "HPHS"
+    },
+    {
+      "slot": "building_20_TARE",
+      "scene": "building",
+      "trial_id": 20,
+      "method": "TARE"
+    },
+    {
+      "slot": "building_20_FAEL",
+      "scene": "building",
+      "trial_id": 20,
+      "method": "FAEL"
+    },
+    {
+      "slot": "building_20_ours",
+      "scene": "building",
+      "trial_id": 20,
+      "method": "ours"
+    }
+  ],
+  "protocol_sha256": {
+    "flat": "e3436bc03df2a4100844ea8afa8a07c3305105d80097520fbb361cf7b3fde074",
+    "building": "28a0f28df8e1ff366e7fe040d6ea8592db3a33268fa6a2479a6fe002fb089abc"
+  },
+  "source_identity": {
+    "benchmarks/audit_native_core.py": "add6140b414b68af2b6b021c77c706635ec7f97d672a7a1091a46b290b9c4254",
+    "benchmarks/capture_hphs_native.py": "8dc4390a4e6a873628cfb8b25e6cf1ecb86ea8cf922151836b46ca951f9ba824",
+    "benchmarks/capture_tare_stair.py": "347375066eee22b338fec8f3dbf1950566ab0401c706f027ba35e73bcfff3e3b",
+    "benchmarks/comparison_protocol.json": "07c4fe857ff8f9a528f48f5b35ab73c895ec2b8c01bd1cb35fee7819f02dd596",
+    "benchmarks/fael_building.launch": "0e7959f574dc7f727244eaec943a94e392350fe11284f899b86f744902fefd7e",
+    "benchmarks/fael_building.launch.py": "a4d48bd4296038f190a2e167b46e007a438fe6a2552ccee92849c28c7e0fc7d6",
+    "benchmarks/fael_explorer.launch": "7f6f16661a8cab16e2019183e50e6d6ee2d7cabb66b5f8791c646016ac004ec2",
+    "benchmarks/fael_ros1_bridge.py": "dd7a01f795f1fd4aa83a70864d136f5b92539ebab38a99696b403ced2bcab4ba",
+    "benchmarks/fael_ros2_bridge.py": "32496b00388cc3598c8bcc2fa379d723997cd2e838bae9a2815759c076025f6e",
+    "benchmarks/frame_evidence.py": "593156961d784bc0c5b54215d14c0676716970c8f87ba0b12cf3b4cab1eab648",
+    "benchmarks/hphs_benchmark.launch": "87f05f79a2dbbe47ffbe7796f1441a4664fa4c1c6df3fdf56e079e5e8d0d9ee4",
+    "benchmarks/hphs_ros1_bridge.py": "9bd28543de5f96fec412f05ec19e4f4024ebea8a005223f424fc50ec3af6fc06",
+    "benchmarks/hphs_ros2_bridge.py": "0c9d6400a7cbe3a43503198473bb11027c78046ac879e127119644d9e60827b6",
+    "benchmarks/native_core_lock.json": "40cb7651a69e01e1c23effb5afb17b9d1ef465a5d3c375fbd9f2dee4f4c1ddfd",
+    "benchmarks/native_warmup.py": "14710a89e21f2d559097c496b8e70c142c22c08ea1f6404152741734b889a541",
+    "benchmarks/preflight.py": "628367b540a0646ccc1c78a128554298f71f565b437efa18b1fa5b174c0a0f7d",
+    "benchmarks/prepare_fael_overlay.py": "ec33adea0aa133a74b24c6185538242a035468b2d0add3075480ca4d584e642a",
+    "benchmarks/prepare_hphs_overlay.py": "9dca5099c18bfafccf96e3fa08d278041618850b68fa023ec1c9ad56118d7298",
+    "benchmarks/prepare_tare_overlay.py": "b04b5851569506ec3c424d03ccea8c41a6f37bf2c43f7ef4fc7ccfe80177b6d5",
+    "benchmarks/protocols/fael_init_wait_diagnostic.json": "70d34d250dd186b9cd2571d1a7d851593ec0e1228ef8056a34d8647e316f3294",
+    "benchmarks/protocols/flat_reference_manifest.json": "238d2512b1c4ae9eb36e830b38ecce9c29e3fd89df2353bdc8dde96d92aca482",
+    "benchmarks/protocols/flat_scene_provenance.json": "20dffe897a84af2503f2a5a79c4cb87cc10dbc77a9fa119a00a3897b9d60e08a",
+    "benchmarks/protocols/flat_single45_gazebo.json": "594ea20342ff7f225ea0d68896d88c345a6e23c62e4721b3f5c02b42ce304fa2",
+    "benchmarks/protocols/hphs_corner_fixed_start.json": "2124af0d42918aeea9d5c158f7ae713a735396639574a50206fbebaa5279ea61",
+    "benchmarks/protocols/native_core_smoke_flat.json": "c63638e9b7788f2f73448fbc95e5ab1dada54202e62712e7a0200e6c3b4b27fc",
+    "benchmarks/protocols/native_official_demo.json": "1c2c2fdaa7c06a8ef45a9eb6af9d6e8d6862b801b45ae559c46b21c006d924d3",
+    "benchmarks/protocols/native_pitch_control.json": "9bf4359460b526c5eb99e9c561d4085bfb3a987f77db133fdb19352709a980e3",
+    "benchmarks/protocols/native_spawn_matrix.json": "d2b18ebea6a32d328092289cebfd89774558daf506617c70c3e0f52463f750b8",
+    "benchmarks/protocols/raem_preexperiment_building.json": "e1597edb6dc593e1da0e85b3acdf2a7d92607d49e4198fbd0e316a7d7fed45c5",
+    "benchmarks/protocols/raem_preexperiment_flat.json": "bc6bc94faf9bb5ddb4cf381be3305968ce7b0cd3ff4265e91b870f51b6c9658b",
+    "benchmarks/protocols/tare_gain_range_diagnostic.json": "a58d7fc16b45c654d3729e78717b4c3cb8dad1c3a4164a7a74050dd83d23f191",
+    "benchmarks/protocols/tare_stair_fixed_point.json": "959c576232899feb4feadfc4856ad5e0dfd742db1c86d9b939b930a004804b52",
+    "benchmarks/replay_hphs_start.py": "f3e4d6ab9def95d5d542e7b718784fc0ca68e354a25998be760777ff06be6bbf",
+    "benchmarks/replay_voxel_window.py": "12ab2bba36fcf895b17bca78494e2efa40062077726cbebc88ae4cc0bf266191",
+    "benchmarks/run_fael_ros1.py": "d6539ab934e847913786f4ab4d7e584e4c51694da64a4efc8bf55049b8659952",
+    "benchmarks/run_hphs_ros1.py": "fe9ca56f3c27c7ce504899e995154fb4010d4af02cbabda8865b165f082531fa",
+    "benchmarks/run_noetic.py": "1a673a1d240ed4883fb0ed507bb22b36e6d6990292f10ffa3844fab69188bc5d",
+    "benchmarks/run_official_demo.py": "cc416859c0faa0f0ef5ec5a0ae02aa10ab562ec6b3183f956ca262c6eae948dd",
+    "benchmarks/run_raem_preexperiments.py": "bd555e216296933184867aaa2494d1caa7c942e144330494046ed012420bcf81",
+    "benchmarks/run_tare_grid_fixture.py": "cbbbb83e0d7bc73ae19bd7595580012755444dc17eafe840f1734f10bfe76c6a",
+    "benchmarks/run_tare_height_fixture.py": "30d32990740cb54728865abda48c087b2a0d5381e8526d2897daabfbc429db85",
+    "benchmarks/run_tare_ros1.py": "63f3118e958803d21ac68c76f2462432bd1913f9efb0fbf3631605e74c678709",
+    "benchmarks/runtime_lock.json": "53679fc8ec6d5c0f62479f47a2aafd0fbe647f40d1d10d078bdf8b09ea3e0e57",
+    "benchmarks/scene_provenance.json": "6bef274ea4ad706f0b09d03dd8ed5589e06e40a1c32c4400c21011cf4a528a50",
+    "benchmarks/sensor_evidence.py": "43acb4208eefed18ad2e85b9c8a267806401fffbf3d0d6449b240bd78abf9d62",
+    "benchmarks/snapshot_execution.py": "23d0ba7b15a73d34085aec0a7336f3211c22944079d5f95a7b0ed143f677231f",
+    "benchmarks/src_protocol.json": "e719a45bc78fd7eabee06268bec138344783d1b942abbbe9770842c6c55f7d31",
+    "benchmarks/start_baseline_trial.py": "fced0ea46bb10d949fb7fa3dc51b419bcdf7922f8c11d176e9c1027b39ee61b4",
+    "benchmarks/start_fael_trial.py": "7ff017cc9d624fb4b6bd408e9d8c6be9287cbde53102318e0c24b563be4d05d7",
+    "benchmarks/start_ours_trial.py": "da51acb1fe5fcb0eef2dd06a2ad777776fc9144a205a700d8d7c53dff5ae6eb2",
+    "benchmarks/stop_trial.py": "19fdede140931340ac09eec9a7ad84a34358f8c46f7a776d5cc8f241657aaf53",
+    "benchmarks/tare_benchmark.launch": "b9a34d1939b9a78697b95618985cea3d1a1a89a4c15cea421edb85ebad378d63",
+    "benchmarks/tare_ros1_bridge.py": "eb444a4390d15d4b41a29d0f2cb4d338767d6bf2b0b0b0dc2c39eba955104d95",
+    "benchmarks/tare_ros2_bridge.py": "3bc5c4e72f7ed05555156bdfd69d2c6d602e028ea374e0ef403d6d68c295a5f0",
+    "benchmarks/test_hphs_sensor.py": "f970c429a3cf859637715ec30bd180c812a15cd6aa68482c65eda4fc7a07ab48",
+    "benchmarks/test_native_core_boundary.py": "49379e07c4202ccef8249231652c959f45f4d77a2273d3c49c5c5cb898e46f0a",
+    "benchmarks/test_native_warmup.py": "adb7c774d4a5e892c9bd4684f74199d1720058a8343e84d8aba39a2d62ad9b4f",
+    "benchmarks/test_protocol_transport.py": "0f4a4550e99b8121e737dc73b3b5c5173e489d8108bc5825cdf7dda08ed68869",
+    "benchmarks/upstream_lock.json": "bca27457d04800db516a0b399663e6ea06d4e0841a11117e26a997bd0a2d6440",
+    "benchmarks/wire.py": "b3a47c718e1f12b639a9f83238d5d22761197fb58ad81abfe54b7211a7768d6c",
+    "src/ego_planner/algorithm/bspline_opt/include/bspline_opt/bspline_optimizer.h": "960f6bd2838752f9d6b3a112cdfbd515a5498b26347b3d69f0ee18ccf828d196",
+    "src/ego_planner/algorithm/bspline_opt/include/bspline_opt/gradient_descent_optimizer.h": "dc7d1a2903dca3fcabed6f3ff637f3d8a77b9b248c8375c867427dd4647a00cb",
+    "src/ego_planner/algorithm/bspline_opt/include/bspline_opt/lbfgs.hpp": "24f06fd04d816fa126a41725f4fe6ffa454ec5f93a44f3ffdbe1a3a88d00e7ed",
+    "src/ego_planner/algorithm/bspline_opt/include/bspline_opt/uniform_bspline.h": "8760dbf7f3cf3d21f708c36458e6c34d77a0c040cf6a00260ef8bdcc0aaee089",
+    "src/ego_planner/algorithm/bspline_opt/src/bspline_optimizer.cpp": "18424f2a43af431af6abbf478bbf35a5968ab5c9e12008ee757fc77acb8f74bf",
+    "src/ego_planner/algorithm/bspline_opt/src/gradient_descent_optimizer.cpp": "a0e92e5b297c813b06a1f972cfe82f938eac65ab39961a282167db2d7730408c",
+    "src/ego_planner/algorithm/bspline_opt/src/uniform_bspline.cpp": "bdfefe3931dab3d8f7d4d8c8edb3736c3aa59970af21610dc6ca3c92a91cf6da",
+    "src/ego_planner/algorithm/path_searching/include/path_searching/dyn_a_star.h": "46ddeb78f30d112060d02c29baee5a6c779cd6b7e2f13fdb9b25c6111300bc99",
+    "src/ego_planner/algorithm/path_searching/src/dyn_a_star.cpp": "2d621a30930fc56267f2edef664cb42e7298155ce31cd0b8732866823400d91c",
+    "src/ego_planner/algorithm/plan_env/include/plan_env/body_collision.h": "febc76b91425d57d364b5c242609fa2358b4b4ab476c5b70bc18b8d869897952",
+    "src/ego_planner/algorithm/plan_env/include/plan_env/grid_map.h": "8765023a18a20f0519ab254c7952e98192b12adbd572f6c9ab2523f1305747f5",
+    "src/ego_planner/algorithm/plan_env/include/plan_env/margin_exit.h": "a8f30778ce27d4c65a29c30872ee4fe00a1f091fc48d26b3edf7d40c98a48db6",
+    "src/ego_planner/algorithm/plan_env/include/plan_env/raycast.h": "9a46cf4a0bb177bcd9fce229001a623dff11c55e65eeb32eba3d4209771e2a9b",
+    "src/ego_planner/algorithm/plan_env/src/cloud_history.cpp": "83d877f344a8aa1186246fa6da8440f01b5b17201518fca12a8ff1fec583abc5",
+    "src/ego_planner/algorithm/plan_env/src/grid_map.cpp": "9c25263f230e8ab82ace8541849595ec293836c2f20014d7e582cf1b41b50d79",
+    "src/ego_planner/algorithm/plan_env/src/raycast.cpp": "0d5d4dd09f006a22857d023935267108cb1dbc27c45a59200d992f05eea8aa41",
+    "src/ego_planner/algorithm/plan_manage/include/ego_replan_fsm_raw.h": "93b8e838764263413afda78f899dfaf8c85b67dc2239cf1ac3e7852b6e99cbb5",
+    "src/ego_planner/algorithm/plan_manage/include/plan_manage/cruise_timing.h": "dfe3ae1dcc7c008be27a839c50366089f7505c72ca2689b2dfcf1bff855f290d",
+    "src/ego_planner/algorithm/plan_manage/include/plan_manage/ego_replan_fsm.h": "55abd11d1679aa005618a4b9e174470ff7c2549e5868234652195e3f0d7f8f25",
+    "src/ego_planner/algorithm/plan_manage/include/plan_manage/plan_container.hpp": "42ff21b7e3ad844c7340d1d0b165e10b9884dd9e61b4b2ac7128e6ba7e1ff549",
+    "src/ego_planner/algorithm/plan_manage/include/plan_manage/planner_manager.h": "480ba4b09c8345a52a54aeb4b0d70fce8736cb8fb8f1e5c9fb3c9a47b68be337",
+    "src/ego_planner/algorithm/plan_manage/include/plan_manage/reference_entry.h": "24b05cb86c5aa443d1beaae1dc1608c0d2c47c8052e592a231c097141ecbfd6f",
+    "src/ego_planner/algorithm/plan_manage/include/plan_manage/reference_timing.h": "da3fa1a2fe25ecc63534d4949c76c65fc95880f18230e4ea2ac18a227be149c5",
+    "src/ego_planner/algorithm/plan_manage/src/ego_planner_node.cpp": "034ba6fc9767f36cc49f9f682c2f977e7046af41c3bd4c31689b58797389704e",
+    "src/ego_planner/algorithm/plan_manage/src/ego_replan_fsm.cpp": "438a5afd5c16d1d22f51a81f02932a3b47e3f4699fec677643227b1b5f5f9f62",
+    "src/ego_planner/algorithm/plan_manage/src/planner_manager.cpp": "60d04ce639bdafab524b714ada993e8474dd07a216a0a0139606d6cba10b9984",
+    "src/ego_planner/algorithm/plan_manage/src/task_transport.inc": "b0948aaa8933b96c1a54a6983a628754d9ce4433aedabe2145841df4283b0a8a",
+    "src/ego_planner/algorithm/plan_manage/src/traj_server.cpp": "a6410e9987f8ac2861895771fd4770156e462feeac7bbeed3b42521b8f603f48",
+    "src/ego_planner/algorithm/traj_utils/include/traj_utils/planning_visualization.h": "4d8266ae9eca47ee2f1cd31955177d5954d977c7aec92cec963daca72785940f",
+    "src/ego_planner/algorithm/traj_utils/include/traj_utils/polynomial_traj.h": "79660b5f96898306d0352fb5a7f9f369e429bd8db1b0645491b0ea30b7e6af1d",
+    "src/ego_planner/algorithm/traj_utils/src/planning_visualization.cpp": "1853be8452eb1f04a0c1a5bdf1fcfe7109b48ac2cf64751f2a49b3f3c1454ad7",
+    "src/ego_planner/algorithm/traj_utils/src/polynomial_traj.cpp": "a6ffcd985af57b3b7c3e7e8d5aa50302675a6c7a10ca63ebda656cd3e639075b",
+    "src/ego_planner/package.xml": "8e6dfc350a9c96194311ca1d823da97676034ff882418f6fdfd537a62ae1dace",
+    "src/ego_planner/test_body_collision.cpp": "89b4228ee21f6f320e916d3c73e548678c65c8e5bef5c55184179c50bba06a57",
+    "src/ego_planner/test_cloud_history.cpp": "13ff69d2ae62a67451fc5f4129f279d687f17d5fb1538e11f23bef6bc482e32a",
+    "src/ego_planner/test_cruise_timing.cpp": "2538a205268ec099b96f74a8d03e22cbf5c56bf18ad3faaea6b030b22d13cfb3",
+    "src/ego_planner/test_reference_entry.cpp": "329f305754ffb2432f9b862ccefc60e19f0da59b7d276a89e138ca0f6feb27e9",
+    "src/ego_planner/test_reference_timing.cpp": "cb0b2f148fd78a9575672f27ca63ee9ff328e27c7d3f9a0656bc1a777d197d76",
+    "src/ego_planner/test_sparse_reference.cpp": "11dc66f42755b17c76848a6d5219f0f4a30fa684db4ed220bbd14a080649533d",
+    "src/go2_description/CMakeLists.txt": "e6f5e68a4a017a1d5c7dbfa99cc2c8a23e1aea486884de1efe15d4a0c2a9ab42",
+    "src/go2_description/README.md": "ec8b8d241fe6d05b346716ca3917054f3a6b509a62391ba0c00d23b30322b10a",
+    "src/go2_description/config/gazebo.yaml": "81bd791d825abf9c39e47d3fd6d3216dcae2940d143e2eb17d8add8c36346876",
+    "src/go2_description/config/go2_cts/config.yaml": "e35c67aadd70c125f4ef462acb5e61236eb5f9f7bcb9a5f1d00d58fb5ffd456a",
+    "src/go2_description/config/go2_cts/go2_cts_150k.pt": "3e102d0d5e69aebd25e071bcdd87637596561111f924b160ed5ceb0d5c70f400",
+    "src/go2_description/config/go2_cts_controller.yaml": "b9fbf8f2cb722e1723d10e18d55b07aeb53bfda2f1b3308d7af593ed097de204",
+    "src/go2_description/config/himloco/config.yaml": "b2eacb9ebc98286576b155385768101a7a0eae5dc1d87c32c3a221f750bf6b1e",
+    "src/go2_description/config/himloco/himloco.pt": "d9945f85a39944aaf241a67f7d2b25a15326a0222d0e503aeb05a7f188430509",
+    "src/go2_description/config/legged_gym/config.yaml": "be764bf36cdb659d4c1d07a359ea355dec0b2585254c8fb1c3cd10f392bd62ec",
+    "src/go2_description/config/legged_gym/policy.pt": "6348cd9ccf1a6e1c7c57a48f578cb7d4f35a1d0c0ac8600e34899b2606ea2f22",
+    "src/go2_description/config/legged_gym_controller.yaml": "bf81933da7fe3616c0f000e08bb5909b26c6ed6e3bd1ca9743c497404db06792",
+    "src/go2_description/config/mjlab_flat/config.yaml": "7da2f178e22ad3733d276fe312efafb1cb36b43514902dd13fc20179c7938d48",
+    "src/go2_description/config/mjlab_flat/policy.onnx": "fbb8b61b12f2cd44dfc889f33566a8be2438124efee88b60c700b9605a94187a",
+    "src/go2_description/config/mjlab_flat/policy.onnx.data": "40474dd235917877d657085f3f0a2d485d10e947e3599cad5328337e32222a74",
+    "src/go2_description/config/mjlab_flat_controller.yaml": "8a790856becd6b4e5252abad709905bc81c301061aed8972d24f0f53e92a26e5",
+    "src/go2_description/config/moe_cts_77k/config.yaml": "1b48238f6b147ca5ca5ed9a497a543bd421a18dd74053f19e163879567c997c3",
+    "src/go2_description/config/moe_cts_77k/policy.onnx": "a1fef6a745b74a8cf00669d38a6113fe8c74a6b33a611fbfea7ced6607e2b371",
+    "src/go2_description/config/moe_cts_77k_controller.yaml": "01409d86258b26a772acead742b2de9f04b7aafb9bd7688ffe6ac43ec252c4bd",
+    "src/go2_description/config/ocs2/gait.info": "cad4da4ac05edff45f2244feb7b436112f2ed7cf9d456a6650bb120c10e2708f",
+    "src/go2_description/config/ocs2/reference.info": "4a8b72599d81c5e71e72fd20368eadacbad0b381f85b6824482cc0878bb5a80c",
+    "src/go2_description/config/ocs2/task.info": "bf3a6f7fa4d3d7da7d3f6287946b82774a98d0fc17c6fe4b085e06cbec282a52",
+    "src/go2_description/config/robot_control.yaml": "81bd791d825abf9c39e47d3fd6d3216dcae2940d143e2eb17d8add8c36346876",
+    "src/go2_description/config/robot_lab/config.yaml": "11fd12414ee33d2511dff14a5b15d9deb5b7aea52cffd45ab9d68aebbfb2dc2f",
+    "src/go2_description/config/robot_lab/policy.pt": "9f14cb95e74ac9e5e30954da0fc0c33eaa41e337852ebed19fcee869279ade0b",
+    "src/go2_description/config/robot_lab_controller.yaml": "160ac79407d163c238e71ec3328d9828b5e240458d6685ca722170b95805ff52",
+    "src/go2_description/config/stairs_trot/config.yaml": "d395c653898877dedd556e8a9c6a159f2f05793ee874cee3bf85bbc039425bbd",
+    "src/go2_description/config/stairs_trot/trot_stairs.onnx": "11932c40eb9bd1ed328323d4eb9400b09d53ed904e490d49311c9937d023b9f0",
+    "src/go2_description/config/stairs_trot/trot_stairs.pt": "c4063a41433be04502ceb7c7de75a298d9d388b61bfb556959057230075d609d",
+    "src/go2_description/config/stairs_trot_controller.yaml": "45e2e2b2ae232a8a642e2cd18b1d5be0e88443e146670377634d5f89d7157cd6",
+    "src/go2_description/config/visualize_urdf.rviz": "cc3bb65c5c9cff50e9fec848ca65b0289bb3ff8ad377eda8311c3c50b8d1090c",
+    "src/go2_description/launch/gazebo_rl_control.launch.py": "b7477eaaac517a683d831a99f66979ee9bf6e2e0c690d9e38af5c8b30412c8e6",
+    "src/go2_description/launch/visualize.launch.py": "f3e2331b50a3539ebcff35d5a0a1560ff84bb0e7a2d4a65001f0648ea819d0fc",
+    "src/go2_description/meshes/calf.dae": "29872fa1a435b92bc2b395fdfa7f0aee26101db3c494681896bd4ef24ee7883c",
+    "src/go2_description/meshes/calf_mirror.dae": "79c66be7ed06760bd5001c067a1fb0ac517f639d8b1a5f89be471903b3f359e1",
+    "src/go2_description/meshes/foot.dae": "ffbd95fd641866ce9bd277aa249b92dafc9148d70131fa2c52709a35ce5b710b",
+    "src/go2_description/meshes/hip.dae": "8735e10617afe252cef0844c1d139d15bc6d4c653660d742fea9fe05c2704d8f",
+    "src/go2_description/meshes/thigh.dae": "a622381ae308897ff143b8bbf02f075457c342b22984205040424a5a983246fa",
+    "src/go2_description/meshes/thigh_mirror.dae": "c7bae0b0565c2aa4b7cc15a538d795e9153e0f10c821cc18429e92693172bdc6",
+    "src/go2_description/meshes/trunk.dae": "e52bebbb5c7ff1f6aedee620c9b5b349f6e965360ecc63a9bb743eeff2d0be64",
+    "src/go2_description/package.xml": "b839b6ebcd993842ba8edf30ea431414b18ae848f8ccbda96ac1e59e94bde70d",
+    "src/go2_description/urdf/robot.urdf": "de09b4f633b0e8a869f064621bda8c99c837353dc0f4d67115caed232cc215d3",
+    "src/go2_description/xacro/const.xacro": "1476fae34824c1b6934b59e74f74a7663a6a506a36dc42c05d031e4c44d3c191",
+    "src/go2_description/xacro/gazebo.xacro": "d18da4c25283addb7c6a52b2e4644fbd89a0cdc085eb11ea39d815f8536d16fa",
+    "src/go2_description/xacro/gazebo_classic.xacro": "ff71354418c726f4c2ea414988bce271ce2f74280174cccb526d3699acae9b7b",
+    "src/go2_description/xacro/leg.xacro": "4b20d98f7e36dda1cb30201d38a6ebe29c6b282deca2ebcc580ca5ed2ea5065a",
+    "src/go2_description/xacro/materials.xacro": "834fc4ef93182212f5aba2d9285b556d0d95ce49e49c8d40f006be8fa5ed70a2",
+    "src/go2_description/xacro/robot.xacro": "fd26d544c5caf0eb8b511658fe59a6f63b5aa5d373f30f41932908bb5829c865",
+    "src/go2_description/xacro/ros2_control.xacro": "a2ddae82e2aaab93a25f1bb8fe9f61e88605ac633ac10268c7183150e7085368",
+    "src/go2_description/xacro/transmission.xacro": "ff437ff44f86f86db5236738edd826a4c7ac350a1819b79a42d092c18ce6fb8b",
+    "src/legbot_bringup/config/ego.yaml": "61cee25a05b6d827b961371201843416557836721a6b22bbc1034ccab5cb1937",
+    "src/legbot_bringup/config/fastlio_real.yaml": "5175d5d09347eef87652d496652cef222c055967d8489e37b9b5d5347bb99644",
+    "src/legbot_bringup/config/fastlio_sim.yaml": "2d531577abedd49ca9766db464d7530684e6cf73f3b4c29e55473a669ae92a41",
+    "src/legbot_bringup/config/fastlio_unitree_l1.yaml": "c3915744518e7b8d4c887b83c24a496d2eaf931f3e6f25126540aa325483ebbe",
+    "src/legbot_bringup/config/fastlio_unitree_l1_body_imu.yaml": "b1ab0c4006216dce4f3dbb347ccc806da60059060ddb96d23f9158a8ce78f37b",
+    "src/legbot_bringup/config/go2_execution.yaml": "918878173e60b1a1b001166bfac6dba1d883dd47216636574d49d6993ef4fed1",
+    "src/legbot_bringup/config/local_recovery.yaml": "2d35f6c648a819e143ee24cef3e84c3d2d3031f41629ce4b45b46f502a27c516",
+    "src/legbot_bringup/config/robot_geometry.yaml": "08cb30e9f6910049264af3a91e4908d9bedb8339ccc5ad8168f8e1aac88b1996",
+    "src/legbot_bringup/config/scan.yaml": "04f9b1b37f1dd3db4d7efa38f4540d7e2df601295df534a98241cdd1712b1457",
+    "src/legbot_bringup/config/scan_keypoints_empty.yaml": "55538cd02bfc18b9e397af909d2669a27803d8a048506e93115184301df53cc6",
+    "src/legbot_bringup/launch/ego.launch.py": "161572e3c08970027ca35b330a1a45f88de9dd616e715996927a596432949d4c",
+    "src/legbot_bringup/launch/fastlio.launch.py": "f51d3759f018b5ec41f9501f1f97b4bd3de0487c568982159eb50df9a03a20ef",
+    "src/legbot_bringup/launch/go2_demo_control.launch.py": "01476e9e83fc8be7d4346651f2a32cd76c9849a89c54d6ee087352664860fb06",
+    "src/legbot_bringup/launch/go2_mode.launch.py": "39314a96441e966c2fd722bd0a768571a83ad534c9799d74212c6d1a4aa5dec4",
+    "src/legbot_bringup/launch/local_navigation_rviz.launch.py": "e7789a23a1f69aa301afdf7304be9ccd11e11a7b1b483888ff4381eeb588d688",
+    "src/legbot_bringup/launch/pct_cross_floor_demo.launch.py": "48116e83b6dbe40520f9c3a134ceb7c24823e0b1b50ff8394f4c6d16ecd19d5c",
+    "src/legbot_bringup/launch/pct_plan.launch.py": "464b99179a864247144f5c79146c50d73ef85ac31d0aa779af4a32a9f4cb1966",
+    "src/legbot_bringup/launch/pct_tomography.launch.py": "b09b36f79bfad86c049676a7901e45078596c01738a7a74e781ae69f3a8a6b15",
+    "src/legbot_bringup/launch/real.launch.py": "a4114e12eb4b270d959138e8cbf1a8a4328153b0441fa715db34ed437cfd363a",
+    "src/legbot_bringup/launch/scan.launch.py": "42ff5ac91d5535e3be0f7a379f3562f68bbf10bc868de4c1927b9ad5d004e93c",
+    "src/legbot_bringup/launch/scan_keypoint_recorder.launch.py": "ab491dcad0e66c974a74c5b29e022188e712d03cd4d14abda0345205771d1f78",
+    "src/legbot_bringup/launch/scan_rviz.launch.py": "748748781998d003b8ab84b625b5e6e2f2781422e1cb3cba288d67accd8b5127",
+    "src/legbot_bringup/launch/scan_waypoints.launch.py": "d09f36fb9268be978cb20d3c50d39c0c8047dff8d7cf1bb5ed7395bb6b078e16",
+    "src/legbot_bringup/launch/simulation.launch.py": "ffc63651e226a8f25d1193c6d11988a73b47ba5d07a677ac29e2c728e8c64788",
+    "src/legbot_bringup/launch/unitree_lidar.launch.py": "5058f9f9789bb2e70022c67185477552a8a13ed146f0bff541eb88c0c1672be8",
+    "src/legbot_bringup/legbot_bringup/__init__.py": "6644ec96a97c88ac3fd756b042542ef443c37eb6fd5b867682ed12bf8257d578",
+    "src/legbot_bringup/legbot_bringup/sensor_profile.py": "bec46758f1e77393af6efd5f01d64da17dd67666b292bdfd50cab1691b0c9ce9",
+    "src/legbot_bringup/package.xml": "0f0cc9244f750549dbff34784486d6f58ea49c8b4a784ef455a792098100bd30",
+    "src/legbot_bringup/src/cloud_transform.cpp": "8ed383351aed12a00925e8444454223be19876a131b9e6bdd7f347524636f6b8",
+    "src/legbot_bringup/src/fastlio_odom_adapter.cpp": "763ea1e5fc7e0dfa94f17e1b6eaace2a816e4844e6106fa33e77df0288bc47ad",
+    "src/legbot_bringup/src/global_navigation_adapter.cpp": "dd797c56fd32089848fd58a46be8ad6ba285538a679a68a34817363f8672f2b8",
+    "src/legbot_bringup/src/reference_path_transform.cpp": "04574f5e15c06886996a286d66447e1d627a251b80ea9712270926c5160acfa2",
+    "src/legbot_bringup/test/test_execution_idle_ros.py": "743533c4fa6612a4a8f6f827cc7b1c436e90da7869965eccf1c1a6d9aaa1de23",
+    "src/legbot_bringup/test/test_lidar_near_filter_ros.py": "192b6de1bb83a5c6caaab10e60f6c9c38616fd4e83950d56b47218a6ec79b4bf",
+    "src/legbot_bringup/test/test_lidar_range_filter_ros.py": "9f77f97ffae0573e645c84d26970b607c83e1ba152f0b4b9f48bcd7a0c7bf49f",
+    "src/legbot_bringup/test/test_registered_observation_range_ros.py": "d6e87d504fc47ebf0e524d6891b92c955d751360f2d5d3617f399dc4d3f7272a",
+    "src/legbot_bringup/test/test_stand_alignment_ros.py": "457492e0f0e28a3b97c46cbcde1447c2671a2c794b9dead6c321270a953778fa",
+    "src/legbot_bringup/test/test_startup_clock_ros.py": "9215d762bec801c954f9c836f66aec0926dede3efbb2f5eb77763181ce6daeac",
+    "src/legbot_bringup/test/test_startup_posture_ros.py": "45fb4a2362dbf2163f3ff533481deb748b926bc29497541799a924e62506ef7c",
+    "src/legbot_ego_bringup/config/native.yaml": "982eb4000883298c1203fd9e95cb13f3e82fdc330a893d829a6efda9a3823b93",
+    "src/legbot_ego_bringup/config/paper_benchmark.json": "e719a45bc78fd7eabee06268bec138344783d1b942abbbe9770842c6c55f7d31",
+    "src/legbot_ego_bringup/config/paper_benchmark_dual_lidar.json": "bd2a38ab9ba13da5328a58eb3fe33a2abae969dd6ff1dd5b09b7fae0fa263985",
+    "src/legbot_ego_bringup/config/paper_benchmark_fastlio.json": "c6e02fc1a6142ad78a5cf21cba0baeccdb9e7cf2887f46694f6880ff61076f61",
+    "src/legbot_ego_bringup/config/paper_benchmark_gazebo.json": "e719a45bc78fd7eabee06268bec138344783d1b942abbbe9770842c6c55f7d31",
+    "src/legbot_ego_bringup/config/paper_benchmark_single_lidar.json": "c6e02fc1a6142ad78a5cf21cba0baeccdb9e7cf2887f46694f6880ff61076f61",
+    "src/legbot_ego_bringup/launch/ego.launch.py": "1baa62ec27ce812086e995935c39344d964851cc1c104b0b3f3c71d623bb0bf5",
+    "src/legbot_ego_bringup/launch/ego_exploration.launch.py": "cf49af35ad3efdba853e380652cebd306ee095fa12cf4bc3ff907544fdc86857",
+    "src/legbot_ego_bringup/launch/ego_native.launch.py": "1e5bb69ab91ec827c13bef8b24d7f072e8e6538690c57e021a4016a8088cfcc7",
+    "src/legbot_ego_bringup/launch/ego_native_demo.launch.py": "6552f7dac691b4c9cfa41920b2ac16dc7aa703cb4fbdd493550e013ac19f331f",
+    "src/legbot_ego_bringup/legbot_ego_bringup/__init__.py": "e427d7d9b06b847d5f40fb81cef4ba6824d684a301cbba0278a20b5c18d20e7d",
+    "src/legbot_ego_bringup/legbot_ego_bringup/gateway.py": "46015cdaf7299062bbd0207a42976d706bcd942d85d7189d41e81cf9d3aeb5e8",
+    "src/legbot_ego_bringup/legbot_ego_bringup/inputs.py": "c13931e84880ac844a1cc82749e00592d256953035ab750f6c50b18c4080e528",
+    "src/legbot_ego_bringup/legbot_ego_bringup/launch_support.py": "8f00dad93fbda78d653e48df22af627d1121c9a6d3c001748973be8c2b620c04",
+    "src/legbot_ego_bringup/legbot_ego_bringup/motion.py": "8cd2d2a0ca07adf5bc2d84b25abc04db5e5e296e563193310e24df2402560e14",
+    "src/legbot_ego_bringup/legbot_ego_bringup/rotation_safety.py": "6d3f863a68fd8aa3bcc65ef5a2c8256e1b2c7e96c8e1ba7e233e66cc1ed5e0a4",
+    "src/legbot_ego_bringup/package.xml": "d628bb62c05a939f9ca1fed1d595b666aee94420bed8821d2ac6e6953b13425b",
+    "src/legbot_ego_bringup/test/test_gateway_ros.py": "bd223a68161cc285488b8ec5f15ff477ff5982d7b8eb82046a7929ed2c2582c6",
+    "src/legbot_ego_bringup/test/test_motion.py": "d8c4921e3da3116c273bd70c528f4f470affe1bc7f02a3992f20e85e1cdac7e8",
+    "src/legbot_ego_bringup/test/test_native_inputs_stop_ros.py": "5661261bb240d41ec715e8ec58810fbd5e4696950f3fe56c5f4da82f97d01f25",
+    "src/legbot_ego_bringup/test/test_native_task_ros.py": "d8fe21c0302716645cf2ffacba4dc7ed9eef533f640cce6e1b567aa829cbb7af",
+    "src/legbot_ego_bringup/test/test_rotation_safety.py": "b315466df8add69440bd1a13570056064155c1c99bbf3d9ff526ca24705694c6",
+    "src/legbot_ego_bringup/test/test_streaming_reference_ros.py": "9635b167e1914957e97f332dacab7eca776fe98bb194d41ef5972ced98900a04",
+    "src/legbot_ego_bringup/test/test_task_tolerance.py": "14335154cc9597f37ffcabdcd231b27e173f5bf55330a2e8f8b04a2a3f7ed12e",
+    "src/legbot_exploration/config/exploration.yaml": "2d9d28fb70cae1cf74431b6f299204a3c425935ef9a7e71b7d3c5a9f248090e3",
+    "src/legbot_exploration/config/multi_layer_map.yaml": "28e6aec54ac08fd285db92fe0206d8075ca2c0426e3ad2e51aa68d8d11168bca",
+    "src/legbot_exploration/cpp/include/legbot_exploration/ascent_task_lifecycle.hpp": "596061a52dd5fbf77ade6866e5a6e1919069b993c7a71f2a902d4fe1ad4f79c6",
+    "src/legbot_exploration/cpp/include/legbot_exploration/cross_layer_task.hpp": "48ebd42903d6676953c83254c80b1efda9465ecdcf79b318ab65ae844139926a",
+    "src/legbot_exploration/cpp/include/legbot_exploration/distance_band_selection.hpp": "8c90e7a3666197b4c293cf3ba9ea0a37f34392266c9c01f2e41aa0ffc8476ca6",
+    "src/legbot_exploration/cpp/include/legbot_exploration/exploration_candidate.hpp": "fa8faaaa5c2d34d2bcde683782f9ce8a66a3c58989ec9bb9ed070b9658bcffae",
+    "src/legbot_exploration/cpp/include/legbot_exploration/exploration_node_factories.hpp": "02c2007ff780b5d00ad0258bf1ffb490537a404f5a125a99f89ef234985b0b70",
+    "src/legbot_exploration/cpp/include/legbot_exploration/frontier_approach.hpp": "618574442d2efae2a9bf2715130e1dfd4011577f0b74af87c7f3e5edca3375c6",
+    "src/legbot_exploration/cpp/include/legbot_exploration/pct_backend.hpp": "397dbdae3ceacdb7d2f80d1fe8c5bf5c2d563cb15773d20ff087464652d20048",
+    "src/legbot_exploration/cpp/include/legbot_exploration/point_safety.hpp": "38c656b8ac9ac97b5a9e8ab28628a1fe9e7fcba35a0e873fc8c0d1deb22473c8",
+    "src/legbot_exploration/cpp/include/legbot_exploration/recovery_planner.hpp": "00e2f763da4e124ac2a84e77b5d7eda1c78b6c9e74b1e6c72103e819d964088a",
+    "src/legbot_exploration/cpp/include/legbot_exploration/reference_path.hpp": "5ca497dde11f46562f5b47e5b83a2c447968a748bb57929b27b88dbde6b9f53e",
+    "src/legbot_exploration/cpp/include/legbot_exploration/route_orchestrator.hpp": "7971f836bb0b565b0ecfccb15a8f15ee8664723824c644c7685739e8e4e45b7a",
+    "src/legbot_exploration/cpp/include/legbot_exploration/same_floor_route_planner.hpp": "03138a41e6543239711450ab24eb903307c54609c96562927e8e673e80f48ac5",
+    "src/legbot_exploration/cpp/include/legbot_exploration/selection_resume.hpp": "fb4086f20b37d49a5e0a913aee4f68ce91cb5f4cee26cf18a52f1a40c696f45f",
+    "src/legbot_exploration/cpp/include/legbot_exploration/shared_layer_map.hpp": "0381100fe8f542755cfd8b345adbcb0f7e720a4507a80de6f1e11fd644c11b86",
+    "src/legbot_exploration/cpp/include/legbot_exploration/single_floor_exploration.hpp": "b9b2fc6c367fffbc61dac689619a600a378efe33ad7b73c16bc43def16e2f0bc",
+    "src/legbot_exploration/cpp/src/batch_cost_commit.hpp": "d5674a1002ae51378b41a45fdb82d4667d316850c2ce3139783cfbb793121134",
+    "src/legbot_exploration/cpp/src/combined_exploration_main.cpp": "a616f9dd58f82bf1960a9c25cad636ecc8598637ebe18e3520dba055b0319cc8",
+    "src/legbot_exploration/cpp/src/exploration_candidates.cpp": "062476d658feca6d2646b001278b0b9decf88c35d34ab01273000d895efe23af",
+    "src/legbot_exploration/cpp/src/exploration_controller.cpp": "5b459c2e7bdefd30f37d4f8320f307dd24b0a34bf90a18925419e0e9b3030a00",
+    "src/legbot_exploration/cpp/src/exploration_controller.hpp": "3c83695734c3a363e390aa72b5a81abae80c2a41e10ce02a3cd7d019a30c6c67",
+    "src/legbot_exploration/cpp/src/exploration_controller_modules.hpp": "68990e1895eba477e63d808e7a44659febece04e3226af3cdfc4a074e42b0cb0",
+    "src/legbot_exploration/cpp/src/exploration_controller_util.hpp": "fc3ef2d2b1ec50aaf22dc34e21e215aaffe795ee52d74d26768151204e4b64e2",
+    "src/legbot_exploration/cpp/src/exploration_distance_bands.cpp": "43e9871d443ded4c0eeebc1599953db267bb253f15e08aeb0e3f67d5d2adb72c",
+    "src/legbot_exploration/cpp/src/exploration_policy.cpp": "c278b64862edfa17e0d08cead94b2f427286318700ffc97db652cdf092d60e61",
+    "src/legbot_exploration/cpp/src/exploration_recovery.cpp": "5dee644022facbc58bf6b4b50c7bf622a4515c0dbc85b99e821ef6358bb2f277",
+    "src/legbot_exploration/cpp/src/exploration_route_dispatch.cpp": "8926c27ca8cdd532bf208e4ed9aeef960ae65347d9b30c93cabc530588ae13d7",
+    "src/legbot_exploration/cpp/src/interval_queries.hpp": "27ce522f2a1b3a8b837347b0d706b5e7ca656b6caa54cd749d316cbd0e23b94f",
+    "src/legbot_exploration/cpp/src/interval_rays.hpp": "0e49ac5e9ed41fee5dfcbd90a6f69809745604c58bdd916ef15b2e96ff6a10a6",
+    "src/legbot_exploration/cpp/src/layer_kernels.cpp": "5634e4b7dd2118cfa04e562547eca6da128bd358b48407d016666deeee18b8c0",
+    "src/legbot_exploration/cpp/src/online_layer_map_node.cpp": "7ad1012194cea697bb67e1ce30c887188426bb2c04a4baa5108c19115863ef83",
+    "src/legbot_exploration/cpp/src/pct_backend.cpp": "695c91ba473f83ec2b218176423a14b16eba4edfd77a04aaed2d7ff1e8ae490e",
+    "src/legbot_exploration/cpp/src/point_safety.cpp": "a7f53c65680f5f077064d28bd2eaad2bd83e7eefb3c6ba370ec300ad4f5b5be3",
+    "src/legbot_exploration/cpp/src/recovery_request_planner.cpp": "8bd6ff5f3ff993da7f644f945ae8cf5c256d4dc1d515e141c4f356ef54442257",
+    "src/legbot_exploration/cpp/src/route_orchestrator.cpp": "799f5d10b54de99a3b46752de6860090950c07cadd700e448d20f552c57b6653",
+    "src/legbot_exploration/cpp/src/same_floor_route_planner.cpp": "7b83af9dbe736213fdb6c78c026b54512754a1c9527ef8f76a9405ce809e6e08",
+    "src/legbot_exploration/cpp/src/single_floor_exploration.cpp": "62b835a3a14482f43797a78427fa87b30f121555ab9ca7a79fa9409afebdfd5d",
+    "src/legbot_exploration/cpp/src/single_floor_explorer_node.cpp": "3dfa9c4da74858d10186d0d48369243670bdbd8ea34cdeac1625851425ff4bbe",
+    "src/legbot_exploration/cpp/src/surface_retirement.hpp": "693848fe1a9c506fe4663b231a79abb894d7b344f9fac4095f818e5a3f742458",
+    "src/legbot_exploration/cpp/src/voxel_evaluation.cpp": "80f5c10da7d54a54744508a232d73a9663ac304631f3063915b705833c62b704",
+    "src/legbot_exploration/launch/cross_layer_test.launch.py": "6b5d17a12ede77a60499bb170177dfb23098226f4638941fefdccf4619f15aa7",
+    "src/legbot_exploration/launch/exploration.launch.py": "a1d00f27a58d2f5f779c489fc8bf95607be2da6b2ad2dbd4b6ff8f9689bf8717",
+    "src/legbot_exploration/launch/exploration_demo.launch.py": "e8879db4186041814418ce73f01a167db1ce4f28db2b22b1fde94815e8218e3f",
+    "src/legbot_exploration/launch/exploration_flat_demo.launch.py": "85e0a63c9b50bd5acd8804b11154069da3993d6dce5b1c9127c9acac6cd2ede0",
+    "src/legbot_exploration/launch/multi_layer_exploration_demo.launch.py": "0f2aaf9b45b0cd481de0c753a15f4b952569370e24497149b683de5907887ed5",
+    "src/legbot_exploration/launch/multi_layer_map.launch.py": "006ca5ce7fa1a98e680e3931963067bbb89b7183357c1873f106cc42d63b1a5e",
+    "src/legbot_exploration/launch/online_scan.launch.py": "7dccda2dd65cf33509b0ddc83e88e224d83da06d174c4c540e5f8491f29714cf",
+    "src/legbot_exploration/package.xml": "4f94fcffbc32269eedb354f58116dc382da39271f63723b25fbf5e3f919502e1",
+    "src/legbot_exploration/python/legbot_exploration/__init__.py": "aa526f8786de00b94801bbb8d3f0bb5ecaa09cc9389368a3f9274abc1de8b1d1",
+    "src/legbot_exploration/python/legbot_exploration/batch_compute.py": "7c61def840fa6cb97d294f3ac571783435fe2c741ff879acacb7703ac9f27467",
+    "src/legbot_exploration/python/legbot_exploration/benchmark_metrics.py": "c28120bad686282ce5bec0c1b60217dccae69cf0b32008e4689ca43aa7acdd14",
+    "src/legbot_exploration/python/legbot_exploration/benchmark_recorder.py": "d25ce94d11043b10dd6afd9a3391822252839e7a4b694728082684d85c14ee46",
+    "src/legbot_exploration/python/legbot_exploration/benchmark_reference.py": "17aff29f23b0036ca8473039496ae97ab80910ae0753c7c45966cdef4129fc29",
+    "src/legbot_exploration/python/legbot_exploration/block_pct.py": "0a91e21688547ad9a8237a9ad33fe02f4b37d3e138fdc30cd38b9a7465b6b2fe",
+    "src/legbot_exploration/python/legbot_exploration/comparison_metrics.py": "9c2da2d635b3f369867018c20412dd29c75d46541a6c3e0ec8a803ddf21bd6c3",
+    "src/legbot_exploration/python/legbot_exploration/comparison_summary.py": "f15c2be958bcc89f4d8cd1b5317778423e44b6d6d115294d6e93bff5a5e7ff1d",
+    "src/legbot_exploration/python/legbot_exploration/continuous_stances.py": "444bc7440d5134f5349e258719d8930528acdc60d9986075cf1a6590a98bcb8c",
+    "src/legbot_exploration/python/legbot_exploration/evaluation_runtime.py": "d10323069ea901338b2ce0fa69d30922fa36c8be01561e6027926023af96d0bf",
+    "src/legbot_exploration/python/legbot_exploration/evaluation_trajectory.py": "944d7f359f5d0d7822609dc26901bab6dc8bda28fa04f7c16e2107c4aea8851f",
+    "src/legbot_exploration/python/legbot_exploration/experiment_progress.py": "872d9a8ee77495e5fcdddc47d3e868ddb31e35d157adf59f0e8bafc347491ece",
+    "src/legbot_exploration/python/legbot_exploration/fixed_layer_map.py": "e57c08a79edf6670f7b9d7cb7c088267b64a0e1939f5d559f56419bf9192c03f",
+    "src/legbot_exploration/python/legbot_exploration/interval_map.py": "2c41c230afd1439b6ad33a03db5c2d1b2c7542c9a7c9d0daa89ae4ad67817665",
+    "src/legbot_exploration/python/legbot_exploration/interval_rays.py": "13c7f886393a838100fa75cb8f9756101829eae7133b7ea56bdb6657969146d1",
+    "src/legbot_exploration/python/legbot_exploration/literature_metrics.py": "b2f126a19f7b75cdfad7d2770fa36ece41486553572a7ce432fb5bce73263595",
+    "src/legbot_exploration/python/legbot_exploration/local_backend_limits.py": "3e9d90c50607ef140b517bc8f8834b3da8d95b4abe599cb65f12ed8950a0e04e",
+    "src/legbot_exploration/python/legbot_exploration/map_costs.py": "64504c9559a0c073316eb49cd9a2bc37e2e96984df7f0827bef90f12a42e49e8",
+    "src/legbot_exploration/python/legbot_exploration/map_evidence.py": "50e836e042b69e7fc463cb59b2bc9cbc1624dc725f6f789572f19e25eabaa8d0",
+    "src/legbot_exploration/python/legbot_exploration/maximum_progress.py": "2fed60defcca60131e8afeb369696340272a3ea6cd1d3f48d4ef2894913bdde9",
+    "src/legbot_exploration/python/legbot_exploration/navigation_evidence.py": "190c61fdb0bff994686218cbe050dd03e895256eeb7a29d846bc6fa11e8c67a1",
+    "src/legbot_exploration/python/legbot_exploration/online_pct.py": "ac9c21162095a784ffbd0343c59a0f6a6acc4353087c05b51ffc6d29700a0274",
+    "src/legbot_exploration/python/legbot_exploration/paper_tables.py": "cb1f89e6d74362137a117c5a83acefce546a3985802a2fbcbef4129eb8d0f46f",
+    "src/legbot_exploration/python/legbot_exploration/parameter_snapshots.py": "b1fdd42b9a87e372a74576f3d54480e5b2d842873c7c27ff50d77031b196619f",
+    "src/legbot_exploration/python/legbot_exploration/partial_progress.py": "9e8c8ffdaf0741c248d47d5ccc60d2f69f1a404434c1a3fc4ee9009652c874f9",
+    "src/legbot_exploration/python/legbot_exploration/pct_blocker_review.py": "425b5ddf9f48ccf30eadb3ea0f5f934755a6d2bb97ad4eb8170bf0fdd3f42015",
+    "src/legbot_exploration/python/legbot_exploration/pct_connectivity.py": "0c29adc50b3537db298f9b1b2e8b1d50c833956024072d671ddea2d39fe4ecc0",
+    "src/legbot_exploration/python/legbot_exploration/pct_frontier_components.py": "0045654c648457b521b712205b1e7bebf77055c9f96761d804b937f5715fb7fa",
+    "src/legbot_exploration/python/legbot_exploration/pct_frontier_index.py": "71a7848d1d989435a627468c31b36c0b1a8cb63aa4d7e63a02643c4b30059023",
+    "src/legbot_exploration/python/legbot_exploration/pct_frontier_observers.py": "84ae6a0fd3a4ded244773964085917c7f0b9fe5fc04581df315849084de7f258",
+    "src/legbot_exploration/python/legbot_exploration/pct_frontiers.py": "727e64b3869b62fb4de28af364e94d4033e95c6048dcf1debd0edfe0818e1fd2",
+    "src/legbot_exploration/python/legbot_exploration/pct_inspection.py": "b11987817b16eb9627f2071741b7f5245a820ad327a2f1cbe4f126daa2e66014",
+    "src/legbot_exploration/python/legbot_exploration/pct_observation.py": "526f57d55802463af45d4518890c952688c16aace7793b7319f32ea44fc22dc7",
+    "src/legbot_exploration/python/legbot_exploration/pct_observation_bands.py": "78994bbb4c64a3e3afd6dad5516f01e12caf26984bfc12aa85d4cf978b8f284d",
+    "src/legbot_exploration/python/legbot_exploration/pct_observation_poses.py": "dde9218f5a705aa24c5470dc39022bb4f78e7d10e6ef34979ecea44f7f6b12c8",
+    "src/legbot_exploration/python/legbot_exploration/pct_platform.py": "3eb9634331d8bdd872580addb0e7acc835e231c948e90a458f0359f4012cfbcc",
+    "src/legbot_exploration/python/legbot_exploration/pct_platform_evidence.py": "30a6a4bd7f626ff32ec617cea754671e0062ea0287e13e98a2397531abb868b1",
+    "src/legbot_exploration/python/legbot_exploration/pct_stairs.py": "13529490f72422075367c809fa1eb995d11b189724ad8fdc33f558bbdb8dee89",
+    "src/legbot_exploration/python/legbot_exploration/pct_support_targets.py": "2735189c33bc24e7ca2426d5895f2724adfb76382c4128e16df351a12d359fad",
+    "src/legbot_exploration/python/legbot_exploration/raem_comparison.py": "3f2195e9173de02231c3d1c28d86e61761d7b630f49b2c538067defaa953bdc1",
+    "src/legbot_exploration/python/legbot_exploration/reference_geometry.py": "0aadf7986658ec7315a8ab5ef4ac964d08a3e4b97c076e6e4f05379db6d5c3b3",
+    "src/legbot_exploration/python/legbot_exploration/reference_geometry_comparison.py": "7be713d10ad3eb429f984b8fd52642957c0b91ad30e2fa8e410c2111bcff682c",
+    "src/legbot_exploration/python/legbot_exploration/reference_path.py": "c6ac632d5a89ab0255a442788493fb328d2b2492f813c92193458a3aeab9db7e",
+    "src/legbot_exploration/python/legbot_exploration/reference_preparation.py": "b0af39f2bbd86bdb1a67b11c6e31eeb492b7d2f91bd84367be57ebc83c268247",
+    "src/legbot_exploration/python/legbot_exploration/rviz_display.py": "446bd4d67d314003ae25b805cf2b41bac276b32a1109f6a5c2752c1fa6da92ed",
+    "src/legbot_exploration/python/legbot_exploration/support_extent.py": "3522d06cd0134eb416cd5d24a37b1ea0a16030fb95b19126f77b2e08ce41e520",
+    "src/legbot_exploration/python/legbot_exploration/support_recovery.py": "ba6d904a5b591b64e2bb9b8c198c029311189b524b517b68e90f1eea5319e948",
+    "src/legbot_exploration/python/legbot_exploration/surface_observation.py": "9cc755332b3eef04ad579b180b6dd3ac5fa38b2144991dec0ecf82b4dea417b1",
+    "src/legbot_exploration/python/legbot_exploration/surface_orientation.py": "0ea6fd94588fc7893c30cc6903788f5973bd90ac92bfbe71f10b4f88e7e393ab",
+    "src/legbot_exploration/python/legbot_exploration/surface_relations.py": "39c4b1a45f9d8fe65673910b07c2056dc9b974939fc71c06b255cf39418dc47c",
+    "src/legbot_exploration/python/legbot_exploration/surface_retirement.py": "33353188f357255e5282e210d695a5a819081e415dccfa561741cfdf3bb23b79",
+    "src/legbot_exploration/python/legbot_exploration/surface_update_stream.py": "0c281fec0512bb97c9b2a9d6aff0017f246d5526101492365ede992b627bdf2a",
+    "src/legbot_exploration/python/legbot_exploration/tomographic_slice.py": "e7b143700b514e8b231a8f9f36afe9edea379359ddd4f50ede8d5c08cf781bab",
+    "src/legbot_exploration/python/legbot_exploration/truth_coverage.py": "458f571596ddd0b87a0eae820ab5e924900ce5cf3d47f303f19019f9cef3b034",
+    "src/legbot_exploration/python/legbot_exploration/voxel_geometry.py": "82d318c32eb7641b6d4bd9fe9f2d898b8a2678a806c701394a8f4e30e2d7e605",
+    "src/legbot_exploration/python/legbot_exploration/voxel_metrics.py": "54906b590741b8cc5158fdabfa37bf425c9893c934b2b083cc4ff711839cee1e",
+    "src/legbot_exploration/python/legbot_exploration/voxel_reference.py": "11c56a3a2973c6af87c246b7db16d8b538256fca69d4002d05a887776521da2a",
+    "src/legbot_exploration/python/scripts/verify_flat_coverage.py": "1f7a332ea53e1e27a331e221b0c398d9c25817edca28b2d32bc7fbf652b92805",
+    "src/legbot_exploration/test/ascent_pending_fixture.py": "4c1c43767a7153c1e9b4f5dacd4ad1a762a3ff287b4ed6e7d1bd01f4d2b50f45",
+    "src/legbot_exploration/test/distance_band_fixture.py": "d9f41fb71db31c7e49ef43290ab14b12c8906b15bc9cbc732ef50f18b391abc0",
+    "src/legbot_exploration/test/evidence_delegate_fixture.py": "90823d88ea498e9bb3025df65dd9eb6130a2b027acbed6b20b29874c5cac88c4",
+    "src/legbot_exploration/test/near_review_fixture.py": "4c3515dea3ba48a9752481c8d1d89808b8636f03b806b67ae8971b2982209294",
+    "src/legbot_exploration/test/test_adaptive_reference.py": "abbd1c0f2fd31d0553a84a3eb6f3cb89260c7f80584fcf90696aebc461af1bc3",
+    "src/legbot_exploration/test/test_ascent_observer_ros.py": "09e17e2f8250c0662085af82ab795da800f9615ace41b586282fbc6e7cc5115c",
+    "src/legbot_exploration/test/test_ascent_task_lifecycle.cpp": "e9304b992a3edb1019a11cb378ba594509bf2d06046ad2c055be9d2266b59f2c",
+    "src/legbot_exploration/test/test_backend_speed_isolation.py": "fe5d8839c81d1966bae280c1dc6fbef86d0735700110eb69f1015483e754e6df",
+    "src/legbot_exploration/test/test_batch_compute.py": "2d393736f79798e66f0599e63496e8c6b11cb07f5f750fbdab397e21afcd0cd5",
+    "src/legbot_exploration/test/test_benchmark_configuration.py": "8949d1778c338f15150812dbf114f605c605279e07eba891382ac4488e707245",
+    "src/legbot_exploration/test/test_benchmark_metrics.py": "b6bbff2aaa765cdf5896ede5aa5cdf8ee0e87c3a1ce29314e16d01451f566af7",
+    "src/legbot_exploration/test/test_benchmark_recorder_ros.py": "c8dbb563865788e33e7c20558a13f37381e3cf40e729aafe62262b8b40fa5305",
+    "src/legbot_exploration/test/test_column_obstacles.py": "48e3296b15682a7ce3e9c307b9ff79d38d1fe41deefd39f24795981e8c2d37bd",
+    "src/legbot_exploration/test/test_comparison_metrics.py": "7469845edd90fffeb8c67bc8b0b87432d6855e873e4af44b60e84c07d06b1e5c",
+    "src/legbot_exploration/test/test_continuous_stances.py": "2823ad619565450163f566dad899dcdecd9e1f8aca170ced88eebc9bc01fd7b7",
+    "src/legbot_exploration/test/test_direct_ascent.py": "0654a8c2a6eaf9b7f6dd0a6afba4868cbd00a6e5e16455dbd8fbe2db6132d0d3",
+    "src/legbot_exploration/test/test_direct_cross_layer.cpp": "9101f5815b441556751212894336297704b1add38b51872309d917b8af0e9d55",
+    "src/legbot_exploration/test/test_distance_band_selection.cpp": "20b48ae14c1343859f4be51e685c77825215f1bd2f12695f2f49715a45696211",
+    "src/legbot_exploration/test/test_evaluation_runtime.py": "315fe074347bbd77d0657ea3b537bb068557883f694141326fcba6c9e1cb926b",
+    "src/legbot_exploration/test/test_evaluation_trajectory.py": "76364d375c0c3919f0b6940320ec2ee6ad917aa150e02d6e520aa76767ad6065",
+    "src/legbot_exploration/test/test_execution_actions_ros.py": "487f3f415a9ae5f0a94ca7c63701246b510c7dbf3a834caae661521afbb58c06",
+    "src/legbot_exploration/test/test_experiment_progress.py": "202f98497bf8a316fa232ffa89bc36a0d32ca0d5a0faac0393b70dcdfb80a1cf",
+    "src/legbot_exploration/test/test_far_free_evidence.py": "76d3727d4967e2a205e6c4824acb3e9e87d3e0b531d3b811c68f95d18b82eb0a",
+    "src/legbot_exploration/test/test_fixed_layer_map.py": "f7e99f5452ec2daf6d77bf4aa950177a5e2b10b861e33c92bfece9495738ef33",
+    "src/legbot_exploration/test/test_floor_search_scopes.py": "953600505781cf1635e5cb6a7ad6cb8da5abbdd63ff411eeb7e8035e6cd88872",
+    "src/legbot_exploration/test/test_frontier_approach.py": "3c4f10f48fb4a14b17d495da7a684000091578eb6f317a778ced904cc916aab9",
+    "src/legbot_exploration/test/test_frontier_component_updates.py": "8ea39eaf9ac86f7fcebe163824f02b4855c97a612b0cd2b1c9500d7b189c2945",
+    "src/legbot_exploration/test/test_frontier_step_reuse.py": "6b66dd01fd9a09a6a18e6c29c5a428ca8e2194f76f9bfdfc914632061b9cfc10",
+    "src/legbot_exploration/test/test_goal_progress.py": "c1849584648be5fd2a5304955bf90e8c1efe035f0283c1b5b11a9e380d252def",
+    "src/legbot_exploration/test/test_gpu_rays.py": "0577b7486e303c92b33714e2db44c17d908e4b0cba6b020ff139d36ae3b90826",
+    "src/legbot_exploration/test/test_interval_mapping.py": "350751922082b39148cf545f705bb5e5e679944d152456a49661bb669fa457aa",
+    "src/legbot_exploration/test/test_interval_queries.py": "4a6a70e82632cdd51a9376bf5a7caaef968c45e8e8e1ab9b2ceda8e58da1806c",
+    "src/legbot_exploration/test/test_literature_metrics.py": "96a074260d85a3e4df53aa06e6d76301a13b39ffe2cb697ee3c839a3bf5cdc69",
+    "src/legbot_exploration/test/test_main_slice_frontiers.py": "abdc581261e16b1b98e8dd8dda41fdef10bdcf5e2d00cb95ad82818391fdde0c",
+    "src/legbot_exploration/test/test_map_publication.cpp": "b101c14a550aa5c040180481abdaf3b6992ee3da37555f2d68bd089ec6ce5c5e",
+    "src/legbot_exploration/test/test_map_update_locality.py": "307455d7cc515669377b7132b9a330c91cdac2c8858c3be01b208d75e77c19d3",
+    "src/legbot_exploration/test/test_native_accessor.py": "bac9a6f39ecf8575015749ed960ccfdcd464b350ef1885c20aed0a022b17c46d",
+    "src/legbot_exploration/test/test_navigation_cache.py": "e25a5db7cf420fbcb652d365a926a4e79807cd6dccb8a6acb5dcb96b106a63fe",
+    "src/legbot_exploration/test/test_observation_bands.py": "17288d5f85e4e83c1fd7cdedd2db9c902165509469a01770c57f27d3ed171356",
+    "src/legbot_exploration/test/test_observation_progress.py": "adc73a3622c871ce6e584f8ee76ac7328c3a2f942519dd25eb0d94c5600ad82e",
+    "src/legbot_exploration/test/test_observer_batch.py": "8120e58945d3d47c35a76a655cb8cafddd3c42707279caae72f0bf84d79776fd",
+    "src/legbot_exploration/test/test_observer_no_progress.py": "b65ad584722e86a6b98e889dd7bd2f90aefb2416303149a9b72cb6c594d7c0ba",
+    "src/legbot_exploration/test/test_online_pct.py": "b72220c0b24672cf3a7c9e6d98b96a447565a3bf225aefaec593cb8b3f657644",
+    "src/legbot_exploration/test/test_parallel_slices.py": "848fc29167ea46f78178ab9a234e0c5657effff634cfa24af13ac3d0c41d43de",
+    "src/legbot_exploration/test/test_parameter_snapshots_ros.py": "e4dafc140c5a6b8aae5e53bb3ff02abea03bbb5890b3dd5469c88510ad72026c",
+    "src/legbot_exploration/test/test_partial_progress_policy.py": "d7bc84ebc791ead81050fa2e5f592c720413610da304f21bba23620d103182a2",
+    "src/legbot_exploration/test/test_pct_cloud_sources_ros.py": "7c27deb898b329e27a48510d41c657f443740d725152df2430c9065083dd865e",
+    "src/legbot_exploration/test/test_pct_connectivity.py": "c2b2ac7589d6d5db54ccab2d348e8333da98eee526c3f7695d98475b8617fb3a",
+    "src/legbot_exploration/test/test_pct_controller_ros.py": "22862a55b7437d1e9f704ab2de28ba9a2dedbc0af43ab14e08e25e2210709770",
+    "src/legbot_exploration/test/test_pct_embedding.cpp": "219ed517df09b9ffe74ee1283039e10fc6c280856648cfae8996a9df8ab57b8c",
+    "src/legbot_exploration/test/test_pct_frontier_index.py": "9792194c695859a78f826548e4fcb7c587c7c5fbe65e5c747e970ffd3608d555",
+    "src/legbot_exploration/test/test_pct_frontiers.py": "808b0df768895d853c724ade90e3257839366d04351390c216add29379cd316a",
+    "src/legbot_exploration/test/test_pct_local_window.py": "08ec68bbdd485c0082a321f32052283058739f9910efc63c296b109dbedd717e",
+    "src/legbot_exploration/test/test_pct_map_ros.py": "58ae974a5c6b39ad3849655cb0fc567e711e77b489c553eefe62c1b58739af47",
+    "src/legbot_exploration/test/test_pct_observation.py": "d3f2ad06504abc20d99b0b5598506cf16b4a2d36fca155d716dbab3d5d5f72e3",
+    "src/legbot_exploration/test/test_physical_passages.py": "8c0811e5e1beebe8ae4191e619e1c8bfea1b4aec3ecd9c058d149746b65f0f96",
+    "src/legbot_exploration/test/test_platform_evidence.py": "ce6dc4444018b541ffa08d6698a738ff953a58a3edb09bb994d43e21280bc50d",
+    "src/legbot_exploration/test/test_radar_height_frontiers.py": "872c02686a7326af99313b902ca76620d4433dabf580f2546deb42ea73ececfc",
+    "src/legbot_exploration/test/test_raem_comparison.py": "0afda6ebf3b3710bdd8bad5910bdebf359934fb04ebbc0b9897fff6e3b8240e9",
+    "src/legbot_exploration/test/test_reference_geometry.py": "abf4b39d2e4ab14055cce236cd87aef183f01231a20b6539f058b607bca40cf3",
+    "src/legbot_exploration/test/test_reference_path.cpp": "c7566954db1500d31ecf33b7a13e72ce8795878dcf4848d17dbc70b856ffe974",
+    "src/legbot_exploration/test/test_reference_preparation.py": "c57c68aeae2f6a5bb05bd6cb2935dd7958d0bbc08edc3ea5e00dcafe853238ed",
+    "src/legbot_exploration/test/test_retained_routes.py": "bd6da1f9a4fcf00b424af856ab4b913d143cf8b077bb126d85e4470c54fc2695",
+    "src/legbot_exploration/test/test_route_orchestrator.cpp": "6aceacdb978ae622398a5d7cd3faeef1e9601415616a737470590e8eebb9e5af",
+    "src/legbot_exploration/test/test_same_face_mapping.py": "a04e308859e50baabc8fdecf7932a5efbbdd857f2a0108008cb968da215d6ea1",
+    "src/legbot_exploration/test/test_same_floor_route_planner.cpp": "8898388f5f3b7171a3f9718b43c64ca6ab3cb0f9fb99b5170565fed1577d9ec3",
+    "src/legbot_exploration/test/test_same_ground_frontiers.py": "63e4914ac807092fb0217ca4991da96066edfc7a770da72ee3201350b93bc130",
+    "src/legbot_exploration/test/test_selection_resume.cpp": "ac4e91742bce7a9b59445d4d018e8fff0ed407b2aa508b0065c2f5b4c56ea847",
+    "src/legbot_exploration/test/test_sensor_height_mapping.py": "b30a3ca4c78087cfa40dc95166bd554ff6b8949fbce1369f047355e2241dfb0e",
+    "src/legbot_exploration/test/test_shared_cloud_geometry.py": "ef54f6a50e3a22d1922f55978df0742bb9f8050dffcfed6c1ae3ce6cc4abe676",
+    "src/legbot_exploration/test/test_single_floor_exploration.cpp": "5db39114ccfdf3257df4b0962931d7101e3a0df1e4ede8e51bb2993697c35111",
+    "src/legbot_exploration/test/test_slice_intervals.py": "1b48555c16b19443a20905d41f303d4f11e0e10aefe3dd059348de81a6db57e8",
+    "src/legbot_exploration/test/test_slice_ownership_retirement.py": "c852f59859c569c6a7271df6a40ab20c8d4189dbbfd548607e43a65aa531c45f",
+    "src/legbot_exploration/test/test_stationary_observation.py": "97974f57501da5a0fefc9a2259f18ae497a98c2d6dca9758cd92f5c3db87e138",
+    "src/legbot_exploration/test/test_support_extent.py": "c878974bbe9fdd126bea83b8e43851c88a3f0d054abf9e35c63a4be9a6aa9c13",
+    "src/legbot_exploration/test/test_support_recovery.py": "8160dee7e33e45318742e0e15ff82eee6ce766319a5fb50731dcae296f36f09a",
+    "src/legbot_exploration/test/test_surface_observation.py": "9cad7400406246e88d586dbd93b3e4b4dc4ba64c9a6cf497268711974b0be702",
+    "src/legbot_exploration/test/test_surface_retirement.py": "b1607fee8e7315c21bd9694174b9e6b770c651ef007c6b03a957303656a9e5bd",
+    "src/legbot_exploration/test/test_truth_coverage.py": "31ccdee1459895a3e14204844f5e9190d11c0c1527f09b118b9df40f0a9e74a9",
+    "src/legbot_exploration/test/test_unified_navigation.py": "736e23366b433e262304364489e61eb4145e89b5d9d209ce08bd21405ed99fda",
+    "src/legbot_exploration/test/test_voxel_evaluation.py": "e0d2887042ece7d5ce18c021ea0cee4289e6b724af101c2b8e89d9898febfc32",
+    "src/legbot_exploration/test/test_voxel_recorder_ros.py": "91b7009328f8f72db96a3eeab67472f470c144554da5152217f264b26e5da73a",
+    "src/legbot_exploration/test/test_voxel_settlement.py": "842438341d22cacfe8090ce37f7471c51a219e7148e8279dcfd12d3d82db1c1a",
+    "src/legbot_exploration/test/verify_pct_gpu.py": "19273f039c977e116a89451be263ea84f51c98698a990c7e1dc8313e7e527a03",
+    "src/legbot_runtime/CMakeLists.txt": "042f2f993d40b8b9781c24688848feb4e3e7b7e468f87ffd21126283176e377c",
+    "src/legbot_runtime/include/legbot_runtime/runtime.hpp": "47549501eb46e724fc55e1d0e769e9361eb4108e005fa25482e8005564b6d71b",
+    "src/legbot_runtime/include/legbot_runtime/transforms.hpp": "6442e71f96fc534ef817717d734cf12573eb70386a70d0b5b1af7cf1e69f9601",
+    "src/legbot_runtime/package.xml": "31be6709cd115a859326012435abafd381d6c45cb9df3ab95f33cdeada71add2"
+  },
+  "orchestration_identity": {
+    "benchmarks/raem_formal_paper_section.tex": "df71f55228cacadb3ff5edd00cae0dfe6e4ea571e758ff60f83ce76842ab2824",
+    "tools/audit_raem_formal.py": "f7aa3c1773976826f9f9c5a384b067fd45d881bcafd7627368204c4dac08c54a",
+    "tools/plot_raem_comparison.py": "c38dede3193d648c8ab0a052f653f790e592da988fcc3706d86a1293dfede8f0",
+    "tools/publish_raem_formal_paper.py": "2ca41192091a31582f50a2d7d28bc3a12c205e396d8dd2b1c1a8c0e9af973d94",
+    "tools/render_raem_table.py": "c9740b03bc27a6b2bfcb9b35fc4a40a3d126b0e28d5b974e81f06aefa4c6f912",
+    "tools/run_raem_formal.py": "0889dcce5043aaa1abca83a1049ceaed0198e7efb7ade87dfab7b2a74b83703a",
+    "tools/summarize_raem_comparison.py": "22457446f0d257b87f738b7b5e3a2c56673c88c8ed8b50bcf54fbf87d902b587"
+  },
+  "execution_assets": {
+    "src/legbot_bringup/models/Building.dae": "40656559c56f37320789c779e59f7db4d4d3d7fcb4387cbaff3010d2cbe9fdc0",
+    "src/legbot_bringup/worlds/BuildingCrossLayerTest.sdf": "e1d48d123395bfbfa4ccb69a22730170043f9ec0d499c3fb6f784925a15a000f",
+    "src/legbot_bringup/worlds/ExplorationFlat.sdf": "582c81bd26ec4aac731315f0e4672d1d27fbb49329e61f8c436612071ababafc",
+    "src/legbot_bringup/worlds/ExplorationFlatCentered.sdf": "51690b455505ac0aaf20809661ea92b860bae0c8b15132fea1c28f549358a708",
+    "benchmarks/runtime/focal/opt/ros/noetic/lib/octomap_server/octomap_server_node": "3b5e7290abf1834a3452bc61c56124722418229e3b7fa272297f4efaa3738170",
+    "benchmarks/runtime/focal/opt/ros/noetic/lib/move_base/move_base": "0edbd74f68da09977e9c5cb1ece337a7b7a78f01efd5daa6bac96a379ffabf87",
+    "install/ego_planner/lib/ego_planner/ego_planner_node": "29a0a1c514055633f815fc97507ef50dd0138905ce648b2ac6d3febd680a82a9",
+    "install/ego_planner/lib/ego_planner/traj_server": "f72b5657ae394391bd8733bd6d8ebb56fb6bd0775df573519da266d505de649c",
+    "benchmarks/runtime/workspace/tare_calibrated/devel/lib/tare_planner/tare_planner_node": "94539c5a37a6f490665f8affa7c15b3597618834e5a50f18b22374c26808ac00",
+    "benchmarks/runtime/workspace/cmu_dependencies/devel/lib/terrain_analysis/terrainAnalysis": "a430b1d67a7ce8e49432335bbe259bf53ea7c7ce3f5a855ef5fc1178718859b0",
+    "benchmarks/runtime/workspace/cmu_dependencies/devel/lib/terrain_analysis_ext/terrainAnalysisExt": "fccd2832d01365da93d71ab405cc1934e5333df518686677ae52fa8b1098c472",
+    "benchmarks/runtime/workspace/fael/devel/lib/planner/topo_planner_node": "c0cf71ff337bb98908a156bdb93b7ecaa84bd9b8cba9b1119394e7a66ead11c5",
+    "benchmarks/runtime/workspace/fael/devel/lib/path_execution/path_execution_node": "083d377bc0736d0aea62e5a5eefc3da20c609e0e4f26d900689b72c70322b87b",
+    "install/ego_planner/lib/libego_planner__rosidl_generator_c.so": "fd492a87ebe38bd1f9c89b60610eabb61a33a9c21496f20591146a2772006ebe",
+    "install/ego_planner/lib/libego_planner__rosidl_generator_py.so": "cca7f667aa73093aa8b51a592c93d00f9c55b023bd120a096c08a55dc8cfd189",
+    "install/ego_planner/lib/libego_planner__rosidl_typesupport_c.so": "d710218b1ad407c874a6f462f0932e3a11c376de8de7e42b8843703faae44711",
+    "install/ego_planner/lib/libego_planner__rosidl_typesupport_cpp.so": "511bc84c6e1778edad639d40e3bd4beb6283a5c90f8fdaf2c987b056d3eeebad",
+    "install/ego_planner/lib/libego_planner__rosidl_typesupport_fastrtps_c.so": "66a4f1b2dabf8c10d858d61d46d1603ae0dee07d7f53f47feb2402c65aad0081",
+    "install/ego_planner/lib/libego_planner__rosidl_typesupport_fastrtps_cpp.so": "823e04924891b481a4cd7b66d0976f46be7226abc35876f3392718aca861e104",
+    "install/ego_planner/lib/libego_planner__rosidl_typesupport_introspection_c.so": "14bdd00b4595e5c13ee4fb94d2b37cb6db725dd50bb90000bc14fdaba91fa3d9",
+    "install/ego_planner/lib/libego_planner__rosidl_typesupport_introspection_cpp.so": "5614e66a012659b976c21e26cc8ef391d0a6f417e1b5bab342067163745d4115",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/_ego_planner_s.ep.rosidl_typesupport_c.c": "5ee672ee650c4a2e3737ff6f6ca3f88df8f694afdb52f85750ea52cfe83ebf3e",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/_ego_planner_s.ep.rosidl_typesupport_fastrtps_c.c": "c981489065ce5174470b87f61304b694ccb6fec0783f5d15f441f25acdbdafbc",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/_ego_planner_s.ep.rosidl_typesupport_introspection_c.c": "c615579f778c652ae13ba71e39d2b7c2b4f077ba3e8fb0c3ae61583b21c7106f",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/ego_planner_s__rosidl_typesupport_c.so": "4ac17fbfab76be3097becf2b9dfbcd2b12c3175f719e0598caeffb3253119cf2",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/ego_planner_s__rosidl_typesupport_fastrtps_c.so": "eab8a8add9bfd7b2b8c8ecf6a8c02c3e15beb3b5d234f40ff1931eb455c88f08",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/ego_planner_s__rosidl_typesupport_introspection_c.so": "4a2a40b34ac015832759b2b663b28057c29aa1581fac40f099d67f5ab4cf6e08",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/msg/__init__.py": "92875fa63a705dead1d8d3b515e879f7d95ebd3d11a5ec66784b993d0e69f450",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/msg/_bspline.py": "9bd8bc7b9d884fb1e5a04771b9a881e83363a854c67e86a31cbd9e5e1bdad3ba",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/msg/_bspline_s.c": "55b6abfa9b9a2912cc5fc6aae2e9a51d92ffee4973b4aac1c4e8bd4727ee23c0",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/msg/_data_disp.py": "65ceb4c419791b592f1a2bfbb98e115f6885237f1d3f5e6b94d2bfb5cafcafa8",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/msg/_data_disp_s.c": "9cb6863e203e8c899167d5e0b9f4bf1385e8167388fb6112343d6b34fb8b871e",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/msg/_standalone_state.py": "8f3ec33ca85e3588f4361219ba979a729fbb8056b113bcf6a6b6e5a4a6b9a6a5",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/msg/_standalone_state_s.c": "ac5987de905a1470a948aac43c46344813cdb4ff081f4bdf1d30edbf6ec1ee7c",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/msg/_task_event.py": "8f03464335be37be04f757716cfdeb13fd0e93716572a119a4c1cf515d378a78",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/msg/_task_event_s.c": "6354ed28bb921e30191d43bd931b2440f76f5483b00a48f2d4a2cf8b8447d5b2",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/msg/_task_request.py": "e21e2feab177f6319a2845db6d75b37085cf825fc41c261e4c0a52e98c0c4323",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner/msg/_task_request_s.c": "d71778bbe050863954e2ecd474c653f85e77d0562d4b88a36235cf3b5308c4b3",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner-0.2.0-py3.12.egg-info/PKG-INFO": "22938ef1c0c83894e4f042e76d885e0edaaaef8a61b6150fbc97493c31e96981",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner-0.2.0-py3.12.egg-info/SOURCES.txt": "35d21ab89f060cd10c382a911f864d4fca993290a63d339353aef3c0ae04703b",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner-0.2.0-py3.12.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+    "install/ego_planner/lib/python3.12/site-packages/ego_planner-0.2.0-py3.12.egg-info/top_level.txt": "09c4ed5c95374e8cbdff525d84488102708a34f02c329b22c94d3eeeee0e765d",
+    "install/legbot_bringup/lib/legbot_bringup/cloud_transform": "dcc5091c662b03476924f442a5539a620384cec01a11b23e261ce0f0f4010608",
+    "install/legbot_bringup/lib/legbot_bringup/fastlio_odom_adapter": "291104667ce313ab222f383d48104f8d2b942d4af73230645dc701b3ef36d6b7",
+    "install/legbot_bringup/lib/legbot_bringup/fastlio_truth_monitor": "bd0abf3db3a233ec559a04849fda4624a18efe37cfa44e57708754ab0473341a",
+    "install/legbot_bringup/lib/legbot_bringup/global_navigation_adapter": "47f981a86f7a65e4547f657a9cfcc66efda783e4d5e5f4ce4cb4c8d60a37ca8a",
+    "install/legbot_bringup/lib/legbot_bringup/go2_command_adapter": "cd6e87a5cb79dd6fd35d95c41637d046bca6d74c7d2adc83805d0d9fd01ecb70",
+    "install/legbot_bringup/lib/legbot_bringup/go2_demo_sequencer": "5fbb3837f7d6419016c92280ee36f1c25055eced519de9ac686438ee3f8a82a1",
+    "install/legbot_bringup/lib/legbot_bringup/go2_estop_keyboard": "f07d23d6ff64eedf5da7b00266821614605abe3762ee12d2617b820c25a9b61e",
+    "install/legbot_bringup/lib/legbot_bringup/pct_path_mission": "780920a4897ca646d98cb61a34aef887db2fd61f0befc3774b0e22353b8fcaa2",
+    "install/legbot_bringup/lib/legbot_bringup/reference_path_transform": "c2cdb1dc10dcdf2adcab8dc316d6d12296812857c100376733dd6d394ef82218",
+    "install/legbot_bringup/lib/legbot_bringup/scan_waypoint_mission": "0443237ce0f2c86e02053954ea241193a4c3aa321590bf1e670a20b59ba890af",
+    "install/legbot_bringup/lib/legbot_bringup/stair_cloud_sim": "8193e7fc5dae4c570318b09dc90e0449995a7fbe9e5668dc6ae9cf38828ffdb3",
+    "install/legbot_bringup/lib/python3.12/site-packages/legbot_bringup/__init__.py": "6644ec96a97c88ac3fd756b042542ef443c37eb6fd5b867682ed12bf8257d578",
+    "install/legbot_bringup/lib/python3.12/site-packages/legbot_bringup/sensor_profile.py": "bec46758f1e77393af6efd5f01d64da17dd67666b292bdfd50cab1691b0c9ce9",
+    "install/legbot_bringup/lib/python3.12/site-packages/legbot_bringup-0.2.0-py3.12.egg-info/PKG-INFO": "34f333fdc4077ec35fb077f5c207ceb1dd9a6aa90925cd190e296d2bdfcce8e1",
+    "install/legbot_bringup/lib/python3.12/site-packages/legbot_bringup-0.2.0-py3.12.egg-info/SOURCES.txt": "8f4a19d90d2426f7750d7fde8d7c8f202f2e95defa28fc064fc5d5c945e77b7c",
+    "install/legbot_bringup/lib/python3.12/site-packages/legbot_bringup-0.2.0-py3.12.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+    "install/legbot_bringup/lib/python3.12/site-packages/legbot_bringup-0.2.0-py3.12.egg-info/top_level.txt": "ea49a4a5a69922ece9294305b6c37898e541debab0ad7e91d498b965c9d0bc0c",
+    "install/legbot_bringup/share/legbot_bringup/models/Building.dae": "40656559c56f37320789c779e59f7db4d4d3d7fcb4387cbaff3010d2cbe9fdc0",
+    "install/legbot_bringup/share/legbot_bringup/worlds/BuildingCrossLayerTest.sdf": "e1d48d123395bfbfa4ccb69a22730170043f9ec0d499c3fb6f784925a15a000f",
+    "install/legbot_bringup/share/legbot_bringup/worlds/ExplorationFlatCentered.sdf": "51690b455505ac0aaf20809661ea92b860bae0c8b15132fea1c28f549358a708",
+    "install/legbot_exploration/lib/legbot_exploration/combined_exploration_cpp": "e1613a6dd709af1acc8e961a3392db54d15869c8cb5c0d079bea37893cdffffe",
+    "install/legbot_exploration/lib/legbot_exploration/explorer_cpp": "e1613a6dd709af1acc8e961a3392db54d15869c8cb5c0d079bea37893cdffffe",
+    "install/legbot_exploration/lib/legbot_exploration/online_layer_map_cpp": "e1613a6dd709af1acc8e961a3392db54d15869c8cb5c0d079bea37893cdffffe",
+    "install/legbot_exploration/lib/legbot_exploration/record_exploration_metrics": "6f7b2b1d5a20aeda77d172d5844768f1f63ef4a2f24bae7ec0b2c3241dbdae15",
+    "install/legbot_exploration/lib/legbot_exploration/summarize_exploration_metrics": "a52d60f871b7ebafd613d6bba1d42489e217fc0dab56f111a286d13e26cb2a06",
+    "install/legbot_exploration/lib/legbot_exploration/verify_flat_coverage.py": "1f7a332ea53e1e27a331e221b0c398d9c25817edca28b2d32bc7fbf652b92805",
+    "install/legbot_exploration/lib/python3.12/site-packages/_legbot_layer_kernels.cpython-312-x86_64-linux-gnu.so": "7fc069c712a33c98d58b31100d380c33aecadb71a6ab61166391b496447db1db",
+    "install/legbot_exploration/lib/python3.12/site-packages/_legbot_voxel_eval.cpython-312-x86_64-linux-gnu.so": "4c0577832ee90d301a6f6a7a02f7760f3f8128d9c9686c6bd88eb9d913c9ca5b",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/__init__.py": "aa526f8786de00b94801bbb8d3f0bb5ecaa09cc9389368a3f9274abc1de8b1d1",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/batch_compute.py": "7c61def840fa6cb97d294f3ac571783435fe2c741ff879acacb7703ac9f27467",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/batch_costs.cuh": "273a005295473adf2ea9f3cf92bd69c7b083ec046888ee6878a5afeb77c880b1",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/batch_rays.cuh": "e2a0833cc7442323f3f2969e690a1eb9674998bb506f07be8f189a46d86ff54a",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/benchmark_metrics.py": "c28120bad686282ce5bec0c1b60217dccae69cf0b32008e4689ca43aa7acdd14",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/benchmark_recorder.py": "d25ce94d11043b10dd6afd9a3391822252839e7a4b694728082684d85c14ee46",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/benchmark_reference.py": "17aff29f23b0036ca8473039496ae97ab80910ae0753c7c45966cdef4129fc29",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/block_pct.py": "0a91e21688547ad9a8237a9ad33fe02f4b37d3e138fdc30cd38b9a7465b6b2fe",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/comparison_metrics.py": "9c2da2d635b3f369867018c20412dd29c75d46541a6c3e0ec8a803ddf21bd6c3",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/comparison_summary.py": "f15c2be958bcc89f4d8cd1b5317778423e44b6d6d115294d6e93bff5a5e7ff1d",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/continuous_stances.py": "444bc7440d5134f5349e258719d8930528acdc60d9986075cf1a6590a98bcb8c",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/evaluation_runtime.py": "d10323069ea901338b2ce0fa69d30922fa36c8be01561e6027926023af96d0bf",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/evaluation_trajectory.py": "944d7f359f5d0d7822609dc26901bab6dc8bda28fa04f7c16e2107c4aea8851f",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/experiment_progress.py": "872d9a8ee77495e5fcdddc47d3e868ddb31e35d157adf59f0e8bafc347491ece",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/fixed_layer_map.py": "e57c08a79edf6670f7b9d7cb7c088267b64a0e1939f5d559f56419bf9192c03f",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/interval_map.py": "2c41c230afd1439b6ad33a03db5c2d1b2c7542c9a7c9d0daa89ae4ad67817665",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/interval_rays.py": "13c7f886393a838100fa75cb8f9756101829eae7133b7ea56bdb6657969146d1",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/literature_metrics.py": "b2f126a19f7b75cdfad7d2770fa36ece41486553572a7ce432fb5bce73263595",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/local_backend_limits.py": "3e9d90c50607ef140b517bc8f8834b3da8d95b4abe599cb65f12ed8950a0e04e",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/map_costs.py": "64504c9559a0c073316eb49cd9a2bc37e2e96984df7f0827bef90f12a42e49e8",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/map_evidence.py": "50e836e042b69e7fc463cb59b2bc9cbc1624dc725f6f789572f19e25eabaa8d0",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/maximum_progress.py": "2fed60defcca60131e8afeb369696340272a3ea6cd1d3f48d4ef2894913bdde9",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/navigation_evidence.py": "190c61fdb0bff994686218cbe050dd03e895256eeb7a29d846bc6fa11e8c67a1",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/online_pct.py": "ac9c21162095a784ffbd0343c59a0f6a6acc4353087c05b51ffc6d29700a0274",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/paper_tables.py": "cb1f89e6d74362137a117c5a83acefce546a3985802a2fbcbef4129eb8d0f46f",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/parameter_snapshots.py": "b1fdd42b9a87e372a74576f3d54480e5b2d842873c7c27ff50d77031b196619f",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/partial_progress.py": "9e8c8ffdaf0741c248d47d5ccc60d2f69f1a404434c1a3fc4ee9009652c874f9",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_blocker_review.py": "425b5ddf9f48ccf30eadb3ea0f5f934755a6d2bb97ad4eb8170bf0fdd3f42015",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_connectivity.py": "0c29adc50b3537db298f9b1b2e8b1d50c833956024072d671ddea2d39fe4ecc0",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_frontier_components.py": "0045654c648457b521b712205b1e7bebf77055c9f96761d804b937f5715fb7fa",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_frontier_index.py": "71a7848d1d989435a627468c31b36c0b1a8cb63aa4d7e63a02643c4b30059023",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_frontier_observers.py": "84ae6a0fd3a4ded244773964085917c7f0b9fe5fc04581df315849084de7f258",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_frontiers.py": "727e64b3869b62fb4de28af364e94d4033e95c6048dcf1debd0edfe0818e1fd2",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_inspection.py": "b11987817b16eb9627f2071741b7f5245a820ad327a2f1cbe4f126daa2e66014",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_observation.py": "526f57d55802463af45d4518890c952688c16aace7793b7319f32ea44fc22dc7",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_observation_bands.py": "78994bbb4c64a3e3afd6dad5516f01e12caf26984bfc12aa85d4cf978b8f284d",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_observation_poses.py": "dde9218f5a705aa24c5470dc39022bb4f78e7d10e6ef34979ecea44f7f6b12c8",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_platform.py": "3eb9634331d8bdd872580addb0e7acc835e231c948e90a458f0359f4012cfbcc",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_platform_evidence.py": "30a6a4bd7f626ff32ec617cea754671e0062ea0287e13e98a2397531abb868b1",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_stairs.py": "13529490f72422075367c809fa1eb995d11b189724ad8fdc33f558bbdb8dee89",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/pct_support_targets.py": "2735189c33bc24e7ca2426d5895f2724adfb76382c4128e16df351a12d359fad",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/raem_comparison.py": "3f2195e9173de02231c3d1c28d86e61761d7b630f49b2c538067defaa953bdc1",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/reference_geometry.py": "0aadf7986658ec7315a8ab5ef4ac964d08a3e4b97c076e6e4f05379db6d5c3b3",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/reference_geometry_comparison.py": "7be713d10ad3eb429f984b8fd52642957c0b91ad30e2fa8e410c2111bcff682c",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/reference_path.py": "c6ac632d5a89ab0255a442788493fb328d2b2492f813c92193458a3aeab9db7e",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/reference_preparation.py": "b0af39f2bbd86bdb1a67b11c6e31eeb492b7d2f91bd84367be57ebc83c268247",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/rviz_display.py": "446bd4d67d314003ae25b805cf2b41bac276b32a1109f6a5c2752c1fa6da92ed",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/support_extent.py": "3522d06cd0134eb416cd5d24a37b1ea0a16030fb95b19126f77b2e08ce41e520",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/support_recovery.py": "ba6d904a5b591b64e2bb9b8c198c029311189b524b517b68e90f1eea5319e948",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/surface_observation.py": "9cc755332b3eef04ad579b180b6dd3ac5fa38b2144991dec0ecf82b4dea417b1",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/surface_orientation.py": "0ea6fd94588fc7893c30cc6903788f5973bd90ac92bfbe71f10b4f88e7e393ab",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/surface_relations.py": "39c4b1a45f9d8fe65673910b07c2056dc9b974939fc71c06b255cf39418dc47c",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/surface_retirement.py": "33353188f357255e5282e210d695a5a819081e415dccfa561741cfdf3bb23b79",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/surface_update_stream.py": "0c281fec0512bb97c9b2a9d6aff0017f246d5526101492365ede992b627bdf2a",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/tomographic_slice.py": "e7b143700b514e8b231a8f9f36afe9edea379359ddd4f50ede8d5c08cf781bab",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/truth_coverage.py": "458f571596ddd0b87a0eae820ab5e924900ce5cf3d47f303f19019f9cef3b034",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/voxel_geometry.py": "82d318c32eb7641b6d4bd9fe9f2d898b8a2678a806c701394a8f4e30e2d7e605",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/voxel_metrics.py": "54906b590741b8cc5158fdabfa37bf425c9893c934b2b083cc4ff711839cee1e",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration/voxel_reference.py": "11c56a3a2973c6af87c246b7db16d8b538256fca69d4002d05a887776521da2a",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration-0.1.0-py3.12.egg-info/PKG-INFO": "4f7b5cc43002cc86d9bfbae5ebb15e1a3743a68600a13266b908edcf1567df77",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration-0.1.0-py3.12.egg-info/SOURCES.txt": "ebd36466a262502cdae9ec072e81504353f7ee5089da92d75b5802ef636ee5b3",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration-0.1.0-py3.12.egg-info/dependency_links.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+    "install/legbot_exploration/lib/python3.12/site-packages/legbot_exploration-0.1.0-py3.12.egg-info/top_level.txt": "0520f9f90430a346041b46a0d4f330f40f8bacee0058e63eb6cd1c04c97fdc7c",
+    "install/rl_quadruped_controller/lib/rl_quadruped_controller/librl_quadruped_controller.so": "d2208611bea9aa66d00fef8805e9fe53f60c70973c3fc3566e94fbdcdbbb12b0",
+    "install/rl_quadruped_controller/lib/rl_quadruped_controller/onnx_policy_contract_check": "b4f16ffcb3da33e7b8a7e5206617714bc0c161f48058e1dd96b564b0da9d0ff6",
+    "install/rl_quadruped_controller/lib/rl_quadruped_controller/policy_contract_check": "451776387dffe4ff8081ed88d2778c5ef4803cc49d5605c50c5f8fd2c2b83f11",
+    "src/legbot_exploration/result/.reference_cache/ground_voxel_2a5147f09ae6f6098db00ece21d6b27899ffd04b895bc6d9fe5ece9872e320e4.npz": "013df0f648d410bcf16ee27b89cdfea86ca55eb9300cc32a766c3ca8632ff032",
+    "src/legbot_exploration/result/.reference_cache/ground_voxel_52a31e2cd61bf96bfaaf53d989c356031001d8b09f6b1f3abe13b16505730db2.npz": "9140b6a2dfa57bf9f8c58dfc4ea0d30a77682bdc3557f5a3f96c7fec7c5be47f",
+    "src/rl_quadruped_controller/CMakeLists.txt": "45680506e06882708477ce9d4827a9c33ec06c79716ce6127ea993237d0da303",
+    "src/rl_quadruped_controller/README.md": "c26e869f53be08ad14d8deddc17aa9abef8cb2034a1de5c5fa2f1b97616ddab2",
+    "src/rl_quadruped_controller/include/rl_quadruped_controller/FSM/StateFixedStand.h": "da5f6eb642e8b9fcbb34a8d115a16f8af43a14a7122844378fb9575e4e67d879",
+    "src/rl_quadruped_controller/include/rl_quadruped_controller/FSM/StateRL.h": "e73e01fb9b48052fe24786ebf40e70c263d9922986f83ac10ed746e1b50910a7",
+    "src/rl_quadruped_controller/include/rl_quadruped_controller/control/CtrlComponent.h": "d15b6ebc1fb7db92594eb4f0907270bf8a11d2b1f7ab0038413260be9454c216",
+    "src/rl_quadruped_controller/include/rl_quadruped_controller/control/Estimator.h": "9a1843e7d8e330e015ae6dbbd0b78ffd5ec0b17db81dde61e694f3a1be2027e8",
+    "src/rl_quadruped_controller/include/rl_quadruped_controller/control/LowPassFilter.h": "65f5296bd742693ee0ce4117fe8954489614fb96f65c3551eba6ecee25377113",
+    "src/rl_quadruped_controller/include/rl_quadruped_controller/robot/QuadrupedRobot.h": "b95289d026b47ce9b4234ceb45bf212731c26c5ee07fffc57422c594f8a6087d",
+    "src/rl_quadruped_controller/include/rl_quadruped_controller/robot/RobotLeg.h": "3843894056bc5d1871225132be77cb4ad85332b77a328e7a0b4bf9620a254b35",
+    "src/rl_quadruped_controller/launch/gazebo.launch.py": "69dbedb08187a6f366bb877f3a8405f2adfa540f9e5146df6a29f31915b14d0c",
+    "src/rl_quadruped_controller/launch/mujoco.launch.py": "769bb6394084e4dbb2300eabc57c9f14d42641df59d1963b1f1ced5617fc7e36",
+    "src/rl_quadruped_controller/package.xml": "e27505559a0bd2051120fedb16226ee8db71167d3578aa9f92eb88820434c4c6",
+    "src/rl_quadruped_controller/rl_quadruped_controller.xml": "4463341590494d46ab36793f98390d2e691522a199c299acbaafc154bd094f5d",
+    "src/rl_quadruped_controller/src/FSM/StateFixedStand.cpp": "fe3e76d3e7c4657cdae66f5e977ccadaf47723ab413ab8b3320f73ea059d5b2d",
+    "src/rl_quadruped_controller/src/FSM/StateRL.cpp": "6dc7f9a1d861f80a29f0ccd224a54c0fcfad24a3e08e467525430b5a1e38c065",
+    "src/rl_quadruped_controller/src/RlQuadrupedController.cpp": "b6544537b97e1095a9945c66899cd84148ad918caf79801c2c77e0510be1c5e4",
+    "src/rl_quadruped_controller/src/RlQuadrupedController.h": "88fee38190f2e2dcfde21d5535c2bfdd230d27bda7e070dbe12a5b4a69609902",
+    "src/rl_quadruped_controller/src/common/ObservationBuffer.cpp": "085147f094d85fb29816e2f779114b582399d4e385fd1193ea109b1f1fd3e796",
+    "src/rl_quadruped_controller/src/common/ObservationBuffer.h": "c4eccbebcd80edd78e2d5aaac1d39469e73345e5c05d7c39a94623ad729c7458",
+    "src/rl_quadruped_controller/src/control/Estimator.cpp": "f109989987103add77c29a7557ef3ac8054773c32f9e61ceeca3db79aeaedc60",
+    "src/rl_quadruped_controller/src/control/LowPassFilter.cpp": "020edc7d5160e63e80b2658dab14d42967a4f2a93c7418af2e9b5c65544dbf13",
+    "src/rl_quadruped_controller/src/robot/QuadrupedRobot.cpp": "dcb74024ea8578655027afa162c696dcee264375f311d0c506e4f02ba047e922",
+    "src/rl_quadruped_controller/src/robot/RobotLeg.cpp": "c629d3b73928c5378863d000306b50e7e20cecdf84f55b4dd7f81c74fd1228f1",
+    "src/rl_quadruped_controller/test/onnx_policy_contract_check.cpp": "71966b8853ec10b223362b84cabe2078e655068ffcccea87fe81b34d07eb341a",
+    "src/rl_quadruped_controller/test/policy_contract_check.cpp": "d4097939aff16e5f346459c7147e1c9a21102c6d13bbe45e031f04e425df3829",
+    "src/rl_quadruped_controller/test/test_stand_transition.cpp": "80f3fdba0640c4324efe4d0d78ce5053e26781e67c4e431594b89798077ce3e0"
+  },
+  "status": "checkpoint_audited",
+  "valid_trials": 40,
+  "planned_trials": 160,
+  "limits": {
+    "native_input_admission_limit_sim_s": 90,
+    "startup_wall_limit_s": 600,
+    "trial_wall_limit_s": 18000
+  },
+  "last_attempt": {
+    "trial_key": "building_05_ours",
+    "method": "ours",
+    "scene": "BuildingCrossLayerTest.sdf",
+    "trial_id": 5,
+    "observer_end_reason": "recorder_settled",
+    "native_inputs_admitted": true,
+    "input_issues": [],
+    "result": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/attempts/building_05_ours/attempt_0001/trial/results/20261219T135757Z_2bb0d1a8.json",
+    "termination": "controller_complete",
+    "settlement_state": "complete",
+    "native_resolution_audit": {
+      "valid": true,
+      "scope": "ROS2_parameter_audit_in_recorder"
+    },
+    "valid": true,
+    "invalid_reasons": [],
+    "version_sha256": "1372e059e644349619542563cc721b0fad9d878db2689462032f8150da2eb2bf",
+    "condition_sha256": "82bd3a9667d96d1aab1000de7eb0bf3324c4032853f686aba47acd6f887cfc5a",
+    "result_sha256": "cdcb2d57214f1c8918fbdf6be2eb953385ce618e25416b2c45d19bb22a63c970"
+  },
+  "supervisor_revisions": [
+    {
+      "when": "2026-12-19T10:24:59.545240+00:00",
+      "file": "tools/run_raem_formal.py",
+      "previous_sha256": "aa774a0325d8eb704d46e731c4d89c1423f876c01ca0443f02d77686edc81ba9",
+      "sha256": "b687e5fe8439bf49981f8d9cd847d66593769a6ed258da9143973e3d5b1b14f2",
+      "original_copy": "validation/run_raem_formal_original.py",
+      "from_slot": "building_01_ours",
+      "preserved_valid_trials": 7,
+      "reason": "Drain remaining trial process-group members by exact Gazebo partition and PID identity before advancing. The simulator, planner, robot, RL, safety, protocol and evaluator hashes are unchanged."
+    },
+    {
+      "when": "2026-12-19T10:26:07.794591+00:00",
+      "file": "tools/run_raem_formal.py",
+      "previous_sha256": "b687e5fe8439bf49981f8d9cd847d66593769a6ed258da9143973e3d5b1b14f2",
+      "sha256": "7f232c4cc880613c414dae3d17d1d5f532891e963c8e7264696fdc839599e7be",
+      "original_copy": "validation/run_raem_formal_drain_term.py",
+      "from_slot": "building_01_ours",
+      "preserved_valid_trials": 7,
+      "reason": "Three verified historical Gazebo descendants ignored SIGTERM. Escalate only still-owned processes through PID descriptors after the grace period."
+    },
+    {
+      "when": "2026-12-19T11:17:01.995903+00:00",
+      "previous_hashes": {
+        "tools/audit_raem_formal.py": "8aee9c8e0010a2addf350d9e1f4b30ec8643afb67fbba0b046dc302a4a6ed38a",
+        "tools/plot_raem_comparison.py": "c38dede3193d648c8ab0a052f653f790e592da988fcc3706d86a1293dfede8f0",
+        "tools/render_raem_table.py": "c9740b03bc27a6b2bfcb9b35fc4a40a3d126b0e28d5b974e81f06aefa4c6f912",
+        "tools/run_raem_formal.py": "7f232c4cc880613c414dae3d17d1d5f532891e963c8e7264696fdc839599e7be",
+        "tools/summarize_raem_comparison.py": "22457446f0d257b87f738b7b5e3a2c56673c88c8ed8b50bcf54fbf87d902b587"
+      },
+      "new_hashes": {
+        "benchmarks/raem_formal_paper_section.tex": "df71f55228cacadb3ff5edd00cae0dfe6e4ea571e758ff60f83ce76842ab2824",
+        "tools/audit_raem_formal.py": "14acfbb7172d0431781da9ff13596ccf905e34c7315e59aa81be0d8cd27d51fa",
+        "tools/plot_raem_comparison.py": "c38dede3193d648c8ab0a052f653f790e592da988fcc3706d86a1293dfede8f0",
+        "tools/publish_raem_formal_paper.py": "0b5dc0bab82c6b4dcfe5929f861c1f1dbcf5988a6c63d6796696bbb13e57c2e7",
+        "tools/render_raem_table.py": "c9740b03bc27a6b2bfcb9b35fc4a40a3d126b0e28d5b974e81f06aefa4c6f912",
+        "tools/run_raem_formal.py": "10b926de311f958cd1d77f2ee9b6c665f23a75ef7b40fe65097af48f2ad5d8ec",
+        "tools/summarize_raem_comparison.py": "22457446f0d257b87f738b7b5e3a2c56673c88c8ed8b50bcf54fbf87d902b587"
+      },
+      "archived_tool_sources": "validation/before_checkpoint_10",
+      "preserved_valid_trials": 12,
+      "reason": "User requested an audited checkpoint after repetitions 1–10 with a distinct manuscript update. All 160 slots and all frozen execution settings are preserved."
+    },
+    {
+      "when": "2026-12-19T12:46:07.663463+00:00",
+      "previous_hashes": {
+        "benchmarks/raem_formal_paper_section.tex": "df71f55228cacadb3ff5edd00cae0dfe6e4ea571e758ff60f83ce76842ab2824",
+        "tools/audit_raem_formal.py": "14acfbb7172d0431781da9ff13596ccf905e34c7315e59aa81be0d8cd27d51fa",
+        "tools/plot_raem_comparison.py": "c38dede3193d648c8ab0a052f653f790e592da988fcc3706d86a1293dfede8f0",
+        "tools/publish_raem_formal_paper.py": "0b5dc0bab82c6b4dcfe5929f861c1f1dbcf5988a6c63d6796696bbb13e57c2e7",
+        "tools/render_raem_table.py": "c9740b03bc27a6b2bfcb9b35fc4a40a3d126b0e28d5b974e81f06aefa4c6f912",
+        "tools/run_raem_formal.py": "10b926de311f958cd1d77f2ee9b6c665f23a75ef7b40fe65097af48f2ad5d8ec",
+        "tools/summarize_raem_comparison.py": "22457446f0d257b87f738b7b5e3a2c56673c88c8ed8b50bcf54fbf87d902b587"
+      },
+      "new_hashes": {
+        "benchmarks/raem_formal_paper_section.tex": "df71f55228cacadb3ff5edd00cae0dfe6e4ea571e758ff60f83ce76842ab2824",
+        "tools/audit_raem_formal.py": "f7aa3c1773976826f9f9c5a384b067fd45d881bcafd7627368204c4dac08c54a",
+        "tools/plot_raem_comparison.py": "c38dede3193d648c8ab0a052f653f790e592da988fcc3706d86a1293dfede8f0",
+        "tools/publish_raem_formal_paper.py": "2ca41192091a31582f50a2d7d28bc3a12c205e396d8dd2b1c1a8c0e9af973d94",
+        "tools/render_raem_table.py": "c9740b03bc27a6b2bfcb9b35fc4a40a3d126b0e28d5b974e81f06aefa4c6f912",
+        "tools/run_raem_formal.py": "0889dcce5043aaa1abca83a1049ceaed0198e7efb7ade87dfab7b2a74b83703a",
+        "tools/summarize_raem_comparison.py": "22457446f0d257b87f738b7b5e3a2c56673c88c8ed8b50bcf54fbf87d902b587"
+      },
+      "archived_tool_sources": "validation/before_checkpoint_05",
+      "preserved_valid_trials": 26,
+      "reason": "User requested an audited checkpoint after repetitions 1–5 with a distinct manuscript update. All 160 slots and all frozen execution settings are preserved."
+    }
+  ],
+  "active_repetition_limit": 5,
+  "audited_checkpoints": {
+    "5": {
+      "valid_trials": 40,
+      "summary": "/home/likai/legbot_3D_Nav/log/raem_formal_20261219_v1/checkpoint_05"
+    }
+  }
+}

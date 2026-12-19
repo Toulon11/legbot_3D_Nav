@@ -10,11 +10,15 @@ import subprocess
 import time
 
 import numpy as np
+from .evaluation_trajectory import TrajectoryWriter
 import rclpy
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from nav_msgs.msg import Odometry, OccupancyGrid
+from geometry_msgs.msg import Twist
+from scan_planner.msg import ExecutionState
+from ego_planner.msg import StandaloneState
 from sensor_msgs.msg import PointCloud2
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Bool, String
@@ -25,7 +29,8 @@ from .surface_update_stream import SurfaceUpdateStream
 from .benchmark_reference import build_reference, save_reference, REFERENCE_VERSION
 from .comparison_metrics import ComparisonTrial, SensorPairs, load_protocol, digest, protocol_digest, parameter_audit
 from .parameter_snapshots import ParameterSnapshots
-from .literature_metrics import pct_summary,MEASUREMENT_SCHEMA
+from .literature_metrics import pct_summary,MEASUREMENT_SCHEMA,mission_outcomes
+from .experiment_progress import ExperimentProgress
 
 
 def asset_hash(path):
@@ -66,10 +71,17 @@ class BenchmarkRecorder(Node):
         self.world=str(parameter('world',''))
         protocol_file=str(parameter('comparison_protocol_file',''))
         self.protocol=load_protocol(protocol_file) if protocol_file else None
+        progress=(self.protocol or {}).get('quantification',{}).get('no_progress',{})
+        self.progress_window=ExperimentProgress(**progress) if progress else None
         self.comparison=None
-        trial_id=int(parameter('trial_id',1))
+        self.voxel=None;self.alignment=None;self.terminal_since=None
+        self.zero_command_at=None;self.stopped_at=None
+        trial_id=int(parameter('trial_id',self.protocol['trial_id'] if self.protocol else 1))
         if self.protocol and not 1<=trial_id<=self.protocol['repetitions']:
             raise ValueError('trial_id outside the frozen repetition range')
+        if (self.protocol and self.protocol.get('quantification',{}).get('schema')=='raem_style_v1'
+                and trial_id!=self.protocol['trial_id']):
+            raise ValueError('recorder trial_id differs from frozen protocol')
         method=str(parameter('method_label','legbot_online_pct'))
         self.method=method
         start_floor_skip=str(parameter('start_floor_skip_option',''))
@@ -132,6 +144,12 @@ class BenchmarkRecorder(Node):
                                  ('max_slope_radians',self.protocol['reference_max_slope_radians'])]:
                 if meta.get(key)!=expected:raise ValueError('comparison reference mismatch: '+key)
             self.comparison=ComparisonTrial(self.protocol,reference)
+            from .voxel_metrics import FixedEvaluationAlignment, VoxelEvaluation
+            self.alignment=FixedEvaluationAlignment(source!='gazebo')
+            if self.protocol.get('voxel_evaluation',{}).get('enabled'):
+                voxel_reference=str(parameter('voxel_reference_file',''))
+                if not voxel_reference:raise ValueError('3D reference must be prepared before launching simulation')
+                self.voxel=VoxelEvaluation(self.protocol,voxel_reference)
         floor_dwell=float(parameter('floor_dwell_seconds',2.))
         transition_timeout=float(parameter('transition_timeout_seconds',600.))
         self.metrics=ExperimentMetrics(coverage,floors,target,floor_dwell,transition_timeout,
@@ -164,6 +182,20 @@ class BenchmarkRecorder(Node):
                         common_assets['go2_description/'+str(path.relative_to(description))]=asset_hash(path)
             for path in (bringup/'config').glob('*.yaml'):
                 common_assets['legbot_bringup/config/'+path.name]=asset_hash(path)
+            from ament_index_python.packages import get_package_prefix
+            for owner,executable in (('legbot_bringup','cloud_transform'),
+                    ('legbot_bringup','global_navigation_adapter'),('fast_lio','fastlio_mapping'),
+                    ('ego_planner','ego_planner_node'),('ego_planner','traj_server')):
+                binary=Path(get_package_prefix(owner))/'lib'/owner/executable
+                if binary.is_file():common_assets['executables/'+owner+'/'+executable]=asset_hash(binary)
+            # The git HEAD alone cannot describe an uncommitted launcher or
+            # gateway change. Record their source/configuration as well.
+            for owner in ('legbot_bringup','legbot_ego_bringup'):
+                directory=package.parent/owner
+                for path in sorted(directory.rglob('*')):
+                    if path.is_file() and '__pycache__' not in path.parts and path.suffix in ('.cpp','.hpp','.h','.py','.yaml','.json'):
+                        common_assets['pipeline_source/'+owner+'/'+str(path.relative_to(directory))]=asset_hash(path)
+
         self.writer=ResultWriter(root,dict(created_at_utc=datetime.now(timezone.utc).isoformat(),
             measurement_schema=MEASUREMENT_SCHEMA,
             method=method,localization_source=source,world=self.world,
@@ -186,6 +218,8 @@ class BenchmarkRecorder(Node):
             common_asset_hashes=common_assets,common_assets_sha256=digest(common_assets),
             source_sha256=hashlib.sha256(json.dumps(
                 {str(p.relative_to(package)):asset_hash(p) for p in sorted(paths)},sort_keys=True).encode()).hexdigest()))
+        self.trajectory=TrajectoryWriter(self.writer.prefix.with_suffix('.trajectory.csv'),
+            self.protocol['path_sample_period'] if self.protocol else .1)
         self.updates_topic=str(parameter('surface_updates_topic',''))
         self.surface_stream=SurfaceUpdateStream(coverage) if self.updates_topic and self.coverage_source=='pct_surfaces' else None
         self.pending_status=[]
@@ -202,6 +236,12 @@ class BenchmarkRecorder(Node):
             self.create_subscription(OccupancyGrid,'/exploration/coverage_grid',self.on_grid,retained),
             self.create_subscription(String,'/exploration/planning_results',lambda m:self.event('planning',m),events),
             self.create_subscription(String,'/exploration/execution_feedback',lambda m:self.event('execution',m),events)]
+        if self.comparison is not None:
+            self.subscriptions_owned.extend([
+                self.create_subscription(Odometry,'/slam/global_odometry_base',self.on_estimated_odometry,qos_profile_sensor_data),
+                self.create_subscription(Twist,'/cmd_vel',self.on_command,events),
+                self.create_subscription(ExecutionState,'/scan/execution_state',self.on_execution_state,events),
+                self.create_subscription(StandaloneState,'/ego/standalone_state',self.on_standalone_state,events)])
         if self.surface_stream is not None:
             self.subscriptions_owned.append(self.create_subscription(String,self.updates_topic,
                 self.on_surface_update,QoSProfile(depth=100,durability=DurabilityPolicy.TRANSIENT_LOCAL)))
@@ -210,8 +250,8 @@ class BenchmarkRecorder(Node):
             # deserialize the large, independently delayed RViz point cloud.
             self.subscriptions_owned.append(self.create_subscription(PointCloud2,self.cloud_topic,self.on_surfaces,retained))
         if self.comparison is not None:
-            self.pairs=SensorPairs(self.protocol['sensors'],self.protocol['sensor_pair_queue'],self.comparison_cloud)
-            for sensor in self.protocol['sensors']:
+            self.pairs=SensorPairs(self.protocol['sensors']+self.protocol.get('free_ray_sources',[]),self.protocol['sensor_pair_queue'],self.comparison_cloud)
+            for sensor in self.protocol['sensors']+self.protocol.get('free_ray_sources',[]):
                 name=sensor['name']
                 self.subscriptions_owned.extend([
                     self.create_subscription(PointCloud2,sensor['cloud_topic'],
@@ -236,6 +276,7 @@ class BenchmarkRecorder(Node):
                 not self.status.get('paused') and not self.status.get('observation_only'))):
             self.metrics.start(time.monotonic(),self.now_sim())
             if self.comparison is not None:self.comparison.start(self.metrics.started_sim,self.metrics.started_wall)
+            if self.voxel:self.voxel.start(self.metrics.started_sim)
 
     def on_ready(self,message):self.ready=message.data;self.maybe_start()
 
@@ -245,9 +286,14 @@ class BenchmarkRecorder(Node):
             self.writer.event('state',self.now_sim(),dict(state=value.get('state'),paused=value.get('paused')))
         self.status=value;self.maybe_start()
         if self.comparison is not None:
-            boundary=('controller_begin_return' if value.get('mission',{}).get('returning') else
+            if value.get('mission',{}).get('returning'):
+                self.comparison.mark_return_start(self.now_sim())
+            boundary=('baseline_native_finish' if value.get('native_exploration_finished') else
+                'controller_begin_return' if value.get('mission',{}).get('returning') else
                 'controller_complete' if value.get('state') in ('mission_complete','exploration_complete','pct_region_complete','current_region_complete') else None)
-            if boundary:self.comparison.mark_exploration_end(self.now_sim(),time.monotonic(),boundary)
+            if boundary:
+                self.comparison.mark_exploration_end(self.now_sim(),time.monotonic(),boundary)
+                if self.voxel:self.voxel.mark_exploration_end(self.now_sim())
         # Ordinary-window closure must see coverage through the controller's
         # committed version; RViz full-snapshot throttling cannot freeze stale area.
         end=value.get('pct_floor',{}).get('ordinary_ended_sim')
@@ -269,7 +315,7 @@ class BenchmarkRecorder(Node):
             if isinstance(count,int):
                 self.frontier_deferral_peaks[name]=max(count,self.frontier_deferral_peaks.get(name,0))
         if value.get('state') in ('mission_complete','exploration_complete','pct_region_complete','current_region_complete'):
-            if not self.pending_status:self.finalize('controller_complete')
+            if not self.pending_status:self.request_controller_finish()
 
     def on_map_status(self,message):
         value=json.loads(message.data);self.metrics.map_status=value
@@ -297,16 +343,70 @@ class BenchmarkRecorder(Node):
         p=message.pose.pose.position;stamp=message.header.stamp
         self.pose=(p.x,p.y,p.z);self.maybe_start()
         seconds=stamp.sec+stamp.nanosec*1e-9
+        if self.alignment is not None:self.alignment.put(True,seconds,self._pose_matrix(message))
         before=self.metrics.path_last_sample
         self.metrics.odometry(self.pose,seconds,time.monotonic(),self.reference_height)
         if self.comparison is not None:
             twist=message.twist.twist
             speed=math.sqrt(sum(getattr(twist.linear,k)**2 for k in ('x','y','z')))
             angular=math.sqrt(sum(getattr(twist.angular,k)**2 for k in ('x','y','z')))
-            self.comparison.odometry(self.pose,seconds,time.monotonic(),speed,angular)
+            stop_ok=(not self.protocol.get('independent_stop_confirmation') or
+                self.zero_command_at is not None and 0<=self.now_sim()-self.zero_command_at<.5 and
+                self.stopped_at is not None and 0<=self.now_sim()-self.stopped_at<.5)
+            self.comparison.odometry(self.pose,seconds,time.monotonic(),speed if stop_ok else float('inf'),angular)
+        if not self.closed:
+            q=message.pose.pose.orientation
+            self.trajectory.append(seconds,self.metrics.started_sim,self.pose,
+                [q.x,q.y,q.z,q.w],self.comparison.path_xy if self.comparison else self.metrics.path_xy,
+                'return' if self.comparison and self.comparison.return_started_sim is not None else 'exploration',
+                message.header.frame_id)
+
+    @staticmethod
+    def _pose_matrix(message):
+        from .voxel_metrics import pose_matrix
+        return pose_matrix(message)
+
+    def on_estimated_odometry(self,message):
+        stamp=message.header.stamp
+        self.alignment.put(False,stamp.sec+stamp.nanosec*1e-9,self._pose_matrix(message))
+
+    def on_command(self,message):
+        values=[getattr(v,k) for v in (message.linear,message.angular) for k in ('x','y','z')]
+        self.zero_command_at=self.now_sim() if all(v==0. for v in values) else None
+
+    def on_execution_state(self,message):
+        stamp=message.header.stamp;seconds=stamp.sec+stamp.nanosec*1e-9
+        self.stopped_at=seconds if message.stopped and message.goal_stamp_ns==0 else None
+
+    def on_standalone_state(self,message):
+        # Direct acknowledgement from the standalone sole command owner. A
+        # stopped robot or a zero command alone cannot release an active goal.
+        now=self.now_sim()
+        seconds=message.header.stamp.sec+message.header.stamp.nanosec*1e-9
+        pose_time=message.pose_stamp.sec+message.pose_stamp.nanosec*1e-9
+        zero=all(getattr(v,k)==0. for v in (message.command.linear,message.command.angular) for k in 'xyz')
+        fresh=0<=now-seconds<.5 and 0<=now-pose_time<.5
+        self.stopped_at=seconds if fresh and zero and message.stop_accepted and not message.active_reference else None
+
+    def request_controller_finish(self,reason=None):
+        if reason is not None:self.terminal_reason=reason
+        terminal_reason=getattr(self,'terminal_reason','controller_complete')
+        if not self.protocol or not self.protocol.get('independent_stop_confirmation') or not self.protocol['return_home']:
+            self.finalize(terminal_reason);return
+        if self.terminal_since is None:self.terminal_since=self.now_sim()
+        if self.comparison.home:self.finalize(terminal_reason)
+        elif self.now_sim()-self.terminal_since>=self.protocol['independent_return_wait_seconds']:
+            self.finalize('independent_return_unverified')
 
     def comparison_cloud(self,name,stamp,points,origin):
-        self.comparison.observe(name,stamp,points,origin,self.now_sim())
+        aligned=self.alignment.apply(points,origin)
+        if aligned is None:
+            self.comparison.quality['waiting_initial_evaluation_alignment']+=1;return
+        points,origin=aligned
+        free_only=name in {s['name'] for s in self.protocol.get('free_ray_sources',[])}
+        if not free_only:self.comparison.observe(name,stamp,points,origin,self.now_sim())
+        if self.voxel and self.comparison.start_sim is not None and stamp>=self.comparison.start_sim:
+            self.voxel.observe(name,stamp,points,origin,free_only)
 
     def on_comparison_cloud(self,name,message):
         if message.header.frame_id!=self.protocol['frame_id']:
@@ -335,14 +435,21 @@ class BenchmarkRecorder(Node):
         self.metrics.coverage.observe(xyz,data['flags'].reshape(-1))
 
     def on_surface_update(self,message):
-        if not self.surface_stream.apply(json.loads(message.data)):return
+        value=json.loads(message.data)
+        if self.alignment is not None:
+            data=np.asarray(value['coverage'],float).reshape(-1,4)
+            if len(data):
+                aligned=self.alignment.apply(data[:,:3],[0,0,0])
+                if aligned is None:return
+                data[:,:3]=aligned[0];value=dict(value,coverage=data.tolist())
+        if not self.surface_stream.apply(value):return
         while self.pending_status and self.surface_stream.covers(self.pending_status[0][1].get('layer_map_version',0)):
             _,value=self.pending_status.pop(0)
             self.metrics.defer_floor_closure=False
             self.metrics.update_status(value,time.monotonic(),self.now_sim())
             self.metrics.defer_floor_closure=bool(self.pending_status)
             if value.get('state') in ('mission_complete','exploration_complete','pct_region_complete','current_region_complete'):
-                self.finalize('controller_complete');break
+                self.request_controller_finish();break
 
     def on_grid(self,message):
         if self.coverage_source!='occupancy_grid':return
@@ -392,6 +499,14 @@ class BenchmarkRecorder(Node):
         self.capture_parameters()
         self.metrics.tick(time.monotonic(),self.now_sim());self.resources()
         if self.comparison is not None:self.comparison.sample(self.now_sim(),time.monotonic())
+        if self.voxel:self.voxel.sample(self.now_sim())
+        no_progress=False
+        if self.progress_window and self.comparison and self.comparison.start_sim is not None:
+            c=self.comparison
+            phase=(tuple(sorted(c.visited)),c.return_started_sim is not None,
+                   c.exploration_phase is not None)
+            no_progress=self.progress_window.observe(self.now_sim(),c.path_xy,
+                float(c.coverage.seen.mean()),float((self.voxel.cache if self.voxel else {}).get('coverage_ratio') or 0.),phase)
         summary=self.metrics.summary();m=self.metrics.map_status
         row={name:summary[name] for name in ['elapsed_sim_seconds','elapsed_wall_seconds',
             'path_length_xy_m','mapped_surface_area_m2','covered_reference_area_m2','reference_area_m2',
@@ -405,18 +520,46 @@ class BenchmarkRecorder(Node):
         self.writer.row(row)
         self.writer.snapshot(summary,self.extras())
         if self.context.ok():self.summary_pub.publish(String(data=json.dumps(summary,allow_nan=False)))
-        if self.limit>0 and summary['elapsed_sim_seconds'] is not None and summary['elapsed_sim_seconds']>=self.limit:
+        if no_progress:
+            self.writer.event('common_execution_no_progress',self.now_sim(),self.progress_window.summary())
+            self.finalize('execution_no_progress')
+        elif self.limit>0 and summary['elapsed_sim_seconds'] is not None and summary['elapsed_sim_seconds']>=self.limit:
             self.finalize('time_limit')
         elif self.capture>0 and time.monotonic()-self.wall_start>=self.capture:self.finalize('capture_window_ended')
-        elif self.metrics.finalized:self.finalize(self.metrics.termination)
+        elif self.terminal_since is not None:self.request_controller_finish()
+        elif self.metrics.finalized:
+            if self.metrics.termination in ('controller_complete','mission_complete','exploration_complete'):
+                self.request_controller_finish()
+            else:self.finalize(self.metrics.termination)
 
     def finish_service(self,request,response):
-        self.finalize('manual_finish');response.success=True
+        reason=('baseline_native_finish' if self.status.get('native_exploration_finished') and
+                self.status.get('stopped') else 'manual_finish')
+        if reason=='baseline_native_finish' and self.status.get('mission',{}).get('returning'):
+            self.request_controller_finish(reason)
+        else:self.finalize(reason)
+        response.success=True
         response.message=str(self.writer.prefix.with_suffix('.json'));return response
 
     def extras(self):
+        voxel=None if self.voxel is None else self.voxel.summary()
+        common=None if self.comparison is None else self.comparison.summary()
+        if voxel is not None:
+            visited=len(self.comparison.visited)==len(self.protocol['floors'])
+            returned=self.comparison.home or not self.protocol['return_home']
+            voxel['full_window_coverage_and_return_success']=(bool(voxel['measurement_valid'] and voxel.get('coverage_success') and visited and returned)
+                if self.comparison.finished else None)
+            outcomes=mission_outcomes(common,voxel,self.protocol)
+            voxel.update(outcomes)
+            voxel['task_success']=outcomes['strict_task_success']
+            voxel['success_definition']='exploration-phase fixed 3D coverage and per-floor ground thresholds, physical visits before phase boundary, independent native stopped return if required'
         return dict(pct_planning_metrics=pct_summary(self.metrics.plans.values()),
-            comparison_metrics=None if self.comparison is None else self.comparison.summary(),
+            experiment_progress=None if self.progress_window is None else self.progress_window.summary(),
+            trajectory_record=self.trajectory.summary(),
+            settlement_state=getattr(self,'settlement_state','recording'),
+            voxel_metrics=voxel,
+            evaluation_alignment=None if self.alignment is None else self.alignment.summary(),
+            comparison_metrics=common,
             comparison_conditions=None if self.protocol is None else parameter_audit(self.protocol,self.runtime_parameters,self.method),
             comparison_sensor_pairing=None if self.comparison is None else self.pairs.summary(),
             runtime_parameters=self.runtime_parameters,
@@ -444,12 +587,24 @@ class BenchmarkRecorder(Node):
 
     def finalize(self,reason):
         if self.closed:return
+        self.closed=True
+        self.trajectory.close()
+        finished_sim=self.now_sim();finished_wall=time.monotonic()
         self.parameter_snapshotter.close()
-        if self.comparison is not None:self.comparison.finish(self.now_sim(),time.monotonic())
-        self.metrics.finish(reason,time.monotonic(),self.now_sim())
-        self.writer.event('finished',self.now_sim(),dict(reason=reason))
+        if self.comparison is not None:self.comparison.finish(finished_sim,finished_wall)
+        self.metrics.finish(reason,finished_wall,finished_sim)
+        # Persist task termination BEFORE the potentially expensive final
+        # geometry query. A forced shutdown keeps an explicitly incomplete
+        # result rather than the previous misleading "running" snapshot.
+        self.settlement_state='pending'
+        if self.voxel:self.voxel.settlement='pending'
         self.writer.snapshot(self.metrics.summary(),self.extras())
-        self.writer.close();self.closed=True
+        self.get_logger().info('Saved termination checkpoint; final measurement settlement pending')
+        if self.voxel:self.voxel.finish(finished_sim)
+        self.settlement_state='complete' if not self.voxel or self.voxel.settlement=='complete' else 'failed'
+        self.writer.event('finished',finished_sim,dict(reason=reason))
+        self.writer.snapshot(self.metrics.summary(),self.extras())
+        self.writer.close()
         self.get_logger().info('Saved quantitative result: '+str(self.writer.prefix.with_suffix('.json')))
 
 

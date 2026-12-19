@@ -1,0 +1,15 @@
+{
+  "batch_id": "native_spawn_matrix_v1",
+  "base_protocol": "native_core_smoke_flat.json",
+  "purpose": "interface_validation",
+  "methods": ["HPHS", "TARE", "FAEL"],
+  "poses": [
+    {"id": "arch_east", "position": [-11.0, 6.0, 0.0], "yaw_rad": 0.0},
+    {"id": "arch_west", "position": [-11.0, 6.0, 0.0], "yaw_rad": 3.141592653589793},
+    {"id": "open_east", "position": [-6.0, -6.0, 0.0], "yaw_rad": 0.0},
+    {"id": "open_west", "position": [-6.0, -6.0, 0.0], "yaw_rad": 3.141592653589793}
+  ],
+  "trials_per_cell": 1,
+  "early_native_finish_seconds_after_admission": 30.0,
+  "max_sim_seconds": 120.0
+}

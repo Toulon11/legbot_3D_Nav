@@ -1,0 +1,30 @@
+Diagonal heuristic is used
+start searching
+path found, time elapsed: 1.160000 ms
+F
+======================================================================
+FAIL: test_complete_route_preserves_native_start_cell_for_offgrid_body (test_retained_routes.RetainedRoutesTest.test_complete_route_preserves_native_start_cell_for_offgrid_body)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/likai/legbot_3D_Nav/src/legbot_exploration/test/test_retained_routes.py", line 26, in test_complete_route_preserves_native_start_cell_for_offgrid_body
+    np.testing.assert_allclose(path[0][:2],anchor,atol=1e-7)
+  File "/usr/lib/python3/dist-packages/numpy/testing/_private/utils.py", line 1504, in assert_allclose
+    assert_array_compare(compare, actual, desired, err_msg=str(err_msg),
+  File "/usr/lib/python3.12/contextlib.py", line 81, in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/numpy/testing/_private/utils.py", line 797, in assert_array_compare
+    raise AssertionError(msg)
+AssertionError: 
+Not equal to tolerance rtol=1e-07, atol=1e-07
+
+Mismatched elements: 1 / 2 (50%)
+Max absolute difference: 0.1
+Max relative difference: 0.14285714
+ x: array([-0.6,  0. ])
+ y: array([-0.7,  0. ])
+
+----------------------------------------------------------------------
+Ran 1 test in 0.187s
+
+FAILED (failures=1)

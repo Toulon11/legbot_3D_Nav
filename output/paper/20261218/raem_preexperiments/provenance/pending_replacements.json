@@ -1,0 +1,11 @@
+[
+  {
+    "trial_key": "ExplorationFlatCentered_3_TARE",
+    "reason": "external_interruption_then_stale_active_trial_directory_prevented_start",
+    "replacement_directory": "replacement_trials/ExplorationFlatCentered_3_TARE_retry1",
+    "replace_only_invalid_measurement_or_unstarted_attempt": true,
+    "fulfilled": true,
+    "result": "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3/replacement_trials/ExplorationFlatCentered_3_TARE_retry1/trial/results/20261219T062853Z_08926dfa.json",
+    "observer_end_reason": "recorder_settled"
+  }
+]

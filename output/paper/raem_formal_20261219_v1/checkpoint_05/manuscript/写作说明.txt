@@ -1,0 +1,3 @@
+v0.5。正式批次 raem_formal_20261219_v1，每组合前5次，共40次有效测量。本节报告固定编号1至5的阶段结果，完整协议每方法每场景计划20次。
+实验表格、图与原始结果核验记录见 experiments/formal。
+重新编译：latexmk -xelatex -interaction=nonstopmode -halt-on-error main.tex

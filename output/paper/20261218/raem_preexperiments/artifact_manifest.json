@@ -1,0 +1,15 @@
+{
+  "stage": "preexperiment",
+  "batch_id": "raem_common_preexperiment_20261218_v3",
+  "raw_batch": "/home/likai/legbot_3D_Nav/log/raem_preexperiment_20261218_v3",
+  "valid_trials": 24,
+  "original_results_unchanged": true,
+  "reporting_source_sha256": {
+    "tools/summarize_raem_comparison.py": "22457446f0d257b87f738b7b5e3a2c56673c88c8ed8b50bcf54fbf87d902b587",
+    "tools/render_raem_table.py": "c9740b03bc27a6b2bfcb9b35fc4a40a3d126b0e28d5b974e81f06aefa4c6f912",
+    "tools/plot_raem_comparison.py": "c38dede3193d648c8ab0a052f653f790e592da988fcc3706d86a1293dfede8f0",
+    "tools/audit_raem_preexperiments.py": "05b7572034f6b7243263d2b389769905b20c2cfcc1c0aa03f4a95d7e7684a6f0",
+    "src/legbot_exploration/python/legbot_exploration/raem_comparison.py": "3f2195e9173de02231c3d1c28d86e61761d7b630f49b2c538067defaa953bdc1",
+    "src/legbot_exploration/python/legbot_exploration/experiment_progress.py": "872d9a8ee77495e5fcdddc47d3e868ddb31e35d157adf59f0e8bafc347491ece"
+  }
+}

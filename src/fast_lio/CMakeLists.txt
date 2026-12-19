@@ -115,6 +115,15 @@ endif()
 
 ament_target_dependencies(fastlio_mapping ${dependencies})
 
+if(BUILD_TESTING)
+  enable_testing()
+  add_executable(test_imu_deskew test/test_imu_deskew.cpp)
+  target_include_directories(test_imu_deskew PRIVATE include ${PCL_INCLUDE_DIRS})
+  target_link_libraries(test_imu_deskew ${PCL_LIBRARIES} Eigen3::Eigen ${cpp_typesupport_target})
+  ament_target_dependencies(test_imu_deskew ${dependencies})
+  add_test(NAME fastlio_imu_deskew COMMAND test_imu_deskew)
+endif()
+
 # ---------------- Install --------------- #
 install(TARGETS fastlio_mapping
   DESTINATION lib/${PROJECT_NAME}

@@ -1,0 +1,17 @@
+{
+  "target": "/home/likai/Desktop/论文撰写/中文初稿",
+  "backup": "/home/likai/legbot_3D_Nav/output/paper/20261220/manuscript_opening_before",
+  "installed_files": {
+    "main.tex": "0286dbaeea3e668e968561a1c37ebc5d11c7a460c531f632c9ff8cb50bbc932f",
+    "export_word.py": "7235e8dd2dd328d6cc12dd1e6b7341024c6f65b5f54e62be94a53bc1da1f9a14",
+    "sections/introduction.tex": "a1d88641d07ea5089ad53ca694596bf6a497859418051bc5d1dc65d236b14e0f",
+    "sections/opening_figure.tex": "d0f9ebf7c95cfaa4db95b7631235b9c652e8c1fe11c5442c059186828f21d609",
+    "figures/opening_overview.pdf": "1767f76da2fba398b488573dfb2b431806f87259cc523b6ad6e45bf375ab83de",
+    "figures/opening_overview.png": "3bca60eadf94147cc7b7127d762455b2d418b545169f99c30fc6cf8410402cae",
+    "开篇概览图更新说明.md": "f1a85c2cd8a0eba2c738ff9d6642817e531cbf8674e1fa96021f5e15bfad9795"
+  },
+  "outputs": {
+    "main.pdf": "0c8d2e2e81bc25c963e10c95c9604032e6efe2550ba8a4d86eaf58176b977413",
+    "论文中文初稿.docx": "4a4847d45352131bb3e1efa1ddd40186eb5664edffe11d2cc2b8df51420b40b1"
+  }
+}

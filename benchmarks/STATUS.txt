@@ -1,73 +1,160 @@
-外部基线复现准备记录（2026-11-30）
+开源基线与场景核查状态（2026-12-15）
 
-当前状态
-已下载 FAEL、TARE、HPHS 官方源码并锁定提交；尚未编译、启动或产生对比结果。
-benchmarks/COLCON_IGNORE 隔离 ROS 1 工程，不参加现有 Jazzy 工作区构建。
-upstream/ 保留各仓库独立 Git 历史，不作为本项目自有源码提交。
-没有修改现有算法、启动文件、论文或历史实验结果。
+具体场景：BuildingCrossLayerTest.sdf + Building.dae；Gazebo Harmonic 8.15.0。
+公开网格副本、世界变换、尺寸、出生点和机器人来源见 scene_provenance.json。
+不是已确认的 RAEM 原始场景或标准数据集。
 
-源码版本
-见 upstream_lock.json。FAEL 只检出了核心算法和 UFOMap 依赖；大型原生
-仿真资源未检出。TARE、HPHS 已完整检出，三个工作树审查时均无修改。
+FAEL：官方锁定提交，Release 构建通过；ROS1/ROS2、点云与机身坐标、路径到EGO的实际运动已验证。
+现以独立覆盖文件适配实际雷达视场并连接已有原生结束判定，官方源码保持干净。
+居中单层v6已走通原生结束、明确零速、独立停止保持2s、几何结算和自动退出。
+探索阶段992.33仿真秒、265.891m；地面命中覆盖99.358%，三维参考体素覆盖91.875%，评测零丢帧。
+这是一次接口诊断，不是正式结果；未返航，不能宣称整任务成功。
+四层v8只到一楼后原生候选巡游点清空并结束；没有收到楼梯跨层路线。
+四层v8没有评测丢帧，但最终几何评分20s超时，整体三维结果无效，原始结果不回写。
+所有联调数据单列，不能将启动/接口故障计入算法失败率。
 
-运行依赖
-本机 Ubuntu 24.04，仅发现 /opt/ros/jazzy；宿主未发现 ROS Noetic、roslaunch、
-catkin_make、Docker、Podman、Apptainer 或 Singularity。
-三个上游均为 ROS 1/catkin 项目，不能直接加入当前 Jazzy 工程运行。
-需先准备隔离 ROS Noetic 运行环境，再接入同一仿真；下载源码不代表复现成功。
+TARE：官方核心与CMU感知依赖Release构建通过；尚未完成同场景闭环接入。
+原生24度LiDAR覆盖模型和约±12度站位视场不能直接代表本项目单45度雷达，适配待完成。
+HPHS：catkin构建及cv2/pyquaternion运行时导入通过；尚未实跑。
+原生使用二维投影与move_base，未命中方向默认10m；需先处理实际视场/量程和完成反馈。
+项目内 Ubuntu20.04/Noetic 环境已验证可用；宿主ROS2、机器人与RL文件不修改。
 
-接口审查
-FAEL：点云 point_cloud、雷达位姿 sensor_odometry、机体位姿 base_odometry，
-另有自定义 traversability_analysis/TerrainMap。ExplorerPlanner action 返回
-Path[]（各 Path 含 geometry_msgs/Pose[]）；执行由 VehicleExecute action
-闭环，PlannerMsgs 提供 is_exploration_finished。
-关键文件：fael_planner/planner/launch/planner.launch、
-fael_planner/control_planner_interface/action/ExplorerPlanner.action、
-fael_planner/control_planner_interface/action/VehicleExecute.action。
+统一平台当前为 GO2 + 单45度雷达0.7–4m + Gazebo真值 + EGO执行（0.1m、1m/s）。
+保留各基线原生地图、前沿、选点、全局规划；不得注入本项目PCT或跨层调度。
+公共参考0.2m，地面命中和三维占据覆盖分开；采用共同执行器须标为适配比较。
+协议见 comparison_protocol.json；完整复现说明见 开源对比复现说明.md。
+分组见 实验分组与跨层能力边界.md：单层共同效率对比；多层优先验证本方法和TARE；
+FAEL/HPHS多层适用性单列，不把接口不适用直接当成算法规划失败。
+计划增加本方法关闭跨层调度的消融，尚未实现开关或取得消融结果。
+正式重复实验按RAEM的20次/方法/场景结构报告，不能搬用论文原表数值。
+单层先使用ExplorationFlatCentered.sdf；与原场景仅差统一(+16,0,0)m平移，7982个碰撞三角形已核验。
+三维阶段冻结改为仅存快照、结束后评分；真实ROS结算和105帧实际窗口复放通过。
+几何召回查询已限定到最大评分阈值；固定四层参考、一楼样本子集的所有阈值命中判定与全近邻完全一致。
+该子集近邻查询24.03s降至0.254s，完整评分1.73s；不是对旧v8丢失样本的结果恢复。
+独立EGO连续参考接续、非零朝向明确归零、恢复及原任务接口ROS回归通过。
+验收证据：output/paper/20261214/interface_verification/report.json（相对项目根目录）。
+当前3次预实验和20次正式实验均未开始，不能把接入故障作为算法能力结论。
 
-TARE：registered_scan、state_estimation_at_scan、terrain_map/terrain_map_ext
-及边界等输入；发布 global_path/local_path/exploration_path、way_point、
-exploration_finish。不能把所有可视化 Path 都误作执行指令，需要追踪其原生
-waypoint 选择与执行语义。
-关键文件：src/tare_planner/src/sensor_coverage_planner/
-sensor_coverage_planner_ground.cpp、src/tare_planner/config/garage.yaml。
+2026-12-15新增本方法有效四层管线实跑：
+log/ours_building_geometry_v2_20261215_01/trial；controller_complete，独立返航确认，settlement=complete。
+探索975.855s/395.428m，全流程1143.686s/479.174m；三维评测零丢帧、阶段时间窗有效、两次几何评分完整。
+最终地面95.250%、三维体素90.715%；二楼地面89.535%，严格地面/三维任务均未成功。
+该轮仅作单次有效流程验证，不与旧丢帧版本合并为重复统计。
+论文工作副本：output/paper/20261215/manuscript；表格、曲线与源JSON有哈希追溯。
+补齐论文入口到探索器的目标高度传递，单层目标G=0已做真实ROS检查；17项启动配置回归通过。
+没有修改机器狗或RL文件；默认仍是PCT0.2m、EGO0.1m、单雷达、1m/s上限、Gazebo真值。
 
-HPHS：sensor_scan、state_estimation、二维 map、move_base/NavfnROS/plan；
-依赖 move_base action，并发布 way_point。须保留其二维表达与目标选取逻辑，
-不得换用我们的层析图与最大推进后仍称原始 HPHS。
-关键文件：scripts/explorer.py、launch/octomap_server.launch、launch/move_base.launch。
+历史11月30日准备记录保存在 STATUS_20261130.txt，不代表当前运行状态。
 
-公平接入与量化约束
-用户已选择：同一机器人和 SCAN 执行器，保留各基线的探索与全局规划算法。
-详见 comparison_protocol.json；先接 FAEL，再扩展 TARE/HPHS。
-同一世界几何、出生点、机器人、雷达安装与有效范围、速度上限、定位来源、
-时钟、停止规则和独立评测器。先单次联调，再预先固定重复次数与随机种子。
-各基线保留自己的地图、前沿、选点、全局规划和任务完成语义；接口适配应
-单独记录，不注入本项目的跨层目标选择或最大推进策略。
-采用共同 SCAN 执行器时，论文必须注明是统一执行平台下的适配比较；原生
-演示复现结果应另行记录。不得把两种口径混为同一实验。
-本项目现有 JSON 评测器依赖自己的状态/导出话题，尚不能直接作为三基线的
-中立评测器；需新增只用公共传感器、位姿与独立几何参考的测量入口。
-同时保留分层支撑面积覆盖、耗时、路程、跨层/返航成功及计算开销；若报告
-三维占据体积，需所有方法共用独立的射线积分评测器与相同体素分辨率。
-RAEM 的 coverage rate 以其最终占据体积为分母，不能和本项目的支撑面积
-覆盖率直接比较，也不能把 RAEM 表格数值搬入本次同场景实验结果。
+2026-12-15新增基线闭环联调（尚未完成正式准入）：
+- 已建立TARE/HPHS独立适配副本、锁定原源码、保存diff及执行文件身份；三个上游工作区仍干净。
+- TARE v1发现站起前第一帧被原生冻结为返航高度；改为ready后才传里程计。
+- TARE v2实际行走132.367m；原生延长方向航点当成EGO终点后局部规划反复失败，人工停止为interrupted，非完整探索成绩。
+- 后续TARE配置采用原生不延长航点模式、2m前视、不直冲返航，候选离地高度按共同机身参考0.32m；未注入PCT、选点或跨层调度。
+- HPHS已实际行走。v1发现移动vehicle局部代价地图导致毫秒级TF外推；改为固定map坐标下原生滚动窗口。
+- HPHS v2保存地图验证：原生Navfn前段不冲突，但只传前方航点的直连穿障。v3传原生前段到同一个原生航点；发现EGO独立路径入口仍按0.8m删点。
+- 新增fsm.standalone_preprocess_reference，默认true保留历史独立入口行为；基线共同入口显式false，原生引导点保留，主项目任务请求的预处理字段不变。保留整段安全验收和速度上限。
+- HPHS v4为上述修正后的运行中接口诊断，待完整结束和结算；不得提前计作预实验或论文正式结果。
+- 传感器夹具：TARE物理视场/安装/范围及真实网格自由前段检查通过；HPHS未知方向、有限自由前段、命中优先、球面量程及同目标Navfn前段6项通过。
+- 共同EGO的关闭预处理连续参考真实ROS回归通过（53次更新、52次继承实测起速），含新增障碍制动、旧参考屏障、明确零速和恢复。
+- 评测模式v3：显式返航尝试才可记返航，不再要求先到访全部楼层；覆盖、楼层与返航分开。严格整任务只用探索冻结阶段的三维和逐层地面达标，返航补测不倒算。
+- 原始v2/v3旧记录不回写；所有interface/pipeline/preexperiment均不进入正式排名。评测25项回归、两种真实ROS结算流程和14项配置检查通过。
+- 联调原始记录索引：output/paper/20261215/baseline_integration/diagnostic_trials.json。它不是论文主表数据。
+- 接下来四方法均须实际测单层和四层；3次预实验/方法/场景后冻结，再20次正式重复。详细主表和成功口径见实验分组与跨层能力边界.md。
 
-大楼来源核查
-本地 Building.dae 与公开 atom-1024/legbot-3d-navi 工程中的文件逐字节相同，
-哈希及固定版本链接见 scene_provenance.json。这确认公开工程中存在同一网格，
-尚不能确认原始模型作者、RAEM 是否使用同一版本，或它属于某个标准数据集。
-本地 model.config 作者为空；DAE 作者为 Blender User。
-本项目 BuildingCrossLayerTest.sdf 另设地面、边界墙和楼体位置，不能仅凭
-Building.dae 相同认定完整测试环境相同。
-RAEM V节将四个环境称为定制仿真场景；其 scene_4 标注 17.6×16.8×6.2m。
-本地网格包围盒约 18.434×17.941×7.159m，两种尺寸口径未必相同，不能据此
-认定完全相同或完全不同。没有拿到其场景文件前，场景同一性仍待验证。
+本日后续联调补充：
+HPHS v4保留全部引导点后已走53.210m，随后停等。实际ROS参数查询确认：robot_radius=0.4m，footprint_padding=0.01m，但inflation_layer/inflation_radius实际被Noetic旧父级参数覆盖为0.3m。原生末端到EGO占据格水平盒距离约0.283m，低于共同0.4m机身包络。已停止保留原始interrupted结算，不算算法失败。现在父级与插件同时设0.6m代价膨胀（原0.4m足迹不变，外加一格0.2m软代价带），下一轮须核对实际参数；未降低EGO安全条件。
+HPHS v3/v4的轨迹改动是保留Navfn到原生航点的原始几何，不改变目标、收益、前沿或全局规划。TARE v3当前单层实际运行，已采用有限2m航点与共同0.32m机身参考高度，尚未确认完整结束。日志目录log/tare_flat_interface_v3_20261215_01/trial。
+评测v3新增探索阶段物理到层快照、逐层成功、显式返航尝试和严格整任务字段；CSV一并输出。26项公共指标/导出回归、真实ROS普通/基线两种结算、关闭独立路径预处理的连续参考真实ROS测试、14项启动配置回归均通过。
+这些仍是准入联调；当前没有新增正式20次实验结果，也没有把中断数据填入论文正式比较表。
 
-RAEM 代码
-论文 v1 承诺录用后开源；本次检索论文和第一作者公开页面，未找到可确认的
-官方 RAEM 仓库或四场景下载链接。因此目前只下载可获得的三种公开基线，
-不声称已经复现 RAEM。
+TARE单层v3完整原生流程已结束（新增有效诊断，不是正式比较）：
+结果log/tare_flat_interface_v3_20261215_01/trial/results/20261215T090123Z_c0da6f30.json。
+原生探索结束1104.070仿真秒、301.834m；地面100%，固定三维覆盖94.363%，阶段时间窗有效。
+全流程1250.640s、332.748m；原生明确记录return home completed，停止门槛通过，三维评测零丢帧且完整结算。
+但公共独立returned_home=false：查到独立EGO traj_server未发布执行器无活动目标/停止确认，记录器原来只读任务gateway的/scan/execution_state。原始false保留，不能回填返航成功或整任务成功。
+已新增ego_planner/StandaloneState（真实traj_server指令发布端，带消息时间、独立pose_stamp、stop_accepted/active_reference和实际发布command），仅独立模式发布。记录器保留实际速度/出生点/持续停止门槛，拒绝活动参考和过期位姿；TARE原生完成先到时，记录器等独立返航门槛或明确失败，不立即提前结算。
+真实ROS连续参考/新障碍制动/停止/恢复与原生返航时序夹具已通过；旧v3须重测独立返航，不能直接写通过。
+新轮次另保存实测机身轨迹CSV、探索/返航阶段和文件SHA256，不用规划路线代替实走轨迹。
+当前HPHS v5正在完整单层联调，使用修正的父级/插件膨胀配置、原生Navfn前段、保留全部引导点、真实停止确认和轨迹记录。TARE有原生返航，论文不能声称返航是本方法独有；应比较多层任务后的跨层返航可靠性。
 
-2026-11-30量化代码更新
-共同传感器评测已实现并接入专用论文启动入口，统一0.2m/1.0m/s。现有依赖内部地图的量化口径保留为独立诊断项；不得继续将其描述为唯一量化入口。完整参数、指标定义和用户测试命令见QUANTIFICATION.txt。三个基线的SCAN接口桥接仍未完成，尚无正式对比结果。
+2026-12-15继续联调：
+HPHS v5已完整中断结算；Navfn空路线时原生仍发local_goal，但适配只接非空Path。已恢复原生waypoint-only接口，经/goal_pose交给共同EGO局部规划，并单独记录native_global_route_available=false；7项真实ROS消息夹具通过，未伪造安全完整路线。
+HPHS v6再次停等，原生只读快照显示目标(-11.0113,-3.3788)距已知障碍格盒约0.179m，代价地图编码99，Navfn空路线；EGO保持停车。证据log/hphs_flat_interface_v6_20261215_01/trial/native_stall_snapshot.json。
+同时核对原生launch：HPHS OctoMap原分辨率0.1m，本适配此前强设0.2m，使按格数筛选前沿的物理意义发生变化。现恢复HPHS内部OctoMap/代价地图0.1m，独立评测仍0.2m，EGO仍0.1m，机身包络与速度不变；不修改原生评分和候选退役逻辑。
+HPHS v7已启动，并从实际ROS参数核对三处地图均0.1m；当前实际继续运动，尚未完整结束。后续启动另加入运行参数一致性守卫，v7快照保留启动时版本。
+正式批次另需审计站起前传感器预热时间窗：基线桥接ready后准入，本方法建图可能更早接收，不在此问题未明确时宣称正式公平比较。详见comparison_protocol.json的formal_admission_pending。
+
+2026-12-18继续核验：
+TARE单层v4已原生结束且公共独立返航成功，结果log/tare_flat_interface_v4_20261215_01/trial/results/20261215T095856Z_b61ad86b.json。探索阶段1245.310s、340.700m、地面99.9879%、三维93.8015%；全流程1384.430s、372.793m。measurement_valid/conditions均通过、完整结算。comparison_metrics.returned_home与voxel_metrics.return_success为true；旧顶层returned_home是本方法旧指标，不用于公共基线判定。三维未达95%，严格整任务false；仍为接口验证，不计正式20次。
+HPHS单层v7恢复原生0.1m后实际走116.908m，后续目标距原生障碍格盒约0.351m，Navfn空路线、EGO持续拒绝；保存native_stall_snapshot.json后中断，不注入本项目选点/脱困，不放宽安全。完整诊断索引已更新。
+TARE四层v1开始实际验证，目录log/tare_building_interface_v1_20261218_01/trial；沿用原生探索/返航，不加入PCT、楼梯检测或跨层调度。正式批次仍未启动。
+
+TARE四层v1在一楼台阶附近停滞并中断结算，实走约74.135m、仅物理到访一楼。原生当前航点XY(-6.4501,4.4409)、目标高度约0.337m；EGO原始显示占据格中心(-6.45,4.45,0.25)，独立静态几何向下射线得到该处表面0.230915m。证据分别保存在native_stall_snapshot.json、ego_stall_occupancy.npz、ego_stall_probe.json和static_goal_probe.json；独立真值探针仅用于诊断，未送入原生导航。原生SetViewPointHeightWithTerrain保留较低高度并传播邻点高度可能相关，仍需原生地形云专项核对，不能仅凭该轮宣称方法无法跨层。没有放宽EGO安全、没有修改原生选点或加入PCT；不计正式算法失败。
+HPHS四层v1已启动，log/hphs_building_interface_v1_20261218_01/trial；实际参数守卫核对原生0.1m地图、共同物理包络。三种基线都已有实际闭环，完整准入仍未全部完成；论文正式比较数据保持空缺。
+
+HPHS四层v1已中断完整结算。实际走22.804m、只到访一楼；原生航点(-8.3000,-9.0000)距原生地图已知障碍格盒约0.36055m，Navfn空路线，EGO安全拒绝。全程共同条件核对通过，三处原生地图0.1m；持续停滞后保存native_stall_snapshot.json。与TARE的台阶低高度分别记录，均属当前同平台适配诊断，不作为正式能力排名或原算法失败率。当前无本任务继续运行的仿真；正式重复实验仍未开始。
+
+2026-12-18固定点专项（按TARE→HPHS顺序）：
+TARE楼梯固定点v1抓到台阶原始点z≈0.222–0.235m，但无/terrain_map及/terrain_map_ext输出。ROS图及roslaunch内部日志确认两个官方地形可执行文件未找到：此前仅加ROS_PACKAGE_PATH源码目录，漏加cmu_dependencies/devel到catkin可执行文件搜索前缀。原生主节点仍运行，旧检查只核对参数而未发现此管线缺失。此前TARE单层v3/v4的返航物理观测仍是原始事实，但不能称完整感知管线准入通过；四层停滞也不能作为原生跨层失败。
+已修复start_fael_trial.py的TARE环境：显式补齐CMU的CMAKE_PREFIX_PATH、ROS_PACKAGE_PATH、LD_LIBRARY_PATH；run_tare_ros1.py启动前检查三个原生可执行文件均可定位，tare_ros1_bridge.py增加两张非空地形图持续输出检查，缺失则停止并记录invalid_native_perception。未改原生算法、机器人或RL。
+TARE固定点v4复测：原始命中239帧，普通/扩展地形图各239帧，台阶ROI地形z≈0.223–0.235m；完整原生链路现已在线。native_capture.json/npz和原生高度夹具日志已归档。夹具调用实际ViewPointManager复现0.6m同格高低踏面取低值（0.55→0.34m），只是独立机制证据，不能替代现场地形缺失这个已确认直接原因。未修改原生高度处理。
+HPHS新增物理足迹准入：沿用原生isObstacle接口和原生占据地图，用实际costmap robot_radius+padding检查格子物理边界；对保留/图像候选也复核。不改变收益排序、区域调度或Navfn，不加入PCT/脱困，不放宽未知/安全。真实消息夹具8项通过，含0.361m近墙拒绝、0.45m安全点和圆形边界；原生上游副本保持干净。此改动属于需披露的同平台物理尺寸适配。
+HPHS墙角固定起点v1启动，目录log/hphs_corner_admission_v1_20261218_01/trial。诊断更换出生点导致公共参考签名不同，不与正式场景结果合并。
+
+HPHS墙角专项实时证据：native_corner_snapshot.json中Navfn有48点、原生前段16点，采样航点到原生已知障碍格盒约0.780m；从原墙角附近连续推进，260.976s已实走85.998m，无原生Python异常。该轮预设300s诊断窗，不能用time_limit当作探索结束，也不能和原出生点的正式场景统计混算。
+
+HPHS墙角准入v1最终结算：time_limit、complete，预设300秒窗实际300.770s，实走100.045291m，conditions.valid=true。专项未复现旧近障停滞，仍属不同出生点的诊断，不能记成完整探索成功；TARE固定点也不代表已执行爬楼。两项按顺序完成，本任务仿真均已停止。后续恢复正式出生点重测完整单层/四层。
+
+TARE正式出生点单层v5（仍为准入诊断）：真实地形管线持续在线，原生探索结束788.988s、326.680m，探索地面99.9677%、三维95.47496%，两项覆盖均过95%。无局部优化失败，公共条件有效。
+返航阶段在家附近反复：native_return_loop.json记录全局robot→home→robot且局部路径只剩单点，原生航点在(-9.4408,4.5028)和home(-10.9408,6.0028)间切换。核对官方indoor.yaml kRushHome=true/kRushHomeDist=5；本适配此前覆盖为false导致未采用官方近家返航分支。已保存并中断v5，恢复官方kRushHome=true；共同EGO碰撞安全不变，不替换返航算法。v5探索达标事实保留，未确认返航，不回写成功。
+TARE单层v6重启验证恢复后的原生近家返航策略，log/tare_flat_perception_v6_20261218_01/trial；正式重复统计仍未开始。
+
+TARE正式出生点完整单层v6已结算：探索669.941s、268.796m、地面99.99596%、三维95.65767%，探索物理到层与覆盖达标；总753.419s、294.565m。原生near-home返航正常结束，未再出现v5交替目标。独立固定出生点停止后XY误差约0.1625m，超过0.15m，故termination=independent_return_unverified，returned_home=false，strict_task_success=false，保留为真实诊断结果，不放宽容差、不删除不利结果。起始原生home是站起后首帧位置，约(-10.94084,6.00276)，与协议固定出生点(-11,6)略有差别；原生停止后仍有约2cm平移，可能共同影响最终误差。没有伪造返航成功。
+TARE四层perception_v2开始实际重测，log/tare_building_perception_v2_20261218_01/trial，恢复正式出生点/固定参考、官方kRushHome=true与实际两张地形图。当前仍为准入验证，非正式20次统计。
+
+TARE修复后四层perception_v2：实际两张地形图在线，局部规划无持续失败，但至少约180–459s原生持续在一楼巡游，一楼地面覆盖约62.5%不再明显增长，整栋地面约24.93%、三维约33.58%，只物理到访一楼。423s原生路线快照：global_path 39点、Z约0.304–0.343m，local_path 95点、Z约0.302–0.312m，未形成上行路线。native_progress_snapshot.json/npz保存原始证据。该轮人工中断为诊断，不冒充按预定7200s结束的正式超时或能力失败；原生上层候选/连接原因仍需进一步核对。
+本轮新增完整单层结果已写入诊断索引：v6探索覆盖达标、原生返航完成，但独立固定spawn停止误差16.3cm导致返航失败，不能记整任务成功。四层仅确认修复环境后仍存在原生一楼重复巡游，不能宣称完整跨层准入通过。未修改机器人/RL或放宽安全。
+
+2026-12-18按用户最新边界清理对比适配：
+正式活动边界native_core_v1。归档benchmarks/adaptation_archive/20261218_before_native_core_cleanup，保留旧候选/FOV/写图修改版源码、生成脚本、补丁、已编译可执行文件及哈希；原始诊断不删除。此前HPHS足迹过滤100m版本不能作原生HPHS成绩。
+HPHS已恢复所有原生候选/观测/筛选/评分方法，包括cloud_callback和缺失方向填量程的原有假设；只保留量程默认配置及原生路径/目标/结束接线。TARE撤除新增FOV、角度表、覆盖高度带、测量原点和自由前段写图，代码仅增加已有stopped_发布；不修改高度或连通。FAEL撤除候选FOV/候选朝向改写，只接原有状态发布和日志，地图/候选/路网/评分/路径/完成谓词原生。TARE地图/表面分辨率恢复原生0.3m，FAEL内部UFOMap/GridMap2D恢复原生0.4/0.15m，公共评测/EGO仍0.2/0.1m。
+所有基线只收真实命中点；自由射线只进公共评测，不添加基线写图算法。原生内部传感器假设与我们实际单45°雷达的差异保留披露，不以“修传感器”为名继续改候选规则。
+新增audit_native_core.py/native_core_lock.json，逐文件及HPHS逐函数AST检查，每轮保存native_core_audit.json和源摘要。4项防回归检查通过，能拒绝新增源码、核心修改和已审查输出文件内额外修改。HPHS与上游相同量程输入一致性及原生输出接口4项通过，TARE/FAEL重新编译成功。
+恢复原生后的HPHS首次120秒接入重测在约2.88s、0m时原生结束，最终baseline_native_finish/complete，运行参数检查有效。结果目录log/hphs_native_core_smoke_v1_20261218_01/trial。提前结束事实保留，不能用足迹改版结果替代，也不改其完成规则。本轮是接入验证，不冒称完整探索成功或正式排名。
+TARE原生核心接入重测启动，log/tare_native_core_smoke_v1_20261218_01/trial；计划窗口120s，结束后继续FAEL同边界测试。
+
+原生核心重测最终结算（非正式成绩）：
+hphs_native_core_smoke_v1_20261218_01: baseline_native_finish/complete, 2.880s, 0.000m, strict_task_success=False, formal_eligible=false.
+tare_native_core_smoke_v1_20261218_01: baseline_native_finish/complete, 6.550s, 0.131m, strict_task_success=False, formal_eligible=false.
+fael_native_core_smoke_v1_20261218_01: baseline_native_finish/complete, 10.731s, 1.290m, strict_task_success=False, formal_eligible=false.
+TARE/FAEL构建日志已核对viewpoint_manager等恢复后的对象确实重编译，不仅核对源码；日志/tmp/tare_native_core_build.log和/tmp/fael_native_core_build.log。三个基线本次均原生提前结束，后续只能通过原生配置、统一预热和输入/结束接线继续核查，不能再次改候选/评分/连接来使其完成。当前全部试验已结算，无本任务仿真继续运行。
+
+2026-12-18三种原生基线早停复核：
+- 三种基线都在50个有效命中帧、至少5秒测量时间和新鲜原生感知之后才开始；FAEL修正地面参考及桥接解码积压，桥接第100帧延迟约1.46s→1.06ms。共同安全、机器人、RL、原生核心不变。
+- 最终默认复测HPHS 8.180s/0m、TARE 8.998s/0m、FAEL 14.331s/1.011m，均原生提前结束并完整结算、严格任务未达标。HPHS原生回放确认近距离规则清空候选；TARE现场未找到能进入规划的有效探索目标，点数与单站位收益需区分；FAEL有前沿和关联站位但无巡游点。
+- 另测TARE收益配置和FAEL初始化等待，均只取得有限改善；没有覆盖全图，没有将参数对照设为默认。数据、上游规则与复测证据见原生基线提前结束诊断.md，不进论文正式排名。
+
+固定出生位姿与雷达视野复测完成，共17轮。默认45°的2位置×2朝向×3方法共12轮，11轮原生早停，1轮HPHS因OctoMap空树未启动。另5轮为俯仰角对照与原位复核。HPHS在开阔地朝西的45°复核中，22个抽样帧进入0.1–0.8米建图高度带的回波均为0。20°准入帧有181个合格回波、67个已知地图格，原生探索启动，约0.70秒后仍筛空候选。TARE和FAEL在测得条件下持续早停。全部17轮完整结算和原生核心审核通过，严格成功0次，暂不启动正式排名。详见固定出生位姿与雷达视野复测.md。
+
+2026-12-18官方原配仿真组独立结算：
+HPHS indoor_1 242.083仿真秒/279.548米，原生报告无更多前沿；FAEL scene_1 305.966仿真秒/416.820米，原生已知平面面积4363.52平方米达到其结束门槛。TARE garage 使用官方模型、原配雷达与默认设置，1800仿真秒内走3436.898米，实际巡视至少五个平台，最高车体Z约18.14米；观测上限时仍在行走，原生探索完成与返航均未确认。上行、下行坡道的轨迹已保存。
+结果、轨迹、原生日志与模型版本见官方原配探索复现.md和output/paper/20261215/baseline_integration/official_native_results.json。三套原配均有持续闭环，统一平台的早停未在原配起步阶段复现，尚不能归因于单一因素。未改原始核心或安全参数，未改机器狗和RL文件。原配数据不进入共同平台正式成绩表。
+
+2026-12-19 RAEM式共同平台预实验已完成。
+ExplorationFlatCentered.sdf 与 BuildingCrossLayerTest.sdf 各完成 ours、TARE、FAEL、HPHS 每方法3次，共24次有效测量。单层TARE第3次补跑已结算，保存此前1次外部中断和1次未启动尝试。原生早停及无进展失败均计入有效试验。
+本方法单层逐层达标3/3、独立返航3/3，严格整任务成功2/3。四层全部到访3/3、独立返航2/3，逐层达标依次为3/3、0/3、3/3、1/3，严格整任务成功0/3。四层第3次因EGO未找到安全脱困出口后持续无进展终止。
+24次有效测量均通过公共参数审核，公共三维评测丢帧为0，基线原生核心审核通过。所有已记录试验进程均已退出。正式20次重复尚未启动。
+参见 RAEM式预实验结果.md 及 output/paper/20261218/raem_preexperiments。原始批次位于 log/raem_preexperiment_20261218_v3。
+
+2026-12-19 正式量化批次启动：log/raem_formal_20261219_v1。
+两场景、四方法、20次/组合，共160个固定编号。冻结协议只修改预实验的阶段、批次标识和重复次数；共享传感器、定位、执行和安全条件保持一致。试验串行，外部中断或测量失效按原编号补测，保留原始尝试。有效的原生早停和失败不替换。见 RAEM式正式对比运行记录.md。正式数据在160次有效测量全部结算并审核后写入论文。
+
+2026-12-19 22:19 用户更新后的40次阶段已全部结算并写入论文。
+近期交付由80次进一步调整为固定编号1–5：ExplorationFlatCentered.sdf与BuildingCrossLayerTest.sdf，ours、TARE、FAEL、HPHS各5次，共40次有效测量。原始20次/组合、共160次协议保留，阶段稿明确每组合5次，不能称完成20次正式实验。42次尝试中的2次启动中断测量无效，原记录保留；有效早停及失败全部保留。
+本方法单层三维覆盖94.77%±0.25%，独立返航5/5，严格整任务1/5；四层三维覆盖89.84%±1.78%，实际到访全部四层5/5，跨层后独立返航5/5，逐层覆盖达标5/0/5/5，严格整任务0/5。二楼覆盖不足明确作为局限，不把实际到访解释成覆盖完成。
+TARE单层返航5/5、四层返航4/5；三个基线在本次共同平台设定下均未实际到访上层。FAEL、HPHS原生未提供返航，按未提供记录。官方原配场景与共同平台结果保持分开，不能由本次早停推断基线原生无跨层能力。
+40次有效测量公共三维评测零丢帧。原始结果哈希、冻结导航与评测源文件、基线核心、运行资产和协议复核通过；未放宽安全条件，未修改机器狗或RL。监督器已完成并释放锁，宿主机核查该批次登记的存活进程为0。
+论文33页PDF已编译，全部页面渲染检查，重点核对第29页表XII/XIII和第29–30页代表曲线；无未解析引用、缺字或版面溢出。
+论文：output/paper/raem_formal_20261219_v1/checkpoint_05/manuscript/main.pdf。
+报告：benchmarks/RAEM式四十次阶段结果.md；数据与审计：log/raem_formal_20261219_v1/checkpoint_05。当前状态checkpoint_manuscript_compiled，尚未继续编号6及之后的试验。

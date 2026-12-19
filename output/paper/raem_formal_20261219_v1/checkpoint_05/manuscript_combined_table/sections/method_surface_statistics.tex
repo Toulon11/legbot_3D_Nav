@@ -1,0 +1,34 @@
+% !TeX program = xelatex
+% !TeX root = ../main.tex
+% 对照map_evidence.SurfaceRecord及SurfaceColumn；仅一阶均值，无二阶方差。
+\subsubsection{Welford形式的表面累计更新与成熟冻结}
+\label{subsubsec:welford_surface}
+对于同一列内属于同一噪声高度组的回波，系统采用Welford形式的一阶递推均值维护表面代表高度。设已有累计数量为 $N$、均值为 $\bar z_N$，新回波高度为 $z$，则
+\begin{equation}
+\begin{aligned}
+N'&=N+1,\qquad \delta=z-\bar z_N,\\
+\bar z_{N'}&=\bar z_N+\delta/N',\\
+\ell'&=\min(\ell,z),\qquad u'=\max(u,z).
+\end{aligned}
+\label{eq:welford_surface_mean}
+\end{equation}
+其中，$N$ 为更新前样本数，$N^{\prime}$ 为加入新回波后的样本数，$\delta$ 为新高度相对旧均值的偏差；$[\ell,u]$ 为更新前的实测高度范围，$\ell^{\prime},u^{\prime}$ 为更新后的边界。此处撇号表示更新后状态，不表示求导。首个回波以 $N=1,\bar z_1=z$ 初始化。当前实现维护数量、均值及高度范围，未维护Welford二阶离差和或据此估计方差，因此不使用不存在的方差作为置信度或通行判据。
+
+均值更新之前，先检查新回波能否归入该表面记录。除代表高度接近外，还要求加入后的完整高度跨度满足
+\begin{equation}
+\max(u,z)-\min(\ell,z)\le\varepsilon_G.
+\label{eq:surface_full_span_gate}
+\end{equation}
+其中，$\varepsilon_G$ 为允许的完整高度跨度容差，与前述表面及支撑匹配使用同一参数；$z$ 是待加入回波高度。该条件可避免仅与移动均值比较时，通过连续的小幅高度变化将两个不同踏面链式合并。相邻表面组的归并同样检查合并后的完整高度跨度。没有匹配记录的回波新建高度组，而不是强行拉动已有表面的均值。该容差用于表面融合，与机器人允许的单步高度差分别设置。
+
+设成熟阈值为 $N_{\mathrm{mat}}$。累计达到阈值前，记录保留有界的待确认样本及其到达顺序；达到阈值后，代表均值与用于该均值的样本数量冻结，并释放样本列表。两个未成熟组归并时，按到达顺序选取合并后的前 $N_{\mathrm{mat}}$ 个样本重新结算；若其中已有成熟组，则保留最早成熟记录的代表高度及身份。图~\ref{fig:welford_update} 展示这一过程。
+
+成熟冻结仅减少同一表面代表高度的微小漂移，不冻结环境证据。后续匹配回波仍更新完整高度范围、最近命中帧、格内覆盖、支撑来源及相关位姿记录；原始墙柱跨度和实际射线净空也继续融合。超出当前高度组的回波仍可建立新记录，补充顶面或拆分原通行间隙。因此，冻结表面均值不等于永久固定高通区间的 $G,C,U$ 或节点中点。本文区间端点仍按原始占据边界和对应来源确定，不将表面统计均值直接替换为所有区间的实测边界。成熟度也不单独代表支撑、净空或停车准入已经满足。
+
+\begin{figure*}[!tp]
+\centering
+\includegraphics[width=\textwidth]{figures/welford_update.pdf}
+\caption{表面统计的Welford形式累计更新与成熟冻结。（a）回波通过完整高度跨度检查后，更新数量、代表均值和实测范围；未匹配回波另建高度组。（b）达到成熟阈值后冻结代表均值及其样本数量，释放有界样本列表，但继续融合新命中与相关证据。（c）统计记录、原始墙柱区间及射线净空各自保留职责，证据变化仍可引起区间与节点更新。当前实现未维护二阶方差；图中为处理流程示意，不是实验统计曲线。}
+\label{fig:welford_update}
+\end{figure*}
+

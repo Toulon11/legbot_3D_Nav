@@ -24,6 +24,7 @@ def setup(context):
         'reference_topic', 'goal_topic', 'goal_use_message_z', 'odom_timeout', 'require_ready',
         'max_vy', 'max_yaw_rate')}
     native.update(use_sim_time=LaunchConfiguration('use_sim_time').perform(context),
+                  standalone_preprocess_reference=LaunchConfiguration('standalone_preprocess_reference').perform(context),
                   global_path_topic='/ego/native_reference_path',
                   bspline_topic='/ego/planning/bspline', cmd_vel_topic=('/ego/native_cmd_vel' if tasks else '/cmd_vel'),
                   task_interface=str(tasks).lower(),
@@ -43,6 +44,8 @@ def setup(context):
         resolution=float(map_parameters['grid_map.resolution'])
         with open(os.path.join(share('legbot_bringup'),'config','robot_geometry.yaml')) as stream:
             geometry=yaml.safe_load(stream)['/**']['ros__parameters']
+        support=LaunchConfiguration('support_cloud_topic').perform(context)
+        if support!='default':gateway_parameters['support_cloud_topic']=support
         gateway_parameters.update(map_resolution=resolution,
             native_inflation=math.ceil(float(map_parameters['grid_map.obstacles_inflation'])/resolution)*resolution,
             native_vertical_inflation=resolution,recovery_body_radius=float(geometry['robot_radius']),
@@ -69,7 +72,9 @@ def setup(context):
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument('support_cloud_topic',default_value='default'),
         DeclareLaunchArgument('config_file', default_value=config_path()),
         DeclareLaunchArgument('tasks', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument('standalone_preprocess_reference', default_value='true', choices=['true','false']),
         DeclareLaunchArgument('use_sim_time', default_value='true', choices=['true', 'false']),
         *declarations(NATIVE_KEYS), OpaqueFunction(function=setup)])

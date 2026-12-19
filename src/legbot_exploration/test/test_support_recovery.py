@@ -89,7 +89,7 @@ class SupportRecoveryTest(unittest.TestCase):
         self.assertTrue(a.observation_task(b'',2,'navigation_arrival',0,body,0.,.15)['ready'])
         self.assertEqual(call('note',2,[])['reason'],'support_parking_ready')
 
-    def test_measured_tread_hint_survives_missing_evidence_but_not_exhausted_gap(self):
+    def test_exhausted_scans_do_not_hide_a_measured_goal_from_safe_route_search(self):
         a=goal_fixture.GoalProgressTest().adapter()
         a.configure(dict(robot_radius=.15,safety_margin=0.,maturity_min_points=1,
                          traversability_kernel_size=3,inflation_kernel_size=1))
@@ -105,7 +105,18 @@ class SupportRecoveryTest(unittest.TestCase):
             body=(*point[:2],point[2]+.32);state=a._support_recovery();gaps=state.points(body)
             state.begin(gaps);state.note(gaps);state.note(gaps)
             views,blockers,_=a._support_views((-1.,0.,low),.25,low+.08,allow_partial=True)
-            self.assertFalse(views);self.assertFalse(blockers)
+            self.assertTrue(views)
+            self.assertFalse(blockers, 'the exhausted scan must not be requested again')
+            self.assertFalse(state.available(gaps), 'route search must not reset scan history')
+            # A hint is not a route permit: the native planner must still
+            # admit both the complete prefix and its stopping footprint.
+            reason,path,meta=a.plan_navigation(b'',1,(-1.,0.,low+.32),body,
+                dict(xy_tolerance=.15,allow_partial=True,minimum_stop_ground=low-.05))
+            self.assertEqual(reason,'pct_partial_route',meta)
+            self.assertTrue(meta['partial_admission']['ready'])
+            self.assertTrue(a.observation_task(b'',1,'navigation_arrival',0,path[-1],0.,.15)['ready'])
+            self.assertLess(path[-1][0],point[0])
+            self.assertFalse(state.available(gaps))
 
 
 if __name__=='__main__':unittest.main()

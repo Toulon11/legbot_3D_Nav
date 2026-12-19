@@ -14,6 +14,59 @@ from legbot_exploration.paper_tables import export_tables
 
 
 class LiteratureMetricsTest(unittest.TestCase):
+    def test_success_interval_does_not_treat_no_trials_as_zero_percent(self):
+        from legbot_exploration.comparison_summary import binomial_summary
+        self.assertIsNone(binomial_summary(0,0)['rate'])
+        self.assertIsNone(binomial_summary(0,0)['ci95'])
+        a=binomial_summary(20,20);b=binomial_summary(0,20)
+        self.assertAlmostEqual(a['ci95'][0],.83887484,places=7)
+        self.assertAlmostEqual(a['ci95'][1],1.)
+        self.assertAlmostEqual(b['ci95'][0],0.)
+        self.assertAlmostEqual(b['ci95'][1],1-a['ci95'][0])
+        self.assertEqual(binomial_summary(10,20)['rate'],.5)
+    def test_strict_mission_cannot_borrow_return_coverage(self):
+        from legbot_exploration.literature_metrics import mission_outcomes
+        protocol=dict(floors=[dict(name='floor_1'),dict(name='floor_2')],success_coverage_ratio=.95,return_home=True)
+        common=dict(finalized=True,measurement_valid=True,return_attempted=True,returned_home=True,
+            exploration_phase=dict(physically_visited_floors=['floor_1','floor_2'],
+                floor_coverage_ratio=dict(floor_1=.98,floor_2=.96)))
+        voxel=dict(measurement_valid=True,coverage_ratio=.99,
+            exploration_phase=dict(coverage_ratio=.90,sensor_window_valid=True))
+        r=mission_outcomes(common,voxel,protocol)
+        self.assertTrue(r['return_success']);self.assertFalse(r['exploration_3d_success'])
+        self.assertFalse(r['strict_task_success'])
+        voxel['exploration_phase']['coverage_ratio']=.96
+        self.assertTrue(mission_outcomes(common,voxel,protocol)['strict_task_success'])
+        common['exploration_phase']['floor_coverage_ratio']['floor_2']=.90
+        r=mission_outcomes(common,voxel,protocol)
+        self.assertTrue(r['exploration_3d_success']);self.assertFalse(r['strict_task_success'])
+
+    def test_return_and_phase_floor_visits_are_separate(self):
+        from legbot_exploration.literature_metrics import mission_outcomes
+        p=dict(floors=[dict(name='floor_1'),dict(name='floor_2')],success_coverage_ratio=.95,return_home=True)
+        c=dict(finalized=True,measurement_valid=True,return_attempted=True,returned_home=True,
+            exploration_phase=dict(physically_visited_floors=['floor_1'],floor_coverage_ratio=dict(floor_1=1.,floor_2=1.)))
+        v=dict(measurement_valid=True,exploration_phase=dict(coverage_ratio=1.,sensor_window_valid=True))
+        r=mission_outcomes(c,v,p)
+        self.assertTrue(r['return_success']);self.assertFalse(r['strict_task_success'])
+        self.assertFalse(r['per_floor_exploration_success']['floor_2'])
+        c['return_attempted']=False
+        self.assertFalse(mission_outcomes(c,v,p)['return_success'])
+        c['finalized']=False
+        self.assertIsNone(mission_outcomes(c,v,p)['strict_task_success'])
+
+    def test_invalid_or_missing_phase_never_passes(self):
+        from legbot_exploration.literature_metrics import mission_outcomes
+        p=dict(floors=[dict(name='floor_1')],success_coverage_ratio=.95,return_home=False)
+        c=dict(finalized=True,measurement_valid=True,exploration_phase=dict(
+            physically_visited_floors=['floor_1'],floor_coverage_ratio=dict(floor_1=1.)))
+        v=dict(measurement_valid=True,exploration_phase=dict(coverage_ratio=1.,sensor_window_valid=True))
+        self.assertTrue(mission_outcomes(c,v,p)['strict_task_success'])
+        v['exploration_phase']['sensor_window_valid']=False
+        self.assertFalse(mission_outcomes(c,v,p)['strict_task_success'])
+        v.pop('exploration_phase')
+        self.assertFalse(mission_outcomes(c,v,p)['strict_task_success'])
+
     def test_occupied_union_is_unique_and_handles_negative_coordinates(self):
         hits=OccupiedHits(.2)
         hits.observe([[.01,0,0],[.19,0,0],[-.01,0,0],[float('nan'),0,0]])
@@ -74,6 +127,19 @@ class LiteratureMetricsTest(unittest.TestCase):
             self.assertEqual(read('paper_curves.csv')[0]['floor_2_coverage_ratio'],'0.5')
             self.assertEqual(read('pct_requests.csv')[0]['reason'],'timeout')
 
+    def test_csv_keeps_native_return_and_phase_floor_results(self):
+        with tempfile.TemporaryDirectory() as root:
+            export_tables([dict(metadata={'comparison_protocol':{'native_return_supported':False}},finalized=True,
+                comparison_metrics=dict(return_attempted=False,floors=[dict(name='floor_1',visited=True)],
+                    exploration_phase=dict(physically_visited_floors=['floor_1'],floor_coverage_ratio={'floor_1':.9})),
+                voxel_metrics=dict(strict_task_success=False,per_floor_exploration_success={'floor_1':False}))],root)
+            with (Path(root)/'paper_trials.csv').open(encoding='utf-8-sig') as f:row=next(csv.DictReader(f))
+            self.assertEqual(row['native_return_supported'],'False')
+            self.assertEqual(row['return_attempted'],'False')
+            self.assertEqual(row['floor_1_exploration_coverage_ratio'],'0.9')
+            self.assertEqual(row['floor_1_exploration_visited'],'True')
+            self.assertEqual(row['floor_1_exploration_success'],'False')
+
     def test_fixed_query_benchmark_preserves_failures_excludes_warmup(self):
         from legbot_exploration.fixed_layer_map import MapSettings
         script=Path(__file__).resolve().parents[3]/'tools/benchmark_pct_routes.py'
@@ -123,6 +189,46 @@ class LiteratureMetricsTest(unittest.TestCase):
         self.assertEqual(first['success_rate'],.5)
         self.assertEqual(first['per_run_metrics']['occupied_hit_volume_m3']['mean'],2.)
         self.assertEqual(first['exploration_phase_per_run']['elapsed_sim_seconds']['mean'],3.)
+
+    def test_interface_validation_is_visible_but_never_ranked(self):
+        from legbot_exploration.comparison_summary import summarize_common
+        def trial(stage,number,success):
+            return dict(metadata=dict(trial_id=number,comparison_protocol_sha256=stage,
+                comparison_protocol=dict(experiment_stage=stage,success_coverage_ratio=.95)),
+                finalized=True,comparison_conditions={'valid':True},
+                comparison_metrics=dict(started=True,measurement_valid=True,
+                    success=success,floors=[],path_length_xy_m=10.))
+        rows=summarize_common([trial('interface_validation',1,True),
+            trial('pipeline_validation',1,True),trial('preexperiment',1,True),
+            trial('formal',1,True),trial('formal',2,False)])
+        diagnostic=next(r for r in rows if r['experiment_stage']=='interface_validation')
+        formal=next(r for r in rows if r['experiment_stage']=='formal')
+        self.assertEqual(diagnostic['finished_runs'],1)
+        self.assertEqual(diagnostic['interface_validation_finished_runs'],1)
+        self.assertEqual(diagnostic['valid_trials'],0)
+        self.assertIsNone(diagnostic['success_rate'])
+        self.assertIsNone(diagnostic['per_run_metrics']['path_length_xy_m']['mean'])
+        self.assertEqual(formal['valid_trials'],2)
+        self.assertEqual(formal['success_rate'],.5) # Retain real algorithm failures.
+        for stage in ('pipeline_validation','preexperiment'):
+            row=next(r for r in rows if r['experiment_stage']==stage)
+            self.assertEqual(row['valid_trials'],0)
+            self.assertFalse(row['formal_comparison_eligible'])
+        self.assertTrue(formal['formal_comparison_eligible'])
+
+    def test_only_invalid_measurement_can_be_replaced_without_cherry_picking(self):
+        from legbot_exploration.comparison_summary import summarize_common
+        def trial(number,valid,success):
+            return dict(metadata=dict(trial_id=number,comparison_protocol=dict(
+                experiment_stage='formal',success_coverage_ratio=.95)),finalized=True,
+                comparison_conditions={'valid':True},comparison_metrics=dict(
+                    started=True,measurement_valid=valid,success=success,floors=[]))
+        result=summarize_common([trial(1,False,False),trial(1,True,True),
+            trial(2,True,False),trial(2,True,True)])[0]
+        self.assertEqual(result['valid_trials'],1)
+        self.assertEqual(result['duplicate_trial_ids'],[1,2])
+        self.assertEqual(result['ambiguous_valid_trial_ids'],[2])
+        self.assertEqual(result['invalid_or_duplicate_finished_runs'],3)
 
 
 if __name__=='__main__':unittest.main()

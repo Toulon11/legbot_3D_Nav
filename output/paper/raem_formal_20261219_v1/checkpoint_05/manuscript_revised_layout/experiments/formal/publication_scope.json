@@ -1,0 +1,9 @@
+{
+  "adopted_at": "2026-12-19T23:35:23+08:00",
+  "scenes": 2,
+  "methods": 4,
+  "repetitions_per_combination": 5,
+  "total_valid_trials": 40,
+  "reason": "Time budget and repeated-run assessment; small variability is documented only for our fixed-reference coverage, not assumed for every baseline or metric.",
+  "raw_evidence_policy": "Original frozen protocol and raw records remain unchanged; previous 20-repeat plan is historical, not a commitment in the revised manuscript."
+}

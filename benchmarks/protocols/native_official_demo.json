@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "group": "official_native_demo",
+  "date": "2026-12-18",
+  "purpose": "Verify native closed-loop functionality before common-platform comparison; no scores from this group enter the common-platform formal table.",
+  "execution": {
+    "robot": "per official demo",
+    "sensors": "per official demo",
+    "launch_defaults": true,
+    "planner_patches": [],
+    "sim_limit_after_start_s": 1800,
+    "wall_limit_s": 2400,
+    "passive_observer": "benchmarks/run_official_demo.py",
+    "measure_native_finish_separately_from_coverage": true
+  },
+  "methods": {
+    "HPHS": {
+      "commit": "62914f8771af7588ed538a341e57c593e707ebde",
+      "scene": "indoor_1.world",
+      "platform": "CMU vehicleSimulator with default VLP-16",
+      "commands": [
+        "roslaunch HPHS exploration.launch",
+        "python3 scripts/explorer.py"
+      ],
+      "ros_port": 11375,
+      "gazebo_port": 11385
+    },
+    "TARE": {
+      "commit": "44500592b86138257273e0cab264e6a847ccefc7",
+      "scene": "garage.world",
+      "platform": "CMU vehicleSimulator with default VLP-16",
+      "commands": [
+        "roslaunch vehicle_simulator system_garage.launch",
+        "roslaunch tare_planner explore_garage.launch"
+      ],
+      "ros_port": 11377,
+      "gazebo_port": 11387
+    },
+    "FAEL": {
+      "commit": "a180b4129efe8fa3b27e877cb3417d1189b622ee",
+      "scene": "scene_1.world",
+      "platform": "Jackal with GPU-ray VLP-16 and RotorS odometry",
+      "commands": [
+        "roslaunch exploration_manager sim_env.launch",
+        "roslaunch exploration_manager robot_move.launch",
+        "roslaunch exploration_manager explorer.launch"
+      ],
+      "ros_port": 11376,
+      "gazebo_port": 11386
+    }
+  },
+  "cmu_commit": "bf0cba71365271ebff09831a05afd78578150300",
+  "admission": [
+    "Gazebo simulated time and robot pose",
+    "finite LiDAR hits and native odometry",
+    "HPHS nonempty projected map and sensor_scan; TARE two native terrain maps; FAEL registered_point_cloud"
+  ],
+  "evidence": [
+    "sampled XY path from Gazebo model states",
+    "native finish feedback or explicit native log",
+    "height change and distinct physical levels",
+    "native return state, where implemented",
+    "per-method native geometry/coverage metrics are not directly comparable"
+  ],
+  "fairness": [
+    "separate native reference and matched-platform runs",
+    "same independent geometric reference, platform limits, start pose, and stopping policy only for matched-platform comparison",
+    "record sensor-model mismatch and any interface changes",
+    "no new frontier, floor, recovery or return policy for any baseline"
+  ]
+}

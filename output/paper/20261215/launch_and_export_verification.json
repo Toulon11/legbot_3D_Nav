@@ -1,0 +1,10 @@
+{
+  "single_floor_controller_parameter_ros_verified": true,
+  "current_four_floor_controller_parameter": 4.43,
+  "fixed_reference_file": "voxel_52a31e2cd61bf96bfaaf53d989c356031001d8b09f6b1f3abe13b16505730db2.npz",
+  "fixed_reference_same_as_FAEL_building": true,
+  "unfinished_paper_export_rejected": true,
+  "default_motion_and_map_limits_unchanged": true,
+  "prelaunch_launch_sources_preserved": "log/ours_building_geometry_v2_20261215_01/trial/verified_prelaunch_sources",
+  "config_regression_tests_passed": 17
+}

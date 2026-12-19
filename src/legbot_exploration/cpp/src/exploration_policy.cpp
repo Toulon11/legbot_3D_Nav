@@ -14,8 +14,44 @@ bool ExplorationController::refresh_exploration_height() {
   policy_.floor_confirmation_reason_=support.reason;
   if(!support.ready || !support.ground_z)return false;
   const double height=*support.ground_z;
+  if(ascent_observer_floor_ && policy_.floor_height_ &&
+     std::abs(height-(*ascent_observer_floor_)[0])<=(*ascent_observer_floor_)[1]+1e-7) {
+    policy_.floor_confirmation_reason_="platform_observation_preserves_floor";
+    return false;
+  }
   if(policy_.floor_height_ &&
-     std::abs(height-*policy_.floor_height_)<=options_.floor_height_tolerance_+1e-7)return false;
+     std::abs(height-*policy_.floor_height_)<=options_.floor_height_tolerance_+1e-7) {
+    const bool contact_reference=stable_four_foot_support(wall_now()) && stable_foot_height_ &&
+        std::abs(height-*stable_foot_height_)<=.04+1e-7;
+    // Contact geometry is expressed in the same estimated map frame. Once
+    // four settled feet agree with measured support, use their plane rather
+    // than retaining the nearest LiDAR sample's small height bias. This only
+    // centres discovery: every candidate still uses its own measured G and
+    // the unchanged footprint, clearance and route checks.
+    const double reference=contact_reference?*stable_foot_height_:height;
+    const double delta=std::abs(reference-*policy_.floor_height_);
+    // The same floor can drift/tilt slightly in an estimated map frame. Keep
+    // its identity and history, but re-centre the unchanged query band before
+    // nearby ground falls outside it. Four settled, coplanar feet must agree
+    // with measured map support; a new tread is not a floor re-anchor.
+    if(policy_.floor_exploration_started_sim_ &&
+       delta>=options_.floor_height_tolerance_*.25 &&
+       contact_reference) {
+      const double previous=*policy_.floor_height_;
+      policy_.floor_height_=reference;
+      // A settled query band is not proof that the whole physical platform
+      // has no work. Stable measured support can refresh it after settlement.
+      policy_.floor_complete_=false;
+      policy_.floor_confirmation_reason_="stable_same_floor_reference_reanchored";
+      policy_.pct_frontiers_.valid=false;policy_.pct_global_fallback_=false;
+      policy_.pct_next_candidate_=0;policy_.floor_work_checked_version_=0;
+      floor_comparison_.reset();empty_since_.reset();
+      RCLCPP_INFO(logger_,"Same floor reference reanchored band=%zu previous=%.5f current=%.5f feet=%.5f; task and history retained",
+          policy_.floor_number_,previous,reference,*stable_foot_height_);
+      return true;
+    }
+    return false;
+  }
   // An incidental tread reached by an ordinary route/recovery is not the
   // completion of that ordinary task. Keep its original floor query, timers,
   // cooldowns and pending frontier records; the map still queries at the real
@@ -28,6 +64,7 @@ bool ExplorationController::refresh_exploration_height() {
     return false;
   }
   policy_.finish_floor_selection_wait(wall_now());
+  ascent_observer_floor_.reset();
   policy_.enter_floor(height);
   const auto entered=shared_layer_->pct->observation_task(version,"enter_frontier_floor",0,
       {(*base_)[0],(*base_)[1],height},0.,options_.floor_height_tolerance_);
@@ -284,12 +321,23 @@ void ExplorationController::dispatch_ascent_targets(bool can_send,
     else report("pct_waiting_for_ascent",check.reason);
     return;
   }
-  const auto ascent_floor=current_pct_floor();
+  // Finish a bounded observer search before polling the exhausted upper
+  // cuts again. Alternating query scopes must not restart its cursor.
+  if(ascent_observer_search_ && ascent_observer_search_->pending &&
+     try_ascent_platform_observation())return;
+  auto ascent_floor=current_pct_floor();
+  if(ascent_observer_floor_) {
+    const auto support=shared_layer_->pct->point_check(version,*base_,false,std::nullopt,0.,false,
+        std::nullopt,true);
+    if(support.ready && support.ground_z &&
+       std::abs(*support.ground_z-(*ascent_observer_floor_)[0])<=(*ascent_observer_floor_)[1]+1e-7)
+      ascent_floor=XY{*support.ground_z,options_.floor_height_tolerance_};
+  }
   auto ascent_frontiers=selection_phase(selection_timings_,"ascent_frontiers_ms",[&] {
     return shared_layer_->pct->frontiers(version,*base_,cross_layer_minimum_travel(),std::nullopt,
         options_.pct_query_budget_,std::nullopt,ascent_floor,false,std::nullopt,
         policy_.frontier_view_limits(options_.pct_floor_view_limits_,true,shared_layer_->max_step_height),
-        base_yaw_,true);
+        base_yaw_,true,{},false,ascent_observer_floor_.has_value());
   });
   if(!ascent_frontiers.valid) {
     RCLCPP_WARN_THROTTLE(logger_,*clock_,5000,"PCT ascent query failed: %s",
@@ -350,8 +398,63 @@ void ExplorationController::dispatch_ascent_targets(bool can_send,
   // the targeted evidence review required by the measured next support.
   if(!policy_.pct_frontiers_.unknown_blockers.empty() &&
      begin_blocker_recovery(blocked,policy_.pct_frontiers_.unknown_blockers,true,0,"pct_ascent_blocker"))return;
+  if(!policy_.pct_frontiers_.query_pending && !pct_stair_search_pending_ &&
+     !policy_.pct_frontiers_.support_query_pending &&
+     try_ascent_platform_observation())return;
   report(waiting_state,policy_.pct_frontiers_.query_pending || pct_stair_search_pending_?
       "candidate_search_pending":"no_safe_ascending_target");
+}
+
+bool ExplorationController::try_ascent_platform_observation() {
+  if(!base_ || !policy_.floor_height_)return false;
+  // This is only a completion-stage fallback. New-platform priority rounds
+  // must still yield to the existing ordinary exploration owner.
+  if(!policy_.floor_complete_) {ascent_observer_search_.reset();return false;}
+  // These are discovery/transit bounds, not a larger traversable step or
+  // parking tolerance. Native PCT must validate the entire connecting route
+  // inside this band, plus every original clearance/footprint/step check.
+  const XY band{*policy_.floor_height_,shared_layer_->max_step_height};
+  if(band[1]<=options_.floor_height_tolerance_)return false;
+  const auto geometry=policy_.pct_frontiers_.geometry_version;
+  const auto same_search=[&] {
+    return ascent_observer_search_ &&
+        std::abs(ascent_observer_search_->band[0]-band[0])<=1e-7 &&
+        std::abs(ascent_observer_search_->band[1]-band[1])<=1e-7 &&
+        std::hypot(ascent_observer_search_->anchor[0]-(*base_)[0],
+                   ascent_observer_search_->anchor[1]-(*base_)[1])<=.25;
+  };
+  if(same_search() && !ascent_observer_search_->pending &&
+     ascent_observer_search_->geometry==geometry)return false;
+  if(!same_search())ascent_observer_search_=AscentObserverSearch{band,*base_,geometry,true};
+  const auto version=shared_layer_->current_version.load();
+  auto batch=selection_phase(selection_timings_,"ascent_observer_ms",[&] {
+    return shared_layer_->pct->frontiers(version,*base_,cross_layer_minimum_travel(),
+        std::nullopt,options_.pct_query_budget_,std::nullopt,current_pct_floor(),false,band,
+        policy_.frontier_view_limits(options_.pct_floor_view_limits_,false,shared_layer_->max_step_height),
+        base_yaw_,false,{},false,true);
+  });
+  if(!batch.valid) {
+    ascent_observer_search_->pending=true;
+    report("pct_ascent_observation_pending",batch.error);return true;
+  }
+  policy_.pct_frontiers_=std::move(batch);
+  const auto route_band=policy_.pct_frontiers_.platform_floor.value_or(band);
+  const auto result=select_exploration_target(route_band,FrontierMode::platform_observation);
+  if(result==FrontierSelection::dispatched) {
+    ascent_observer_floor_=route_band;
+    RCLCPP_INFO(logger_,"Ascent observer fallback selected bounded platform view band=[%.3f,%.3f]; original physical safety and failure history retained",
+        route_band[0]-route_band[1],route_band[0]+route_band[1]);
+    ascent_observer_search_.reset();return true;
+  }
+  const bool pending=result==FrontierSelection::pending || policy_.pct_frontiers_.query_pending;
+  ascent_observer_search_->pending=pending;
+  ascent_observer_search_->geometry=policy_.pct_frontiers_.geometry_version;
+  if(pending) {
+    report("pct_ascent_observation_pending","bounded_platform_view_search");return true;
+  }
+  RCLCPP_INFO(logger_,"Ascent observer fallback exhausted band=[%.3f,%.3f] geometry=%llu; no retry without changed geometry or position",
+      band[0]-band[1],band[0]+band[1],static_cast<unsigned long long>(ascent_observer_search_->geometry));
+  return false;
 }
 
 FloorViewLimits ExplorationPolicy::frontier_view_limits(
@@ -465,7 +568,8 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
   static const std::unordered_map<Cell,int,CellHash> no_grid;
   static const std::vector<XY> no_obstacles;
   const bool cross_layer=mode==FrontierMode::cross_layer;
-  const char *policy=cross_layer?"pct_platform_frontier":
+  const bool platform_observation=mode==FrontierMode::platform_observation;
+  const char *policy=platform_observation?"pct_platform_observation":cross_layer?"pct_platform_frontier":
       mode==FrontierMode::floor_ascent?"pct_floor_ascent_frontier":
       policy_.pct_frontiers_.reviewing?"pct_frontier_review":
       policy_.pct_frontiers_.fast_floor?"pct_frontier_fast":"pct_frontier";
@@ -519,7 +623,7 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
   for(auto cluster:resumed?std::vector<PctFrontier>{}:policy_.pct_frontiers_.clusters) {
     if(!cluster.attempt || !in_height_range(cluster) || cluster.observations.empty() ||
        unavailable.count(cluster.id))continue;
-    if(cross_layer || mode==FrontierMode::floor_ascent) {
+    if(cross_layer || mode==FrontierMode::floor_ascent || platform_observation) {
       const auto poses=cluster.observations;
       const auto yaws=cluster.observation_yaws;
       const auto gains=cluster.observation_gains;
@@ -583,7 +687,7 @@ ExplorationController::FrontierSelection ExplorationController::select_explorati
       report("pct_local_search_pending","try_moving_observer_after_current_stance_rejection");
       return FrontierSelection::pending;
     }
-    if(failure=="pct_planning_timeout" && blockers.empty() && !blocked.observations.empty()) {
+    if(!platform_observation && failure=="pct_planning_timeout" && blockers.empty() && !blocked.observations.empty()) {
       if(!floor_routes.empty())break;
       navigation_goal_=NavigationGoal{blocked,policy,platform,{},wall_now()+.25};
       navigation_goal_->full_first=true;

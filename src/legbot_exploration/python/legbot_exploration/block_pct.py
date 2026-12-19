@@ -234,6 +234,9 @@ class BlockPlanner:
             raise ValueError('pct_native_layer_limit')
         a = m.indices(start)-m.lower
         b = m.indices(target)-m.lower
+        start_column = tuple(map(int, m.indices(start)))
+        anchor_xy = m.position((0, *start_column))
+        needs_start_anchor = dense and math.dist(start[:2], anchor_xy) > 1e-7
         if not allow_partial and not collect_blockers and not m.connectivity.possible(m.indices(start),m.indices(target)):
             self.search_diagnostics['prefilter']='disconnected_xy_projection'
             return None
@@ -335,6 +338,12 @@ class BlockPlanner:
             if self.planner.timed_out():self.search_diagnostics['timed_out']=True
             if found:
                 candidate=[(*start[:2],start_check['ground_z']+.5)]
+                if needs_start_anchor and not same:
+                    # Native get_result_matrix() omits its start vertex. Keep
+                    # the actual-pose -> grid-anchor -> first-edge geometry;
+                    # otherwise an off-grid body is shortcut to the next node.
+                    anchor = (first, *start_column)
+                    candidate.append((*anchor_xy, float(m.observed_cell(anchor)['G'])+.5))
                 for k,x,y in (() if same else self.planner.get_result_matrix()):
                     key=(int(k+m.first_layer),int(x+m.lower[0]),int(y+m.lower[1]))
                     candidate.append((*m.position(key),float(m.observed_cell(key)['G'])+.5))
@@ -435,7 +444,12 @@ class BlockPlanner:
         partial_route=self.search_diagnostics.get('partial',False)
         cells = np.rint([] if previous_points is not None else
                        partial_cells if partial_route else self.planner.get_result_matrix()).astype(np.int64)
+        # Restore the native start for both complete and partial routes. It
+        # is a reference vertex, not another intermediate stopping task.
         points = []
+        if needs_start_anchor and previous_points is None and len(cells):
+            anchor = (first, *start_column)
+            points.append(anchor_xy + [float(m.observed_cell(anchor)['G'])+.5])
         for k, x, y in cells:
             key = (int(k+m.first_layer), int(x+m.lower[0]), int(y+m.lower[1]))
             points.append(m.position(key)+[float(m.observed_cell(key)['G'])+.5])

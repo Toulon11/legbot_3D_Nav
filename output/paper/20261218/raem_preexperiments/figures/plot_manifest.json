@@ -1,0 +1,56 @@
+{
+  "figures": [
+    {
+      "condition_sha256": "61e5ccf6f9a27f954725571befbca046365bb507c410883dc2e859ccadefc602",
+      "stage": "preexperiment",
+      "coverage": "relative_occupied_coverage",
+      "scene": "ExplorationFlatCentered.sdf",
+      "source_run_ids": {
+        "ours": "20261218T151015Z_3e1df796",
+        "TARE": "20261219T062853Z_08926dfa",
+        "FAEL": "20261218T150930Z_d1c079bc",
+        "HPHS": "20261218T150344Z_53adb1df"
+      },
+      "file_stem": "61e5ccf6f9a2_preexperiment_relative_occupied_coverage"
+    },
+    {
+      "condition_sha256": "61e5ccf6f9a27f954725571befbca046365bb507c410883dc2e859ccadefc602",
+      "stage": "preexperiment",
+      "coverage": "fixed_reference_3d_coverage",
+      "scene": "ExplorationFlatCentered.sdf",
+      "source_run_ids": {
+        "ours": "20261218T151015Z_3e1df796",
+        "TARE": "20261219T062853Z_08926dfa",
+        "FAEL": "20261218T150930Z_d1c079bc",
+        "HPHS": "20261218T150344Z_53adb1df"
+      },
+      "file_stem": "61e5ccf6f9a2_preexperiment_fixed_reference_3d_coverage"
+    },
+    {
+      "condition_sha256": "991fae197036d1b1fcc4d75a1f15822c35e0b08510bf52b718d1eda63ddce6b0",
+      "stage": "preexperiment",
+      "coverage": "relative_occupied_coverage",
+      "scene": "BuildingCrossLayerTest.sdf",
+      "source_run_ids": {
+        "ours": "20261219T054108Z_21eee90f",
+        "TARE": "20261219T051344Z_1b0f65cf",
+        "FAEL": "20261219T060628Z_d033dc0d"
+      },
+      "file_stem": "991fae197036_preexperiment_relative_occupied_coverage"
+    },
+    {
+      "condition_sha256": "991fae197036d1b1fcc4d75a1f15822c35e0b08510bf52b718d1eda63ddce6b0",
+      "stage": "preexperiment",
+      "coverage": "fixed_reference_3d_coverage",
+      "scene": "BuildingCrossLayerTest.sdf",
+      "source_run_ids": {
+        "ours": "20261219T054108Z_21eee90f",
+        "TARE": "20261219T051344Z_1b0f65cf",
+        "FAEL": "20261219T060628Z_d033dc0d"
+      },
+      "file_stem": "991fae197036_preexperiment_fixed_reference_3d_coverage"
+    }
+  ],
+  "status": "generated",
+  "rule": "no best-run selection, fabricated completion, extrapolation or 100-percent clipping"
+}

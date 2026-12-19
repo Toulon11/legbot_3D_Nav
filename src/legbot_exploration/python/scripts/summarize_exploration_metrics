@@ -64,6 +64,8 @@ def main():
     common=summarize_common(records)
     from legbot_exploration.paper_tables import export_tables
     export_tables(records,root)
+    from legbot_exploration.raem_comparison import export_raem
+    export_raem(records,root)
     root.mkdir(parents=True,exist_ok=True)
     if common:
         (root/'paper_comparison.json').write_text(json.dumps(common,ensure_ascii=False,indent=2,allow_nan=False))

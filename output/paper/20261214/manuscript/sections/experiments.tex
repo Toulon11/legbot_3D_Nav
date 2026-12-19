@@ -1,0 +1,156 @@
+% !TeX program = xelatex
+% !TeX root = ../main.tex
+% Data: experiments/trial_v15_excerpt.json. One trial; no invented baselines.
+\input{experiments/v15_values}
+
+\subsection{实验平台与设置}
+\label{subsec:experiment_setup}
+本节报告一轮四层建筑场景中的初步仿真实验，用于检查所提方法能否完成在线建图、逐层探索和返回起点的任务闭环。该实验尚未构成重复统计或方法间性能对比。参照前文介绍的自主探索与层析规划评测思路，分别记录探索时间、实际路程、覆盖情况和在线规划开销，并将返航阶段单独结算。
+
+实验在Gazebo中进行，机器人平台为GO2四足机器人，采用单个头部激光雷达，安装俯角为$45^\circ$，水平视场为$360^\circ$，扫描频率为$10\,\mathrm{Hz}$，用于探索、局部避障及公共评测的回波范围均为$0.7$--$4.0\,\mathrm m$。雷达采用规则GPU扫描近似，不将其等同于真实Mid-360的非重复扫描时序、噪声或逐点运动畸变。建筑包含楼层平台、楼梯和墙柱等结构，四层参考地面高度依次为$0$、$1.46$、$2.96$和$4.43\,\mathrm m$。机器人从一楼固定位置出发，完成目标层探索后返回起点。
+
+世界文件为{\small\texttt{BuildingCrossLayerTest.sdf}}，通过\texttt{model://Building}加载\texttt{Building.dae}楼体网格。场景由有限地面、四层楼体、楼梯及边界墙组成；地面尺寸为$22\times23\,\mathrm{m^2}$，楼体网格经自身节点变换后的包围盒约为$18.43\times17.94\times7.16\,\mathrm m$。楼体在世界坐标系中平移$(-1.45,0,0)\,\mathrm m$，碰撞与可视化均使用同一网格。网格尺寸描述整个模型，不能与最高层参考地面高度混为一谈。出生点地面坐标为$(-6.75,9.60,0)\,\mathrm m$，初始偏航为$-\pi/2$。
+
+该楼体网格与公开\texttt{legbot-3d-navi}工程固定版本中的同名文件逐字节一致\footnote{公开副本：\url{https://github.com/atom-1024/legbot-3d-navi}，提交\texttt{c68b8a1}，路径\path{src/unitree_guide/unitree_ros/unitree_gazebo/models/Building.dae}。文件SHA-256、场景变换和参考构建信息随实验清单保存。}；原始模型作者尚未确认。本实验另行配置了地面、边界墙和楼体位置，因此称为本文的四层建筑测试场景，不将其标作标准公开数据集或RAEM原始场景。机器人描述及控制工程来源于\texttt{quadruped\_ros2\_control}固定版本\texttt{5434c58}\footnote{\url{https://github.com/legubiao/quadruped_ros2_control}。}；测试期间不修改机器人与RL控制器文件。运行环境为ROS 2 Jazzy、Gazebo Harmonic 8.15.0，物理积分步长为$0.001\,\mathrm s$。
+
+为隔离状态估计误差，本轮使用Gazebo连续真值位姿进行导航定位与模拟雷达回波配准。地图仍由实际模拟回波及其自由射线更新，不将参考场景几何直接写入未知地图。因而，本实验验证的是理想定位条件下的探索与执行能力，不用于说明FAST-LIO2的定位精度或系统对定位漂移的鲁棒性。后续基线实验应采用相同的位姿来源、传感器模型和评测范围。
+
+全局PCT地图与独立评测体素分辨率均为$0.2\,\mathrm m$，EGO局部地图分辨率为$0.1\,\mathrm m$。本轮使用EGO作为统一导航请求的局部规划与执行后端，生成局部参考轨迹并反馈实际到达、停车或失败结果。运动速度上限为$1\,\mathrm{m/s}$，规划加速度上限为$0.5\,\mathrm{m/s^2}$；这些上限不代表机器人全程保持对应速度。主要实验条件如表~\ref{tab:experiment_settings} 所示。运行平台记录到20个逻辑CPU与NVIDIA GeForce RTX 5070显卡；本轮不据此与其他硬件上的文献耗时直接比较。
+
+\begin{table}[!t]
+\caption{初步仿真实验的主要条件}
+\label{tab:experiment_settings}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.14}\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.36\columnwidth}p{0.59\columnwidth}@{}}
+\hline
+项目 & 设置 \\
+\hline
+场景与机器人 & Building四层楼体，GO2四足机器人 \\
+位姿来源 & Gazebo连续真值 \\
+雷达配置 & 单头部雷达，下俯$45^\circ$，$10\,\mathrm{Hz}$ \\
+有效回波范围 & $0.7$--$4.0\,\mathrm m$ \\
+PCT / EGO分辨率 & $0.2 / 0.1\,\mathrm m$ \\
+独立评测体素 & $0.2\,\mathrm m$ \\
+速度 / 加速度上限 & $1.0\,\mathrm{m/s}$ / $0.5\,\mathrm{m/s^2}$ \\
+导航位置容差 & $0.15\,\mathrm m$，由探索端统一下发 \\
+相邻支撑高度差上限 & $0.16\,\mathrm m$ \\
+最小通行净空 & $0.50\,\mathrm m$ \\
+任务与整轮预算 & 四层探索及返航，$7200\,\mathrm s$ \\
+本节试验次数 & 1次，管线验证阶段 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{独立覆盖指标与结算边界}
+\label{subsec:experiment_metrics}
+公共评测不读取算法内部的已知格数量作为覆盖分母。评测开始前，根据静态场景与预设传感器观测采样固定参考占据表面体素集合$\mathcal V_{\mathrm{ref}}$；运行时，独立评测器利用时间匹配的雷达回波和原点更新贝叶斯占据体素图。设时刻$t$判定为占据的体素集合为$\mathcal V_{\mathrm{occ}}(t)$，则三维覆盖率定义为
+\begin{equation}
+C_{\mathrm{3D}}(t)=\frac{|\mathcal V_{\mathrm{occ}}(t)\cap\mathcal V_{\mathrm{ref}}|}{|\mathcal V_{\mathrm{ref}}|}.
+\label{eq:experiment_3d_coverage}
+\end{equation}
+其中，占据状态由射线更新后的对数几率阈值判定，本轮阈值为$0.5$。回波命中提供占据证据，有效自由射线提供空闲证据；无效值和无回波不用于推断自由空间。该指标的固定分母不随本轮漏测而缩小，也不将未知空间计为已探索。本文与采用某种方法最终占据体积归一化的覆盖定义存在区别，比较时须统一评测器，不能直接拼接不同论文的覆盖百分比。
+
+为分析地面导航观测情况，另保留实测地面覆盖率$C_{\mathrm G}$。该指标统计回波是否命中固定参考支撑格及其高度容差范围，本轮高度容差为$0.05\,\mathrm m$，参考地面的水平投影面积合计为$1197.40\,\mathrm{m^2}$。它是地面观测诊断量，不替代式~\eqref{eq:experiment_3d_coverage} 的三维覆盖，也不等同于机器人已经能够在所有参考位置安全停车。
+
+时间统一使用仿真时钟。探索开始至控制器宣布探索阶段结束的时间记为$T_{\mathrm e}$，对应实际水平路程记为$L_{\mathrm e}$；返航结束并通过独立停止确认的时间、路程分别记为$T_{\mathrm{all}}$和$L_{\mathrm{all}}$。水平路程由实际机身位置序列的相邻XY位移累加获得。控制器停止继续选簇并不自动等同于覆盖达标；例如，达到95\%三维覆盖的时间应单独定义为
+\begin{equation}
+t_{95}=\inf\{t\mid C_{\mathrm{3D}}(t)\geq 0.95\}.
+\label{eq:experiment_t95}
+\end{equation}
+若本轮未达到该阈值，则记为未达到，不以$T_{\mathrm e}$代替$t_{95}$。
+
+返航独立确认要求机器人进入起点的$0.15\,\mathrm m$水平容差和$0.16\,\mathrm m$高度容差，实测平移速度不超过$0.05\,\mathrm{m/s}$，角速度不超过$0.1\,\mathrm{rad/s}$；同时收到全零速度指令、执行端停止且无活动目标，并在反馈新鲜的条件下持续$2\,\mathrm s$。任务流程完成、返航确认和覆盖达标分别记录。
+
+\subsection{四层探索与返航的单次结果}
+\label{subsec:experiment_single_run}
+本轮机器人完成了三次跨层上行，抵达四楼并在探索阶段收尾后自动返航。表~\ref{tab:experiment_time_distance} 给出阶段时间与实际路程。探索阶段结束于$\TrialExpTime\,\mathrm s$，实际行走$\TrialExpDistance\,\mathrm m$；随后返航耗时$\TrialReturnTime\,\mathrm s$、行走$\TrialReturnDistance\,\mathrm m$，全流程共$\TrialTotalTime\,\mathrm s$和$\TrialTotalDistance\,\mathrm m$。最终水平位置距起点约$0.079\,\mathrm m$，速度指令明确归零，并通过独立停止确认。
+
+\begin{table}[!t]
+\caption{单次四层探索与返航的阶段统计}
+\label{tab:experiment_time_distance}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.16}\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lrr@{}}
+\hline
+阶段 & 仿真耗时 ($\mathrm s$) & 实际水平路程 ($\mathrm m$) \\
+\hline
+探索阶段 & \TrialExpTime & \TrialExpDistance \\
+返航阶段 & \TrialReturnTime & \TrialReturnDistance \\
+全流程 & \TrialTotalTime & \TrialTotalDistance \\
+\hline
+\end{tabular}
+\par\smallskip
+\parbox{0.96\columnwidth}{\scriptsize 单次试验；探索阶段结束由控制器给出，并非95\%三维覆盖达标时刻。时间与路程不是多轮均值。}
+\end{table}
+
+执行记录包含133次到达回执，未记录导航执行失败；该计数不等同于133次独立探索试验，也不据此给出统计意义上的100\%探索成功率。部分补扫出现站位不允许旋转、遮挡或漂移制动等结束原因，因此导航抵达也不等同于观测任务必然完成。当前结果支持在该场景和真值定位条件下运行完整任务闭环，不构成对所有场景、定位扰动或碰撞安全的保证。
+
+\subsection{分层地面覆盖与三维测量有效性}
+\label{subsec:experiment_coverage}
+表~\ref{tab:experiment_floor_coverage} 分别报告探索阶段结束和返航结束时的地面覆盖，防止将返航期间新获得的观测计入探索阶段效率。探索结束时总地面覆盖为$\TrialGroundExp\%$，返航结束后为$\TrialGroundTotal\%$。二楼最终覆盖为87.51\%，低于95\%阈值，而其余三层均超过95\%。因此，四层均被抵达和任务流程完成，仍不等同于逐层覆盖全部达标。
+
+\begin{table}[!t]
+\caption{各层实测地面覆盖率（\%）}
+\label{tab:experiment_floor_coverage}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.16}\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lrr@{}}
+\hline
+楼层 & 探索结束 & 返航结束 \\
+\hline
+\TrialFloorRows
+\hline
+\end{tabular}
+\par\smallskip
+\parbox{0.96\columnwidth}{\scriptsize 地面参考命中指标；不代表墙面、柱面等完整三维表面的覆盖或可通行比例。}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/experiment_ground_coverage.pdf}
+\caption{单次实测地面覆盖随(a)仿真时间、(b)实际水平路程的变化。虚线为95\%参考阈值，竖向点线为探索阶段结束位置，灰色区域为返航。曲线由实际记录直接绘制，未作覆盖平滑；本图不含多轮均值或标准差。}
+\label{fig:experiment_ground_coverage}
+\end{figure*}
+
+三维评测在探索结束和返航结束时分别输出$\TrialVoxelExp\%$与$\TrialVoxelTotal\%$的体素覆盖估计。其小幅下降可以来自贝叶斯占据状态随新射线更新而改变，不能强行改画成单调曲线。然而，本轮三维评测器记录了33帧丢帧，并将测量有效性标为无效；这些数值与图~\ref{fig:experiment_voxel_diagnostic} 仅用于定位覆盖及评测链问题，不纳入正式方法对比或三维建图性能结论。本轮没有取得可用于正式报告的$t_{95}$。
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/experiment_voxel_diagnostic.pdf}
+\caption{三维体素覆盖诊断曲线：(a)相对探索起始时刻的时间，(b)对应的实际水平路程。三维评测器丢帧33帧，本图测量无效，仅保留诊断用途；不得与其他方法的正式有效试验并列统计。横坐标采用记录器的同一起始时刻，距离由实测位移曲线按传感器时间插值，覆盖值未平滑；灰色区域为返航。}
+\label{fig:experiment_voxel_diagnostic}
+\end{figure*}
+
+\subsection{在线规划开销与统计范围}
+\label{subsec:experiment_planning_cost}
+本轮记录199次在线规划请求，其中132次返回完整可执行路线，5次返回可用分段路线，57次因当前楼层范围约束被拒绝，4次因终点未观测盲区被拒绝，1次规划超时。按全部在线请求计，完整结果比例为$132/199=\TrialCompleteRate\%$。这些请求的起终点和地图由探索过程动态产生，且包含任务约束与终点验收，所以该比例不作为固定地图上原生A*算法的独立成功率。执行回执与规划请求采用不同统计单位，两者计数不要求相同。
+
+\begin{table}[!t]
+\caption{单次运行内的在线规划耗时统计（ms）}
+\label{tab:experiment_planning_cost}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.16}\setlength{\tabcolsep}{3.3pt}
+\begin{tabular}{@{}lrrrr@{}}
+\hline
+统计范围 & 样本数 & 均值 & 中位数 & P95 \\
+\hline
+\TrialTimingRows
+\hline
+\end{tabular}
+\par\smallskip
+\parbox{0.96\columnwidth}{\scriptsize 样本是同一轮中的请求或搜索调用，不是重复试验。请求总延迟包含必要的安全及连接验收；原生搜索统计含安全回调并按起终点锚点尝试累加，两行分母不同。}
+\end{table}
+
+如表~\ref{tab:experiment_planning_cost} 所示，请求总延迟均值为$\TrialQueryMean\,\mathrm{ms}$，中位数为$\TrialQueryMedian\,\mathrm{ms}$，P95为$\TrialQueryPninetyfive\,\mathrm{ms}$。其中142次请求具有原生搜索计时，均值为$\TrialSearchMean\,\mathrm{ms}$；其余57次没有该阶段计时，不以零值补入搜索均值。以上仅描述本轮在线处理开销，不将其解释为选簇、局部轨迹优化或全系统每帧的总计算时间。
+
+132条完整PCT路线的平均三维折线长度为$\TrialRouteMean\,\mathrm m$；131条可计算离散曲率的路线，平均曲率统计均值为$\TrialCurvatureMean\,\mathrm{m^{-1}}$。曲率按不超过$0.2\,\mathrm m$的等弧长重采样求取，缺少足够几何点的路线不按零曲率处理。这些值反映本轮不同长度请求的混合分布，不是与文献中固定起终点轨迹的直接对比。PCT几何优化在本轮关闭，独立优化阶段耗时记为缺项；EGO局部优化耗时不填作PCT优化耗时。
+
+\subsection{现阶段结论与后续对照设计}
+\label{subsec:experiment_validity}
+本轮结果表明，在给定四层场景、单雷达和真值定位条件下，系统能够执行逐层上行并自动返航。其结果仍存在三项限制：只有一次完整运行，不能报告跨轮标准差或稳定成功率；二楼仍有较多未命中的参考地面；三维评测存在丢帧，尚不能据此给出有效的三维覆盖达标结论。因此，本节定位为初步流程验证，不宣称优于尚未完成有效重复试验的基线方法。
+
+开源对比选取RAEM实验采用的TARE、FAEL和HPHS，分别锁定官方仓库版本，随后在本文的同一世界中重复运行；不引用文献中的数值充作本地结果。基线保留各自的地图表示、前沿检测、观测点选择和全局规划，不接入本文的PCT或跨层调度。各方法共用GO2、真值定位、单雷达、EGO局部执行后端与独立评测器，故应标为统一执行平台下的适配比较，而非各原始系统的端到端复现。ROS 1到ROS 2的数据传输、时间戳及路径接口需单独验证并记录开销，不能把接口未通误记为算法探索失败。
+
+后续首先修复三维评测丢帧并检查二楼观测缺口，保持95\%覆盖标准不变；固定代码、传感器、定位来源与评测分母后，先完成3次有效预实验，再对每种方法、每个场景开展20次重复测试。正式探索表按方法报告时间、路程、占据表面体积及覆盖率的均值和标准差，必要时补充最大、最小值；逐层抵达次数、逐层覆盖达标次数及独立返航成功次数分开统计。失败和超时试验保留在相应成功率分母中，测量失效轮次另行标识、保留原始记录并补测。
+

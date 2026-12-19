@@ -1,0 +1,12 @@
+--- a/src/sensor_coverage_planner/sensor_coverage_planner_ground.cpp
++++ b/src/sensor_coverage_planner/sensor_coverage_planner_ground.cpp
+@@ -1218,6 +1218,9 @@
+   std_msgs::Bool exploration_finished_msg;
+   exploration_finished_msg.data = exploration_finished_;
+   exploration_finish_pub_.publish(exploration_finished_msg);
++  static ros::Publisher benchmark_stopped_pub = ros::NodeHandle().advertise<std_msgs::Bool>("/benchmark/tare_stopped",1,true);
++  std_msgs::Bool benchmark_stopped; benchmark_stopped.data=stopped_;
++  benchmark_stopped_pub.publish(benchmark_stopped);
+ }
+ 
+ void SensorCoveragePlanner3D::PrintExplorationStatus(std::string status, bool clear_last_line)

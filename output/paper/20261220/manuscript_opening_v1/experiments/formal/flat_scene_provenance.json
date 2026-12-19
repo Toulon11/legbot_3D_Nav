@@ -1,0 +1,8 @@
+{
+  "source": "src/legbot_bringup/worlds/ExplorationFlat.sdf",
+  "source_sha256": "582c81bd26ec4aac731315f0e4672d1d27fbb49329e61f8c436612071ababafc",
+  "derived": "src/legbot_bringup/worlds/ExplorationFlatCentered.sdf",
+  "derived_sha256": "51690b455505ac0aaf20809661ea92b860bae0c8b15132fea1c28f549358a708",
+  "transformation": "Every top-level model translated by (+16,0,0)m; robot spawn translated identically. Internal collision geometry and relative distances unchanged.",
+  "reason": "Center original [-32,0]m arena within the shared EGO [-25,25]m map; no algorithm map size or collision margins changed."
+}

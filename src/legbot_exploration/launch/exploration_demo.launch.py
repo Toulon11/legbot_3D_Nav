@@ -2,9 +2,11 @@
 
 # 导入 数学函数，如开方、向下取整和距离计算。
 import math
+from legbot_bringup.sensor_profile import sensor_profile
 import yaml
 # 导入 拼接安装后的启动文件路径。
 import os
+import shlex
 
 # 导入 ament_index_python.packages 提供的类型或函数。
 from ament_index_python.packages import get_package_share_directory as share
@@ -37,6 +39,8 @@ def setup(context):
     if not math.isfinite(delay) or delay < 0.0:
         raise RuntimeError('control_start_delay must be a finite, nonnegative number')
 
+    profile_json=LaunchConfiguration('sensor_profile_json').perform(context)
+    profile=sensor_profile(profile_json)
     truth = source == 'gazebo'
     odom = '/slam/global_odometry_base'
     cloud = '/slam/global_cloud_registered'
@@ -72,6 +76,8 @@ def setup(context):
         'world': world,
         **{k:LaunchConfiguration(k).perform(context) for k in ('x','y','z','yaw')},
         'navigation_source': 'ground_truth' if truth else 'fastlio',
+        'sensor_profile_json':profile_json,
+        'localization_max_range':LaunchConfiguration('localization_max_range').perform(context),
         'navigation_interface': 'global',
         'publish_ground_truth': 'true',
         'enable_ground_lidar': LaunchConfiguration('enable_ground_lidar').perform(context),
@@ -89,6 +95,7 @@ def setup(context):
             target_floor=LaunchConfiguration('metrics_target_floor').perform(context),
             single_floor=LaunchConfiguration('metrics_single_floor').perform(context),
             reference_file=LaunchConfiguration('metrics_reference_file').perform(context),
+            voxel_reference_file=LaunchConfiguration('metrics_voxel_reference_file').perform(context),
             max_sim_seconds=float(LaunchConfiguration('metrics_max_sim_seconds').perform(context)),
             capture_wall_seconds=float(LaunchConfiguration('metrics_capture_wall_seconds').perform(context)),
             partial_run=LaunchConfiguration('metrics_partial_run').perform(context)=='true',
@@ -106,7 +113,15 @@ def setup(context):
         if spawn:
             import json
             parameters['spawn_ground']=list(map(float,json.loads(spawn)))
+        recorder_runtime={}
+        if parameters['voxel_reference_file']:
+            from legbot_exploration.evaluation_runtime import evaluation_python
+            recorder_runtime['prefix']=shlex.quote(evaluation_python())
         actions.append(Node(package='legbot_exploration',executable='record_exploration_metrics',
+            **recorder_runtime,
+            # Final 3D scoring has a 30s deadline. Do not kill the recorder at
+            # the default 5s while it is committing an interrupted result.
+            sigterm_timeout='45',sigkill_timeout='5',
             name='exploration_benchmark',output='screen',parameters=[
                 os.path.join(bringup,'config','robot_geometry.yaml'),parameters]))
 
@@ -116,6 +131,17 @@ def setup(context):
             'use_sim_time': 'true',
             'publish_global': 'true',
             'config': os.path.join(bringup, 'config', 'fastlio_sim.yaml'),
+            'input_cloud_topic':'/livox/points_filtered' if profile else '',
+            'dense_publish':'true' if profile else '',
+            'observation_min_range':str(profile.get('min_range',0.)),
+            'observation_max_range':str(profile.get('max_range',0.)),
+            'alignment_wait_for_stand':'true' if profile else 'false',
+            'alignment_use_imu_gravity':'true' if profile else 'false',
+            'alignment_mode':LaunchConfiguration('fastlio_alignment_mode').perform(context),
+            'spawn_x':LaunchConfiguration('x').perform(context),
+            'spawn_y':LaunchConfiguration('y').perform(context),
+            'spawn_z':str(float(LaunchConfiguration('metrics_robot_reference_height').perform(context) or .32)) if profile else LaunchConfiguration('z').perform(context),
+            'spawn_yaw':LaunchConfiguration('yaw').perform(context),
         }))
     elif source == 'fastlivo':
         actions.append(include('fast_livo', 'legbot_sim_livo.launch.py', {
@@ -130,9 +156,10 @@ def setup(context):
     if backend == 'ego':
         actions.extend([
             TimerAction(period=delay, actions=[include('legbot_bringup', 'go2_demo_control.launch.py', {
-                'use_sim_time':'true', 'odom_topic':odom, 'cloud_topic':cloud, 'localization_label':label})]),
+                'use_sim_time':'true', 'odom_topic':('/slam/startup_odometry_base' if profile and source=='fastlio' else odom), 'cloud_topic':cloud, 'localization_label':label})]),
             TimerAction(period=delay+1., actions=[include('legbot_ego_bringup', 'ego_native.launch.py', {
                 'tasks':'true', 'use_sim_time':'true', 'frame_id':'map', 'odom_topic':odom,
+                'support_cloud_topic':('' if profile and not profile.get('auxiliary') else '/ground_lidar/points_registered'),
                 'cloud_topic':cloud, 'max_vel':speed_limits['max_vel'], 'max_acc':speed_limits['max_acc'],
                 'max_vy':speed_limits['max_vy'], 'max_yaw_rate':speed_limits['max_yaw_rate']})])])
     else:
@@ -177,6 +204,7 @@ def setup(context):
                 'use_sim_time': 'true',
                 'observation_only': 'false',
                 'local_backend':LaunchConfiguration('local_backend'),
+                'sensor_profile_json':profile_json,
                 'start_waypoint_coordinator': ('false' if LaunchConfiguration('local_backend').perform(context)=='ego' else 'true'),
                 'flat_safety': 'true' if flat_world else 'false',
                 'planner_safety': LaunchConfiguration('planner_safety').perform(context),
@@ -191,6 +219,8 @@ def setup(context):
                 **{k:LaunchConfiguration(k) for k in ('robot_reference_height','robot_radius')},
                 'enable_ground_lidar': LaunchConfiguration('enable_ground_lidar').perform(context),
                 'mission_return_home': LaunchConfiguration('mission_return_home'),
+                'mission_home': LaunchConfiguration('mission_home'),
+                'mission_target_height': LaunchConfiguration('mission_target_height'),
                 'skip_start_floor_exploration': LaunchConfiguration('skip_start_floor_exploration').perform(context),
             })]))
     # 返回本函数计算得到的结果。
@@ -201,8 +231,13 @@ def setup(context):
 def generate_launch_description():
     # 返回本启动文件的参数及启动动作。
     return LaunchDescription([
+        DeclareLaunchArgument('sensor_profile_json',default_value=''),
+        DeclareLaunchArgument('localization_max_range',default_value=''),
+        DeclareLaunchArgument('fastlio_alignment_mode',default_value='gazebo_truth',choices=['gazebo_truth','spawn_pose']),
         DeclareLaunchArgument('local_backend', default_value='scan', choices=['scan','ego']),
         DeclareLaunchArgument('mission_return_home',default_value='false',choices=['true','false']),
+        DeclareLaunchArgument('mission_home',default_value=''),
+        DeclareLaunchArgument('mission_target_height',default_value='4.43'),
         DeclareLaunchArgument('record_metrics',default_value='true',choices=['true','false']),
         DeclareLaunchArgument('x',default_value='-27.0'),
         DeclareLaunchArgument('y',default_value='6.0'),
@@ -219,6 +254,7 @@ def generate_launch_description():
         DeclareLaunchArgument('metrics_capture_wall_seconds',default_value='0.0'),
         DeclareLaunchArgument('metrics_partial_run',default_value='false',choices=['true','false']),
         DeclareLaunchArgument('metrics_method',default_value='legbot_online_pct'),
+        DeclareLaunchArgument('metrics_voxel_reference_file',default_value=''),
         DeclareLaunchArgument('metrics_protocol_file',default_value=''),
         DeclareLaunchArgument('metrics_trial_id',default_value='1'),
         DeclareLaunchArgument('metrics_resolution',default_value='0.1'),

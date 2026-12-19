@@ -1,0 +1,11 @@
+--- before/main.tex
++++ after/main.tex
+@@ -56,6 +56,8 @@
+ \begin{IEEEkeywords}
+ 四足机器人；多楼层自主探索；增量层析建图；前沿探索；分段导航
+ \end{IEEEkeywords}
++% 摘要之后声明浮动体，使概览位于首页右栏。
++\input{sections/opening_figure}
+ \section{引言}
+ \label{sec:introduction}
+ \input{sections/introduction}

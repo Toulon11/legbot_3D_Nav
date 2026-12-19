@@ -78,7 +78,7 @@ class ImuProcess
   V3D angvel_last;
   V3D acc_s_last;
   double start_timestamp_;
-  double last_lidar_end_time_;
+  double last_lidar_end_time_ = 0.0;
   int    init_iter_num = 1;
   bool   b_first_frame_ = true;
   bool   imu_need_init_ = true;
@@ -114,6 +114,7 @@ void ImuProcess::Reset()
   imu_need_init_    = true;
   b_first_frame_    = true;
   start_timestamp_  = -1;
+  last_lidar_end_time_ = 0.0;
   init_iter_num     = 1;
   v_imu_.clear();
   IMUpose.clear();
@@ -344,6 +345,10 @@ void ImuProcess::UndistortPcl(const MeasureGroup &meas, esekfom::esekf<state_ikf
   last_lidar_end_time_ = pcl_end_time;
 
   /*** undistort each lidar point (backward propagation) ***/
+  // Gazebo snapshot clouds have no per-point acquisition interval. Their
+  // coordinates already belong to the scan timestamp; only propagate the IMU
+  // state above. Applying rolling-scan compensation would invent motion.
+  if (pcl_end_time - pcl_beg_time <= 1e-9) return;
   if (pcl_out.points.begin() == pcl_out.points.end()) return;
   auto it_pcl = pcl_out.points.end() - 1;
   for (auto it_kp = IMUpose.end() - 1; it_kp != IMUpose.begin(); it_kp--)
@@ -376,7 +381,9 @@ void ImuProcess::UndistortPcl(const MeasureGroup &meas, esekfom::esekf<state_ikf
       it_pcl->y = P_compensate(1);
       it_pcl->z = P_compensate(2);
 
-      if (it_pcl == pcl_out.points.begin()) break;
+      // All points are consumed. Leaving only the inner loop would transform
+      // the first point again for every remaining (older) IMU interval.
+      if (it_pcl == pcl_out.points.begin()) return;
     }
   }
 }
@@ -397,6 +404,7 @@ void ImuProcess::Process(const MeasureGroup &meas,  esekfom::esekf<state_ikfom, 
     imu_need_init_ = true;
     
     last_imu_   = meas.imu.back();
+    last_lidar_end_time_ = meas.lidar_end_time;
 
     state_ikfom imu_state = kf_state.get_x();
     if (init_iter_num > MAX_INI_COUNT)

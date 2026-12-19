@@ -12,7 +12,7 @@ from rclpy.qos import QoSProfile, DurabilityPolicy, qos_profile_sensor_data
 from rclpy.executors import ExternalShutdownException
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Odometry, Path
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, String, Empty
 from ego_planner.msg import Bspline as EgoBspline
 from scan_planner.msg import Bspline as StartupBspline
 
@@ -28,17 +28,21 @@ class NativeInputs(Node):
         if not math.isfinite(self.odom_timeout) or self.odom_timeout <= 0:
             raise ValueError('odom_timeout must be finite and positive')
         self.ready = not self.require_ready
+        self.stop_stamp = None
         self.odom = None
         self.odom_at = None
         self.pending = None
         self.forwarded = 0
         self.latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.path_pub = self.create_publisher(Path, '/ego/native_reference_path', 10)
+        # The native planner requests a retained reference. A volatile writer
+        # cannot match it, so standalone/baseline paths would never be received.
+        self.path_pub = self.create_publisher(Path, '/ego/native_reference_path', self.latched)
         self.startup_pub = self.create_publisher(StartupBspline, '/ego/startup/bspline', 10)
         self.plan_pub = self.create_publisher(Bool, '/ego/startup/plan_ready', self.latched)
         self.task_pub = self.create_publisher(Bool, '/ego/startup/task_active', self.latched)
         self.status_pub = self.create_publisher(String, '/ego/native_status', self.latched)
         self.create_subscription(Path, p('reference_topic', '/ego/reference_path'), self.on_path, 10)
+        self.create_subscription(Empty,'/ego/standalone_stop',self.on_stop,10)
         self.create_subscription(PoseStamped, p('goal_topic', '/goal_pose'), self.on_goal, 10)
         self.create_subscription(Odometry, p('odom_topic', '/slam/global_odometry_base'),
                                  self.on_odom, qos_profile_sensor_data)
@@ -51,7 +55,7 @@ class NativeInputs(Node):
 
     def report(self, state, **details):
         self.status_pub.publish(String(data=json.dumps(dict(
-            state=state, backend='unchanged_ego', forwarded=self.forwarded,
+            state=state, backend='ego_native_adapted', forwarded=self.forwarded,
             arrival_feedback_available=False, **details))))
 
     def on_ready(self, msg):
@@ -64,6 +68,10 @@ class NativeInputs(Node):
         self.odom, self.odom_at = msg, self.get_clock().now().nanoseconds
 
     def on_path(self, msg):
+        stamp=msg.header.stamp.sec*1000000000+msg.header.stamp.nanosec
+        if self.stop_stamp is not None and stamp<=self.stop_stamp:
+            self.report('reference_rejected',reason='pre_stop_reference')
+            return
         if not msg.poses or msg.header.frame_id != self.frame:
             self.report('reference_rejected', reason='empty_or_wrong_frame')
             return
@@ -75,6 +83,11 @@ class NativeInputs(Node):
                 return
         self.pending = msg
         self.report('reference_queued', points=len(msg.poses))
+
+    def on_stop(self, _):
+        self.stop_stamp=self.get_clock().now().nanoseconds
+        self.pending=None
+        self.report('standalone_stopped')
 
     def on_goal(self, msg):
         # A manual point is a native local-navigation test, not a PCT route.

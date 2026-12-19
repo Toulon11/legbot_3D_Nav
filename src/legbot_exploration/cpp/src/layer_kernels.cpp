@@ -496,6 +496,7 @@ std::map<XY, std::vector<Boundary> > find_boundaries(
 }
 
 #include "interval_rays.hpp"
+#include "surface_retirement.hpp"
 #include "interval_queries.hpp"
 #include "batch_cost_commit.hpp"
 
@@ -508,6 +509,7 @@ PYBIND11_MODULE(_legbot_layer_kernels, m) {
     .def("traversable_mask",&IntervalQueries::traversable_mask)
     .def("summaries",&IntervalQueries::summaries);
   m.def("trace_free_columns", &trace_free_columns);
+  m.def("surface_free_masks", &surface_free_masks);
   m.def("compress_free_voxels", &compress_free_voxels);
   m.def("update_geometry", &update_geometry);
   m.def("update_costs", &update_costs);

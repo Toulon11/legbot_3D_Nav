@@ -1,0 +1,76 @@
+<launch>
+  <arg name="map_resolution" default="0.4"/>
+  <arg name="terrain_resolution" default="0.15"/>
+  <arg name="start_manager" default="false"/>
+  <!-- Interface/configuration overlay; official source stays read-only. -->
+  <param name="use_sim_time" value="true"/>
+  <node pkg="planner" type="topo_planner_node" name="topo_planner_node" output="screen">
+    <rosparam command="load" file="/upstream/FAEL/fael_planner/planner/resource/topo_planner_1.yaml"/>
+    <param name="frame_id" value="map"/>
+    <param name="UFOMap/frame_id" value="map"/>
+    <param name="UFOMap/navigation_frame_id" value="map"/>
+    <param name="UFOMap/max_range" value="4.0"/>
+    <param name="UFOMap/resolution" value="$(arg map_resolution)"/>
+    <param name="UFOMap/robot_height" value="0.5"/>
+    <param name="UFOMap/sensor_height" value="0.47"/>
+    <param name="UFOMap/robot_base_frame_id" value="benchmark_ground_reference"/>
+    <param name="GridMap2D/frame_id" value="map"/>
+    <param name="GridMap2D/grid_size" value="$(arg terrain_resolution)"/>
+    <param name="GridMap2D/inflate_radius" value="0.4"/>
+    <param name="GridMap2D/inflate_empty_radius" value="0.4"/>
+    <remap from="/odometry" to="/base_link/odometry"/>
+    <remap from="/explorer_inited" to="/explorer_node/explorer_inited"/>
+    <remap from="point_cloud" to="/jackal/velodyne/velodyne_points"/>
+    <remap from="sensor_odometry" to="/sensor_to_world/odometry"/>
+    <remap from="/base_odometry" to="/base_link/odometry"/>
+    <remap from="/terrain_map" to="/traversability_analysis_node/terrain_map"/>
+  </node>
+  <node pkg="traversability_analysis" type="online_local_map_node" name="online_local_map_node" output="screen">
+    <remap from="/registered_scan" to="/registered_point_cloud"/>
+    <remap from="/odometry" to="/base_link/odometry"/>
+    <param name="frame_id" value="map"/>
+    <param name="local_max_range" value="30"/>
+    <param name="map_voxel_size" value="0.1"/>
+  </node>
+  <node pkg="traversability_analysis" type="traversability_analysis_node_3d" name="traversability_analysis_node" output="screen">
+    <remap from="/odometry" to="/base_link/odometry"/>
+    <remap from="/static_point_cloud" to="/online_local_map_node/local_map"/>
+    <param name="scan_voxel_size" value="0.1"/>
+    <param name="vehicle_height" value="0.32"/>
+    <param name="lower_bound_z" value="-0.35"/>
+    <param name="upper_bound_z" value="0.0"/>
+    <param name="dis_ratio_z" value="0.27"/>
+    <param name="lower_z" value="0.3"/>
+    <param name="grid_size" value="0.2"/>
+    <param name="grid_width" value="150"/>
+  </node>
+  <node pkg="path_execution" type="path_execution_node" name="path_execution_node" output="screen">
+    <remap from="/odometry" to="/base_link/odometry"/>
+    <remap from="/terrain_map" to="/traversability_analysis_node/terrain_map"/>
+    <param name="global_frame" value="map"/>
+    <param name="local_frame" value="base_link"/>
+    <param name="grid_size" value="0.2"/>
+    <param name="grid_x_num" value="150"/>
+    <param name="grid_y_num" value="150"/>
+    <param name="inflate_radius" value="0.4"/>
+    <param name="inflate_empty_radius" value="0.4"/>
+    <param name="lower_z" value="0.2"/>
+    <param name="control_freq" value="20.0"/>
+    <param name="guide_dist" value="2.5"/>
+    <param name="reach_dist_thres" value="0.15"/>
+  </node>
+  <node if="$(arg start_manager)" pkg="exploration_manager" type="explorer_node" name="explorer_node" output="screen">
+    <remap from="/odometry" to="/base_link/odometry"/>
+    <remap from="/vehicle_execute" to="/path_execution_node/vehicle_execute"/>
+    <remap from="/vehicle_stop" to="/path_execution_node/vehicle_stop"/>
+    <remap from="/topo_planner" to="/topo_planner_node/topo_planner"/>
+    <!-- kReal bypasses only Gazebo Classic unpause; simulator clock is retained. -->
+    <param name="run_mode" value="kReal"/>
+    <param name="frame_id" value="map"/>
+    <param name="init_motion_enable" value="true"/>
+    <param name="init_x" value="3.0"/>
+    <param name="init_y" value="0.1"/>
+    <param name="init_z" value="0.0"/>
+    <param name="init_need_time" value="2.0"/>
+  </node>
+</launch>

@@ -18,6 +18,29 @@ def room(heights=(0.,2.), missing=()):
 
 
 class RadarHeightFrontiersTest(unittest.TestCase):
+    def test_same_floor_query_includes_real_sources_on_both_sides_of_cut(self):
+        m=mapping()
+        m.integrate([(x*.1,y*.1,z) for x in range(-15,16) for y in range(-12,13)
+            if (x,y) not in {(-8,0),(8,0)}
+            for z in ((.24 if x<0 else .26),2.,3.5)])
+        m.build();index=m.frontier_index
+        self.assertTrue({1,2}.issubset({key[0] for key in index.nodes}))
+        def members(result):
+            return {tuple(row['frontier'][:2]) for row in result['clusters']}
+        expected=members(index.query(base=(-.5,0.,.25),floor=(.25,.08),evaluate_observers=False))
+        actual=members(index.query(base=(-.5,0.,.25),floor=(.25,.08),selection_layer=1,
+                                   evaluate_observers=False))
+        self.assertIn((.8,0.),actual)
+        self.assertEqual(actual,expected)
+        self.assertTrue(all(abs(row['frontier'][2]-.25)<=.08 for row in
+            index.query(base=(-.5,0.,.25),floor=(.25,.08),selection_layer=1,evaluate_observers=False)['clusters']))
+        # Only the second cut retains work: a completed first cut must not
+        # suppress this physical floor's remaining tasks or borrow upper G/C.
+        for key in list(index.nodes):
+            if key[0]==1:
+                index.floor_blacklist.setdefault(key[1:3],set()).add(((.25,.08),index.nodes[key]))
+        self.assertTrue(index.floor_work_available((.25,.08),selection_layer=1))
+
     def test_each_own_ground_has_an_independent_frontier_topology(self):
         m=mapping();m.integrate(room((0.,1.5,3.,4.5),missing={(0,0)}));m.build()
         self.assertEqual({k for k,i in m.frontier_index.slices.items() if i.nodes},{1,7,13})

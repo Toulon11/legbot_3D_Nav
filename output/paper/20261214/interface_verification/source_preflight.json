@@ -1,0 +1,56 @@
+{
+  "stage": "source_preparation_only",
+  "sources": [
+    {
+      "method": "FAEL",
+      "revision": "a180b4129efe8fa3b27e877cb3417d1189b622ee",
+      "matches_lock": true,
+      "clean": true,
+      "status": "",
+      "origin_matches_lock": true
+    },
+    {
+      "method": "TARE",
+      "revision": "44500592b86138257273e0cab264e6a847ccefc7",
+      "matches_lock": true,
+      "clean": true,
+      "status": "",
+      "origin_matches_lock": true
+    },
+    {
+      "method": "HPHS",
+      "revision": "62914f8771af7588ed538a341e57c593e707ebde",
+      "matches_lock": true,
+      "clean": true,
+      "status": "",
+      "origin_matches_lock": true
+    },
+    {
+      "method": "CMU_ENV_dependency",
+      "revision": "bf0cba71365271ebff09831a05afd78578150300",
+      "matches_lock": true,
+      "clean": true,
+      "status": "",
+      "origin_matches_lock": true
+    }
+  ],
+  "scene_mesh_matches_record": true,
+  "installed_ros_directories": [
+    "jazzy"
+  ],
+  "commands": {
+    "roslaunch": null,
+    "catkin_make": null,
+    "docker": null,
+    "podman": null,
+    "apptainer": null,
+    "singularity": null,
+    "bwrap": "/usr/bin/bwrap"
+  },
+  "native_ros1_on_path": false,
+  "container_commands_available": [],
+  "local_isolated_noetic_setup_exists": true,
+  "baseline_build_verification": "not_performed_by_this_check",
+  "baseline_experiment_verification": "not_performed_by_this_check",
+  "note": "A detected container command does not certify a working daemon/image or bridge."
+}

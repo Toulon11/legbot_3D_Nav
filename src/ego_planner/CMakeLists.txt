@@ -21,7 +21,7 @@ find_package(pcl_conversions REQUIRED)
 find_package(pcl_ros REQUIRED)
 find_package(legbot_runtime REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME} "msg/Bspline.msg" "msg/DataDisp.msg"
-  "msg/TaskRequest.msg" "msg/TaskEvent.msg"
+  "msg/TaskRequest.msg" "msg/TaskEvent.msg" "msg/StandaloneState.msg"
   DEPENDENCIES std_msgs geometry_msgs builtin_interfaces nav_msgs)
 rosidl_get_typesupport_target(typesupport ${PROJECT_NAME} rosidl_typesupport_cpp)
 include_directories(algorithm/plan_manage/include algorithm/plan_env/include algorithm/path_searching/include algorithm/bspline_opt/include algorithm/traj_utils/include ${EIGEN3_INCLUDE_DIRS} ${PCL_INCLUDE_DIRS} ${OpenCV_INCLUDE_DIRS})

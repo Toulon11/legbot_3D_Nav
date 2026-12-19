@@ -1,0 +1,70 @@
+{
+  "stage": "single_floor_interface_complete_not_formal_comparison",
+  "formal_eligible": false,
+  "result": "log/fael_flat_continuity_v6_20261214_01/trial/results/20261214T150325Z_db9c1ec2.json",
+  "native_events": [
+    {
+      "kind": "finished",
+      "wall": 1797261625.2223747,
+      "sim": 1011.08,
+      "native": true
+    },
+    {
+      "kind": "native_complete_independently_stopped",
+      "wall": 1797261627.694054,
+      "sim": 1013.5400000000001,
+      "native_finish_sim": 1011.08,
+      "stop_dwell_sim_seconds": 2.0,
+      "unpaired_clouds": 0,
+      "late_evidence": 0
+    }
+  ],
+  "exploration_phase": {
+    "boundary": "baseline_native_finish",
+    "elapsed_sim_seconds": 992.33,
+    "elapsed_wall_seconds": 996.783212426999,
+    "path_length_xy_m": 265.8912384472103,
+    "body_path_length_xyz_m": 270.88954281983143,
+    "coverage_ratio": 0.9935827582031723,
+    "occupied_hit_volume_m3": 467.6960000000001,
+    "occupied_hit_efficiency_m3_per_sim_s": 0.4713109550250421,
+    "floor_coverage_ratio": {
+      "floor_1": 0.9935827582031723
+    }
+  },
+  "voxel_exploration_phase": {
+    "boundary_stamp": 1011.08,
+    "coverage_ratio": 0.9187541621843144,
+    "geometry_status": "complete",
+    "sensor_window_valid": true,
+    "surface_geometry": {
+      "0.05": {
+        "precision": 1.0,
+        "recall": 0.964002009845828,
+        "f1": 0.9816711031996358
+      },
+      "0.1": {
+        "precision": 1.0,
+        "recall": 0.971674868166801,
+        "f1": 0.9856339742974283
+      },
+      "0.2": {
+        "precision": 1.0,
+        "recall": 0.9811340323488512,
+        "f1": 0.9904771876394547
+      }
+    }
+  },
+  "final": {
+    "path_length_xy_m": 266.00963408609147,
+    "ground_coverage": 0.9937038382370748,
+    "voxel_coverage": 0.916619708689787,
+    "geometry_status": "complete",
+    "returned_home": false
+  },
+  "evaluator_dropped": 0,
+  "measurement_valid": true,
+  "raw_termination_label": "manual_finish",
+  "termination_label_note": "This recorder version labels every Trigger finish as manual_finish. Transport and upstream logs prove native completion; raw results are retained unchanged. New recorder distinguishes baseline_native_finish.",
+  "common_execution_snapshot": "log/fael_flat_continuity_v6_20261214_01/trial/common_execution_snapshot/manifest.json"
+}

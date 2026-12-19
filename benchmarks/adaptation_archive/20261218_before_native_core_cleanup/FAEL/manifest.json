@@ -1,0 +1,13 @@
+{
+  "upstream_commit": "a180b4129efe8fa3b27e877cb3417d1189b622ee",
+  "patch_sha256": "0723794d757cd68f24e720d9fbe704763c63533dcca329d4ecbfa67960f55ab5",
+  "scope": "connect_native_completion_and_configurable_physical_lidar_FOV",
+  "native_planner_unchanged": false,
+  "changed_logic": "Viewpoint visibility uses actual mount/FOV/range; defaults to upstream gate when disabled. Native occupancy, roadmap, scoring and tour solver retained.",
+  "files": {
+    "src/topo_planner/topo_planner.cpp": "fc4d04f69383bad2b0edde8b2cede30e625cf3b5f40411af619c300554388dd4",
+    "include/preprocess/viewpoint_manager.h": "b2df1a50ac53dc6da064b33235b09318f0cb36e68847bfbe85b25d5dcdffe6cf",
+    "src/preprocess/viewpoint_manager.cpp": "1a1ca9ac148f28f34c4a2fc221ec3954d00280f52c20dd3f5d5696c84c867426",
+    "include/utils/benchmark_sensor_model.hpp": "28e61f1cd0a43b5e56b68f05aeb77feffb2699ed43225225a00c24f8d4ccf903"
+  }
+}

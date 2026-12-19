@@ -1,0 +1,26 @@
+[
+  {
+    "file": "cross_floor_original.png",
+    "source": "/tmp/codex-clipboard-a655ce29-d8fb-47ac-9c04-a4b4166b4644.png",
+    "sha256": "ddfe37d50fc838ddaeb9f1bed9a574709dd3715adb7628917a713d0e564878cf",
+    "size": [
+      968,
+      507
+    ],
+    "role": "cross-floor exploration screenshot supplied by user",
+    "processing": "none; original file bytes preserved",
+    "run_id": null
+  },
+  {
+    "file": "single_floor_original.png",
+    "source": "/tmp/codex-clipboard-8f7e9c92-d337-4020-9b1f-87e7e337373a.png",
+    "sha256": "f4bb8904cd2cc7b4bd10068d661ba316090e3b273be2249943744221fe444e3c",
+    "size": [
+      848,
+      772
+    ],
+    "role": "single-floor exploration screenshot supplied by user",
+    "processing": "none; original file bytes preserved",
+    "run_id": null
+  }
+]

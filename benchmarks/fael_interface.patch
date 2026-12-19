@@ -1,0 +1,49 @@
+--- a/planner/src/topo_planner/topo_planner.cpp
++++ b/planner/src/topo_planner/topo_planner.cpp
+@@ -27,6 +27,9 @@
+                                                             this);
+         iteration_time_pub_ = nh_private_.advertise<visualization_tools::IterationTime>("iteration_time", 1);
+ 
++        planner_goal_id_ = 0;
++        msgs_timer_ = nh_private_.createTimer(ros::Duration(0.2),
++            [this](const ros::TimerEvent &) { topo_planner_msgs_publish(); });
+         planner_action_server_.start();
+     }
+ 
+@@ -41,6 +44,7 @@
+         elements_->map_2d_manager_->map_2d_update_mutex_.lock();
+         elements_->elements_update_mutex_.lock();
+ 
++        planner_goal_id_ = goal->iteration_id;
+         //update before planning
+         auto start_time = std::chrono::high_resolution_clock::now();
+         double start_time_second = static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(
+@@ -51,6 +55,12 @@
+         planner_->Initialize(elements_->current_position_);
+         preprocess_inited_ = true;
+ 
++        ROS_INFO_THROTTLE(1.0,
++            "[baseline audit] frontiers=%zu samples=%zu attached_views=%zu tour_points=%zu max_gain=%.6f",
++            elements_->frontier_map_->getFrontiers().size(),
++            elements_->viewpoint_manager_->representative_points_.size(),
++            elements_->viewpoint_manager_->viewpoints_attached_frontiers_.size(),
++            planner_->tour_points_.size(), planner_->max_gain_);
+         control_planner_interface::ExplorerPlannerResult result;
+         if (!preprocess_inited_) {
+             ROS_WARN("preprocess not finish , waitting..");
+@@ -163,6 +173,15 @@
+         elements_->elements_update_mutex_.lock();
+         planner_->planner_mutex_.lock();
+ 
++        // No completion before the first real planning update. The upstream
++        // helper existed but was never scheduled by this locked source version.
++        if (!preprocess_inited_) {
++            planner_->planner_mutex_.unlock();
++            elements_->elements_update_mutex_.unlock();
++            elements_->map_2d_manager_->map_2d_update_mutex_.unlock();
++            elements_->frontier_map_->map_mutex_.unlock();
++            return;
++        }
+         control_planner_interface::PlannerMsgs msg;
+         msg.current_iteration_id = planner_goal_id_;
+         msg.current_goal_id = planner_goal_id_;

@@ -1,0 +1,41 @@
+{
+  "cutouts": [
+    {
+      "file": "building_cutout.png",
+      "source": "/tmp/codex-clipboard-6f4fff92-3fed-43cc-8a3d-b84ba9c61fd0.png",
+      "source_sha256": "66b9dc207386b8f004d88415060620ed626a48e6e618831a7cca132766caee93",
+      "output_sha256": "29aaec57bee3915f3546d8d66c052ebfd6d06f453ea25ccfeeb93bc5a76b08fc",
+      "dimensions": [
+        1602,
+        981
+      ],
+      "mode": "RGBA",
+      "transparent_fraction": 0.45255675563547604,
+      "tool": "image_gen.imagegen",
+      "transparent_background": true,
+      "role": "AI-assisted illustration; not a quantitative measurement"
+    },
+    {
+      "file": "overview_cutout.png",
+      "source": "/tmp/codex-clipboard-e2299f8d-83c0-4eb0-b431-504fab15b9b7.png",
+      "source_sha256": "8b4644091ac937148404a038fde6ddb5a593c7f438f293a3bdd195032e8e9528",
+      "output_sha256": "80e937328218ac3b63e6cf0611412488776e6bad9d84ad54652b0f537241ed55",
+      "dimensions": [
+        1744,
+        901
+      ],
+      "mode": "RGBA",
+      "transparent_fraction": 0.34365485851602195,
+      "tool": "image_gen.imagegen",
+      "transparent_background": true,
+      "role": "AI-assisted illustration; not a quantitative measurement"
+    }
+  ],
+  "data_panels": "c,d,e",
+  "data_source_manifest": "../sources.json",
+  "data_rendering": "programmatic; no AI generation of recorded curves",
+  "physical_size_cm": [
+    8.9,
+    12.8
+  ]
+}

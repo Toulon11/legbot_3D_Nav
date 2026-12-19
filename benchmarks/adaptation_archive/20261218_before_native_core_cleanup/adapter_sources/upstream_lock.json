@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-11-29T18:59:22.411833+00:00",
+  "sources": [
+    {
+      "method": "FAEL",
+      "url": "https://github.com/SYSU-RoboticsLab/FAEL.git",
+      "branch_at_download": "main",
+      "commit": "a180b4129efe8fa3b27e877cb3417d1189b622ee",
+      "directory": "upstream/FAEL",
+      "sparse_paths": [
+        "fael_planner",
+        "3rdparty/ufomap",
+        "files/exploration_data"
+      ],
+      "upstream_commit_date": "2024-07-17T18:47:48+08:00",
+      "status": "release_built_physical_FOV_overlay_single_floor_diagnostic_no_formal_comparison",
+      "interface_audit": "STATUS.txt",
+      "validation_date": "2026-12-14"
+    },
+    {
+      "method": "TARE",
+      "url": "https://github.com/caochao39/tare_planner.git",
+      "branch_at_download": "melodic-noetic",
+      "commit": "44500592b86138257273e0cab264e6a847ccefc7",
+      "directory": "upstream/TARE",
+      "sparse_paths": [],
+      "upstream_commit_date": "2024-06-01T10:13:54-04:00",
+      "status": "native_perception_environment_fixed_stationary_retest_passed_full_mission_retest_required",
+      "interface_audit": "STATUS.txt",
+      "validation_date": "2026-12-18"
+    },
+    {
+      "method": "HPHS",
+      "url": "https://github.com/bit-lsj/HPHS.git",
+      "branch_at_download": "main",
+      "commit": "62914f8771af7588ed538a341e57c593e707ebde",
+      "directory": "upstream/HPHS",
+      "sparse_paths": [],
+      "upstream_commit_date": "2025-04-28T11:12:32+08:00",
+      "status": "common_footprint_admission_fixture_passed_corner_live_qualification_running",
+      "interface_audit": "STATUS.txt",
+      "validation_date": "2026-12-18"
+    },
+    {
+      "method": "CMU_ENV_dependency",
+      "url": "https://github.com/HongbiaoZ/autonomous_exploration_development_environment.git",
+      "branch_at_download": "noetic",
+      "commit": "bf0cba71365271ebff09831a05afd78578150300",
+      "directory": "upstream/CMU_ENV",
+      "sparse_paths": [
+        "src/terrain_analysis",
+        "src/terrain_analysis_ext",
+        "src/sensor_scan_generation"
+      ],
+      "status": "official_TARE_perception_dependencies_release_built"
+    }
+  ],
+  "raem": {
+    "status": "official_source_not_found_in_this_audit",
+    "paper": "https://arxiv.org/html/2608.25366v1",
+    "paper_statement": "Release complete source upon acceptance; current availability not established."
+  }
+}

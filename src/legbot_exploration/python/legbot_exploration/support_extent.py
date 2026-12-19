@@ -43,5 +43,8 @@ def known_support_drop(m, key):
         result=bool(drops-reached)
     else:result=False
     m._support_extent_cache[key]=(signature,result)
-    if len(m._support_extent_cache)>2048:m._support_extent_cache.pop(next(iter(m._support_extent_cache)))
+    # Slice workers share this bounded cache; another worker may evict the
+    # same entry between selecting a key and removing it.
+    if len(m._support_extent_cache)>2048:
+        m._support_extent_cache.pop(next(iter(m._support_extent_cache),None),None)
     return result

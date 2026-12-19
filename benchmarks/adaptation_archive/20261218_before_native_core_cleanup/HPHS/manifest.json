@@ -1,0 +1,13 @@
+{
+  "upstream_commit": "62914f8771af7588ed538a341e57c593e707ebde",
+  "patch_sha256": "8d54b834a6743b4b29c126935e9850f7c8587460b431e0c2fa3cf1547299e5d2",
+  "stage": "interface_validation",
+  "scope": "measured_lidar_native_Navfn_and_common_footprint_admission",
+  "pending": [
+    "closed_loop_sensor_map_execution_validation",
+    "multi_floor_height_projection_audit"
+  ],
+  "files": {
+    "scripts/explorer.py": "12bdde866628ca27fc90fcd8c561416835900d302c23c09088687aa346cbf170"
+  }
+}

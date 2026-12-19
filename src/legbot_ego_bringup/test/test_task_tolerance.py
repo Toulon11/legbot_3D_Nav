@@ -47,6 +47,76 @@ def fixture(tolerance=.15,offset=.05):
 
 
 class TaskTolerance(unittest.TestCase):
+    def navigation_fixture(self):
+        g,clock=fixture(offset=0.)
+        g.obs=g.aux=g.motion=None
+        request=GoalRequest(has_xy_tolerance=True,xy_tolerance=.15)
+        request.target.header.stamp.sec=10
+        g.active=(request,clock[0]);g.nav_ready=True
+        g.execution_started=g.planned_at=clock[0]
+        g.progress_anchor=np.zeros(3);g.progress_yaw=0.
+        g.progress_at=g.translation_at=clock[0]
+        g.planning_timeout=15.;g.stop_until=0.
+        g.raw=Twist();g.raw.linear.x=.4;g.raw_at=clock[0]
+        g.cancel=Publisher();g.navigation_released=Publisher()
+        for name in ('navigation_progress','finish_nav'):
+            setattr(g,name,getattr(Gateway,name).__get__(g))
+        g.failures=[];g.fail=lambda identity,reason:g.failures.append((identity,reason))
+        return g,clock
+
+    def test_transient_pose_gap_keeps_reference_and_waits_for_fresh_commands(self):
+        g,clock=self.navigation_fixture();original=g.active
+        with patch('legbot_ego_bringup.gateway.time.monotonic',side_effect=lambda:clock[0]):
+            g.tick();self.assertEqual(g.cmd.messages[-1].linear.x,.4)
+            g.fresh=lambda:False;clock[0]+=.1;g.tick()
+            self.assertEqual(g.cmd.messages[-1],Twist())
+            clock[0]+=.8;g.tick()
+            self.assertIs(g.active,original);self.assertFalse(g.cancel.messages)
+            self.assertFalse(g.failures)
+            g.fresh=lambda:True;clock[0]+=.1;g.tick()
+            self.assertEqual(g.cmd.messages[-1],Twist(),'pre-pause command was reused')
+            clock[0]+=.02;g.raw_at=clock[0];g.tick()
+            self.assertEqual(g.cmd.messages[-1].linear.x,.4)
+            self.assertIs(g.active,original);self.assertFalse(g.failures)
+
+    def test_persistent_pose_gap_stops_then_fails_with_same_identity(self):
+        g,clock=self.navigation_fixture();g.fresh=lambda:False
+        with patch('legbot_ego_bringup.gateway.time.monotonic',side_effect=lambda:clock[0]):
+            g.tick();clock[0]+=8.1;g.tick()
+        self.assertIsNone(g.active)
+        self.assertEqual(g.failures,[(10_000_000_000,'ego_execution_stale_pose')])
+        self.assertEqual(g.cmd.messages[-1],Twist())
+
+    def test_next_goal_plans_during_release_dwell_but_does_not_move_early(self):
+        from collections import OrderedDict
+        g,clock=fixture(offset=0.)
+        g.obs=g.aux=g.motion=g.active=None;g.last_goal=0
+        g.stop_until=clock[0]+.15;g.ready=True;g.z_tol=.16
+        g.rotation_recovered=lambda:True;g.valid_tolerance=Gateway.valid_tolerance
+        g.goal_tolerances=OrderedDict()
+        for key in ('request','forwarded','goal','admitted','cancel','navigation_released'):
+            setattr(g,key,Publisher())
+        for name in ('navigation_progress','finish_nav'):
+            setattr(g,name,getattr(Gateway,name).__get__(g))
+        failures=[];g.fail=lambda stamp,reason:failures.append((stamp,reason))
+        request=GoalRequest(has_xy_tolerance=True,xy_tolerance=.15)
+        request.target.header.frame_id='map';request.target.header.stamp.sec=10
+        request.target.pose.position.x=2.
+        with patch('legbot_ego_bringup.gateway.time.monotonic',return_value=clock[0]):
+            Gateway.on_goal(g,request)
+        self.assertFalse(failures);self.assertIsNotNone(g.active)
+        self.assertEqual(len(g.request.messages),1)
+        g.nav_ready=True;g.planned_at=clock[0];g.execution_started=None
+        g.raw=Twist();g.raw.linear.x=.4
+        clock[0]+=.1;g.raw_at=clock[0]
+        with patch('legbot_ego_bringup.gateway.time.monotonic',return_value=clock[0]):g.tick()
+        self.assertEqual(g.cmd.messages[-1],Twist())
+        self.assertIsNone(g.execution_started)
+        clock[0]+=.1;g.raw_at=clock[0]
+        with patch('legbot_ego_bringup.gateway.time.monotonic',return_value=clock[0]):g.tick()
+        self.assertEqual(g.cmd.messages[-1].linear.x,.4)
+        self.assertIsNotNone(g.execution_started)
+
     def advance(self,g,clock,steps=300):
         for _ in range(steps):
             clock[0]+=.02;g.cloud_at=g.sensor_at=clock[0]

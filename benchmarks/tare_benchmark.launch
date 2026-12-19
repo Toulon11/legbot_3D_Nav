@@ -1,0 +1,41 @@
+<launch>
+  <arg name="map_resolution" default="0.3"/>
+  <arg name="gain_points_small" default="40"/>
+  <arg name="gain_points_big" default="60"/>
+  <arg name="gain_frontier_points" default="20"/>
+  <param name="use_sim_time" value="true"/>
+  <group>
+    <remap from="/registered_scan" to="/benchmark/terrain_scan"/>
+    <include file="$(find terrain_analysis)/launch/terrain_analysis.launch"/>
+    <include file="$(find terrain_analysis_ext)/launch/terrain_analysis_ext.launch"/>
+  </group>
+  <!-- No angular-frustum-based dynamic clearing for this tilted instrument. -->
+  <param name="/terrainAnalysis/clearDyObs" value="false"/>
+  <param name="/terrainAnalysis/vehicleHeight" value="0.5"/>
+  <param name="/terrainAnalysisExt/vehicleHeight" value="0.5"/>
+  <param name="/terrainAnalysisExt/terrainUnderVehicle" value="-0.5"/>
+  <node pkg="tare_planner" type="tare_planner_node" name="tare_planner_node" ns="sensor_coverage_planner" output="screen" required="true">
+    <rosparam command="load" file="$(find tare_planner)/config/indoor.yaml"/>
+    <param name="sub_state_estimation_topic_" value="/state_estimation"/>
+    <param name="kUseTerrainHeight" value="true"/>
+    <!-- Native start topic gates decisions until measured input is ready. -->
+    <param name="kAutoStart" value="false"/>
+    <param name="kSensorRange" value="4.0"/>
+    <param name="kMinAddPointNumSmall" value="$(arg gain_points_small)"/>
+    <param name="kMinAddPointNumBig" value="$(arg gain_points_big)"/>
+    <param name="kMinAddFrontierPointNum" value="$(arg gain_frontier_points)"/>
+    <!-- CMU's extended direction hint is not a collision-free EGO endpoint.
+         Use native finite lookahead mode; no replacement global route. -->
+    <param name="kExtendWayPoint" value="false"/>
+    <param name="kLookAheadDistance" value="2.0"/>
+    <!-- Preserve the official indoor near-home return policy (5m). The
+         common EGO executor still checks every local trajectory for collision. -->
+    <param name="kRushHome" value="true"/>
+    <param name="kViewPointHeightFromTerrain" value="0.32"/>
+    <param name="kAtHomeDistThreshold" value="0.15"/>
+    <param name="rolling_occupancy_grid/resolution_x" value="$(arg map_resolution)"/>
+    <param name="rolling_occupancy_grid/resolution_y" value="$(arg map_resolution)"/>
+    <param name="rolling_occupancy_grid/resolution_z" value="$(arg map_resolution)"/>
+    <param name="kSurfaceCloudDwzLeafSize" value="$(arg map_resolution)"/>
+  </node>
+</launch>

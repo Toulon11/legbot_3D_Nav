@@ -1,0 +1,180 @@
+--- a/scripts/explorer.py
++++ b/scripts/explorer.py
+@@ -6,7 +6,7 @@
+ import sensor_msgs.point_cloud2 as pc2
+ from numpy import inf
+ from utils import distance, orientation, diagonal_distance, PolarToCartesian
+-from std_msgs.msg import Float32
++from std_msgs.msg import Float32, Bool
+ from sensor_msgs.msg import PointCloud2, LaserScan
+ from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
+ from nav_msgs.msg import Odometry, Path, OccupancyGrid
+@@ -46,8 +46,8 @@
+         self.check_obs_radius = 0.4
+ 
+         self.angle_increment = np.deg2rad(1.0) # lidar parameter
+-        self.range_min = 0.2
+-        self.range_max = 10
++        self.range_min = 0.7
++        self.range_max = 4.0
+         self.angle_min = -np.pi
+         self.angle_max = np.pi
+ 
+@@ -106,6 +106,9 @@
+         self.global_path_pub = rospy.Publisher("/global_path", Marker, queue_size=1)
+         self.local_goal_pub = rospy.Publisher("/local_goal", Marker, queue_size=1)
+         self.waypoint_pub = rospy.Publisher("/way_point", PointStamped, queue_size=1)
++        self.finished_pub = rospy.Publisher("/benchmark/hphs_finished", Bool, queue_size=1, latch=True)
++        self.reference_prefix_pub = rospy.Publisher("/benchmark/hphs_reference_prefix", Path, queue_size=1)
++        self.waypoint_only_pub = rospy.Publisher("/benchmark/hphs_waypoint_only", PointStamped, queue_size=1)
+         self.runtime_pub = rospy.Publisher("/runtime", Float32, queue_size=1)
+         
+         # Subscriber
+@@ -122,24 +125,26 @@
+         self.listener = tranf.TransformListener()
+ 
+     def cloud_callback(self, cloud_msgs):
+-        cloud_list = list(pc2.read_points(cloud_msgs, field_names=("x", "y", "z"), skip_nans=True))
+-        cloud_data = []
+-        for point in cloud_list:
+-            if -0.2 <= point[2] <= 0.2 and self.range_min <= np.hypot(point[0], point[1]) <= self.range_max:
+-                cloud_data.append(point)
+-        
+-        # Record the minimum polar radius under each polar angle
++        # Measured rays only, in the leveled sensor frame. Missing angular
++        # bins remain NaN. Negative intensity tags finite far-return prefixes;
++        # these can establish free range, never an occupied endpoint.
+         cloud_dict = defaultdict(lambda: float('inf'))
+-        for point in cloud_data:
+-            radius = np.hypot(point[0], point[1])
+-            angle = np.arctan2(point[1], point[0])
+-            angle_deg = np.degrees(angle)
+-            
+-            angle_bin = round(angle_deg)
+-            if radius < cloud_dict[angle_bin]:
+-                cloud_dict[angle_bin] = radius
+-        
+-        self.laser_data = [cloud_dict[angle] if cloud_dict[angle] != float('inf') else self.range_max for angle in range(-180, 181)]
++        measured_free = {}
++        for x,y,z,tag in pc2.read_points(cloud_msgs,field_names=("x","y","z","intensity"),skip_nans=True):
++            if abs(z)>.2:continue
++            radius=np.hypot(x,y)
++            angle=round(np.degrees(np.arctan2(y,x)))
++            if tag<0:
++                if radius>=self.range_max:
++                    # The physical range is spherical; projecting a tilted
++                    # measured ray must not invent an extra horizontal tail.
++                    prefix=radius*self.range_max/np.sqrt(x*x+y*y+z*z)
++                    measured_free[angle]=max(measured_free.get(angle,0.),prefix)
++            elif self.range_min<=radius<=self.range_max:
++                cloud_dict[angle]=min(cloud_dict[angle],radius)
++        self.laser_data=[cloud_dict[a] if np.isfinite(cloud_dict[a]) else
++            measured_free[a] if a in measured_free else float('nan') for a in range(-180,181)]
++        self.measured_free=[a in measured_free and not np.isfinite(cloud_dict[a]) for a in range(-180,181)]
+ 
+     def odom_callback(self, odom_data):
+         self.odom_x = odom_data.pose.pose.position.x
+@@ -176,6 +181,23 @@
+             waypoint.point.x = self.local_goal[0]
+             waypoint.point.y = self.local_goal[1]
+         
++        # Preserve the ORIGINAL Navfn geometry to the SAME native
++        # waypoint. No new goal, shortcut, scoring or global planner is added.
++        prefix=Path();prefix.header=waypoint.header
++        prefix.poses=list(path_poses[:16] if len(path_poses)>15 else path_poses)
++        if prefix.poses:
++            from geometry_msgs.msg import PoseStamped
++            endpoint=PoseStamped();endpoint.header=prefix.header
++            endpoint.pose.position.x=waypoint.point.x;endpoint.pose.position.y=waypoint.point.y
++            endpoint.pose.position.z=waypoint.point.z;endpoint.pose.orientation.w=1.
++            if distance([prefix.poses[-1].pose.position.x,prefix.poses[-1].pose.position.y],
++                        [waypoint.point.x,waypoint.point.y])>1e-6:
++                prefix.poses.append(endpoint)
++            self.reference_prefix_pub.publish(prefix)
++        else:
++            # Preserve the upstream fallback without fabricating a successful
++            # global route: native HPHS still sends local_goal on empty Navfn.
++            self.waypoint_only_pub.publish(waypoint)
+         self.waypoint_pub.publish(waypoint)
+         
+     def IndexToCoord(self, idx):
+@@ -442,20 +464,26 @@
+         return is_frontier
+     
+     def isObstacle(self, frontier):
+-        is_obstacle = False
+-        check_radius = 0.1
+-
+-        id_x_start, id_y_start = self.CoordToIndex([frontier[0] - check_radius, frontier[1] - check_radius])
+-        id_x_end, id_y_end     = self.CoordToIndex([frontier[0] + check_radius, frontier[1] + check_radius])
+-
+-        for i in range(id_x_start, id_x_end + 1):
+-            for j in range(id_y_start, id_y_end + 1):
+-                if self.map_data[i + j * self.map_width] >= 10:
+-                    is_obstacle = True
+-                    break
+-
+-        return is_obstacle
+-
++        radius=float(rospy.get_param("/move_base/global_costmap/robot_radius"))
++        padding=float(rospy.get_param("/move_base/global_costmap/footprint_padding",.01))
++        if not np.isfinite(radius+padding) or radius<.4 or padding<0:
++            raise ValueError("invalid common physical footprint")
++        reach=radius+padding
++        x,y=frontier
++        res=self.map_resolution
++        x0=int(np.floor((x-reach-self.map_origin_x)/res))
++        x1=int(np.floor((x+reach-self.map_origin_x)/res))
++        y0=int(np.floor((y-reach-self.map_origin_y)/res))
++        y1=int(np.floor((y+reach-self.map_origin_y)/res))
++        if x0<0 or y0<0 or x1>=self.map_width or y1>=self.map_height:
++            return True
++        for j in range(y0,y1+1):
++            for i in range(x0,x1+1):
++                if self.map_data[j*self.map_width+i]<10:continue
++                dx=max(abs(self.map_origin_x+(i+.5)*res-x)-res/2,0.)
++                dy=max(abs(self.map_origin_y+(j+.5)*res-y)-res/2,0.)
++                if dx*dx+dy*dy<=reach*reach:return True
++        return False
+ 
+     def addGapFrontiers(self):
+         for i in range(len(self.laser_data) - 1):
+@@ -503,7 +531,10 @@
+         for i in range(90, len(self.laser_data)-90):
+             go = False
+         # If there theta of inf (exceeds the perceptual range), consider adding a frontier
+-            if  self.laser_data[i] == self.range_max:
++            if not np.isfinite(self.laser_data[i]):
++                count=0
++                continue
++            if self.measured_free[i]:
+                 count += 1
+                 continue
+ 
+@@ -513,7 +544,7 @@
+                 count = 0
+ 
+             if go:
+-                radius = 10
++                radius = min(self.laser_data[i-count:i])
+                 angle = self.angle_min + (i - (count / 2)) * self.angle_increment
+                 x, y = PolarToCartesian(radius, angle)
+                 count = 0
+@@ -604,6 +635,8 @@
+                 if obs_num >= 5 or unknow_num <= 1:
+                     remove_bool = True
+ 
++                if self.isObstacle(self.total_frontiers[i]):
++                    remove_bool=True
+                 if remove_bool:
+                     del self.total_frontiers[i]
+ 
+@@ -887,6 +920,8 @@
+             if num_frontiers == 0:
+                 print('no more frontiers, end exploration!')
+                 self.end_exploration = True
++                self.finished_pub.publish(Bool(data=True))
++                rospy.sleep(.2)
+ 
+         # Publish markers for visualization
+         self.pubFrontierMarkers()

@@ -2,6 +2,8 @@
 import os
 import xacro
 import yaml
+import math
+from legbot_bringup.sensor_profile import sensor_profile, observation_parameters
 from ament_index_python.packages import get_package_share_directory as share
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction, IncludeLaunchDescription, RegisterEventHandler, SetEnvironmentVariable, EmitEvent
@@ -18,6 +20,13 @@ def setup(context):
     global_interface = cfg('navigation_interface') == 'global'
     publish_ground_truth = cfg('publish_ground_truth') == 'true'
     diagnose_fastlio = cfg('diagnose_fastlio') == 'true'
+    profile=sensor_profile(cfg('sensor_profile_json'))
+    localization_range=float(cfg('localization_max_range') or profile.get('max_range',0.))
+    if not math.isfinite(localization_range) or localization_range<profile.get('max_range',0.) or localization_range>40.:
+        raise ValueError('localization range must cover the observation range and fit the physical 40m sensor')
+    auxiliary=profile.get('auxiliary',{})
+    if profile and (cfg('enable_ground_lidar')=='true')!=bool(auxiliary):
+        raise ValueError('auxiliary sensor enable differs from physical sensor profile')
     if use_ground_truth and not publish_ground_truth:
         raise RuntimeError(
             'navigation_source:=ground_truth requires publish_ground_truth:=true')
@@ -42,6 +51,12 @@ def setup(context):
     with open(os.path.join(share('legbot_bringup'), 'config', 'robot_geometry.yaml')) as stream:
         geometry = yaml.safe_load(stream)['/**']['ros__parameters']
     sensor_mappings = {key: str(value) for key, value in geometry.items() if key.startswith('ground_lidar_')}
+    if profile:
+        sensor_mappings.update({name:str(v) for name,v in zip(
+            ('lidar_x','lidar_y','lidar_z','lidar_roll','lidar_pitch','lidar_yaw'),
+            (*profile['mount_xyz'],*profile['mount_rpy']))})
+    if auxiliary:
+        sensor_mappings.update({k:str(v) for k,v in observation_parameters(profile).items() if k.startswith('ground_lidar_')})
     description = xacro.process_file(os.path.join(share('go2_description'), 'xacro/robot.xacro'),
                                      mappings={**sensor_mappings, 'GAZEBO': 'true', 'CLASSIC': 'false',
                                                'ENABLE_LIDAR': cfg('enable_lidar'),
@@ -115,12 +130,25 @@ def setup(context):
              parameters=[{'robot_description': description, 'use_sim_time': True}],
              remappings=[('robot_description', '/go2/robot_description')]),
         bridge,
+        *([Node(package='legbot_bringup',executable='cloud_transform',name='lidar_input_filter',
+                parameters=[robot_geometry,{'use_sim_time':True,'filter_only':True,
+                    'input_topic':'/livox/points_raw','output_topic':'/livox/points_filtered',
+                    'lidar_min_range':profile['min_range'],'lidar_max_range':localization_range}])]
+          if profile else []),
+        *([Node(package='legbot_bringup',executable='cloud_transform',name='main_free_ray_transform',
+                parameters=[robot_geometry,{'use_sim_time':True,'target_frame':'map' if global_interface else 'odom',
+                    'publish_free_only':True,'input_topic':'/livox/points_raw',
+                    'output_topic':'/slam/global_free_rays','pose_topic':'/slam/free_ray_origin',
+                    'lidar_min_range':profile['min_range'],'lidar_max_range':profile['max_range']}])]
+          if profile else []),
         RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=next_on_success([spawners[0]]))),
         RegisterEventHandler(OnProcessExit(target_action=spawners[0], on_exit=next_on_success([spawners[1]]))),
         RegisterEventHandler(OnProcessExit(target_action=spawners[1], on_exit=next_on_success([spawners[2]]))),
         spawn,
         *([Node(package='legbot_bringup', executable='cloud_transform',
-                parameters=[robot_geometry, {'use_sim_time': True, 'target_frame': 'odom'}])]
+                parameters=[robot_geometry, {'use_sim_time': True, 'target_frame': 'odom',
+                    'input_topic':'/livox/points_filtered' if profile else '/livox/points_raw',
+                    **({'lidar_max_range':profile['max_range']} if profile else {})}])]
           if use_ground_truth else []),
         *([Node(package='legbot_bringup', executable='cloud_transform',
                 name='ground_lidar_transform', parameters=[robot_geometry, {
@@ -128,6 +156,7 @@ def setup(context):
                     'input_topic': '/ground_lidar/points_raw',
                     'output_topic': '/ground_lidar/points_registered',
                     'pose_topic': '/ground_lidar/odometry_lidar',
+                    **({'lidar_min_range':auxiliary['min_range'],'lidar_max_range':auxiliary['max_range']} if auxiliary else {}),
                 }])] if cfg('enable_ground_lidar') == 'true' else []),
         Node(package='legbot_bringup', executable='go2_command_adapter', parameters=[{
             'use_sim_time': True,
@@ -146,7 +175,9 @@ def setup(context):
                if cfg(argument)},
         }]),
         *([Node(package='legbot_bringup', executable='global_navigation_adapter',
-                parameters=[{'use_sim_time': True, 'source': 'gazebo'}])]
+                parameters=[{'use_sim_time': True, 'source': 'gazebo',
+                    **({'observation_min_range':profile['min_range'],
+                        'observation_max_range':profile['max_range']} if profile else {})}])]
           if use_ground_truth and global_interface else []),
         *([Node(package='legbot_bringup', executable='stair_cloud_sim', output='screen',
                parameters=[{'use_sim_time': True, 'odom_topic': '/Odometry_gazebo',
@@ -163,6 +194,8 @@ def setup(context):
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument('sensor_profile_json',default_value=''),
+        DeclareLaunchArgument('localization_max_range',default_value=''),
         # FAST-LIO is the normal navigation source. Gazebo truth can be
         # published independently for evaluation without entering control.
         DeclareLaunchArgument('navigation_source', default_value='fastlio',

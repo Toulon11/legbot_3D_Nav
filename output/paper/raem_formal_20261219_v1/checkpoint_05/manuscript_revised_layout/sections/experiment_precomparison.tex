@@ -1,0 +1,70 @@
+\input{experiments/raem/comparison_rows}
+\input{experiments/raem/building_floor_rows}
+
+\subsection{共同平台预实验}
+\label{subsec:baseline_admission}
+
+\textbf{基线与试验协议。}
+本文在居中单层和四层建筑两个场景分别比较本文方法、TARE\cite{cao2021tare}、FAEL\cite{huang2023fael}和HPHS\cite{long2024hphs}。每个场景内固定出生位姿，四种方法各独立运行3次，共24次有效测量。基线锁定提交分别为\texttt{4450059}、\texttt{a180b41}和\texttt{62914f8}。共同平台使用GO2、同一RL控制器、单雷达、Gazebo真值位姿和EGO局部执行器。各基线保留原生地图更新、前沿检测、候选目标选择与全局规划。原生可配置的占据地图分辨率设为$0.2\,\mathrm m$，候选采样、地形预处理与拓扑尺度保留各自原生配置。基线输入为实际回波命中点，公共评测器对各组采用相同的回波及自由射线证据。结果对应上述共同平台适配，原配系统的传感器和执行链可能不同。
+
+所有试验串行运行，单轮预算为7200仿真秒。连续120仿真秒内实走水平距离增长不足$0.2\,\mathrm m$、地面覆盖与固定参考三维覆盖均增长不足0.1个百分点，且没有实际到达新楼层、探索结束或开始返航等状态变化时，记录为无进展终止。统计保留有效的原生早停与执行失败。单层TARE第3次原试验因外部中断，随后一次启动未进入测量，均单独记录，并按同一冻结协议补测。24次有效测量均通过输入、运行参数和测量审核，公共三维评测器丢帧为零。
+
+\textbf{统计口径。}
+表~\ref{tab:raem_precomparison}报告探索仿真时间、实际水平行走距离、公共占据表面体积、固定参考三维覆盖、逐层达标次数和独立返航次数。原生探索结束或开始返航时冻结探索指标，之后的返航补测只计入全流程。公共占据表面体积定义为
+\begin{equation}
+V_{\mathrm{occ}}(t) = (0.2\,\mathrm m)^3 \, |\mathcal V_{\mathrm{occ}}(t)|.
+\end{equation}
+原生探索结束时间只统计已有结束事件的轮次。未结束的有效轮次按观测截止时刻计入路程、体积和覆盖统计。逐层达标要求探索端点前实际到访该层且该层地面覆盖达到95\%。独立返航还须有显式返航尝试，并满足前述位置与停止条件。支持原生返航的方法以3次有效测量为分母，覆盖未达标后完成返航仍可记为返航成功。
+
+\begin{table*}[!t]
+\caption{共同平台预实验的量化对比（每场景每方法3次）}
+\label{tab:raem_precomparison}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.38}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lccccccc@{}}
+\hline
+方法 & \shortstack{探索\\结束} & \shortstack{探索时间\\(s)} &
+\shortstack{实走XY路程\\(m)} & \shortstack{占据体积\\($\mathrm{m^3}$)} &
+\shortstack{三维覆盖\\(\%)} & \shortstack{逐层达标次数\\1/2/3/4层} & \shortstack{独立\\返航} \\
+\hline
+\RaemComparisonRows
+\hline
+\end{tabular}
+\par\smallskip
+\parbox{0.98\textwidth}{\scriptsize
+连续量报告均值$\pm$样本标准差，时间、路程和体积下方为最小值至最大值。探索时间的样本数等于“探索结束”列的分子，其余连续量均为3次。逐层列各数字的分母均为3，单层场景中2至4层以横线表示。FAEL和HPHS的锁定版本在本试验中未提供原生返航。}
+\end{table*}
+
+\textbf{覆盖与返航结果。}
+单层场景中，本文方法的地面覆盖3次均达标，独立返航3次均成功，固定参考三维覆盖均值为94.98\%。其中2次同时满足逐层地面覆盖、整场景三维覆盖和返航条件。四层场景中，本文方法3次均实际到访四层，固定参考三维覆盖均值为84.40\%，独立返航成功2次。三种基线在该场景的9次测量均只到访一楼。TARE的3次独立返航均成功，所返回的行程均未到访上层；HPHS的3次均触发无进展终止，探索时间无完成样本。各方法的探索端点覆盖范围差异较大，因此探索结束时间和路程应结合覆盖量与到访楼层解读。
+
+本文方法在四层场景的逐轮结果见表~\ref{tab:raem_building_floors}。二楼3次地面覆盖均低于95\%，严格整任务成功为0/3。第三次到达四楼后，EGO多次反馈未找到安全脱困出口，试验按无进展规则结算，未进行返航。该次作为有效失败保留在路程、占据体积及返航分母中。
+
+\begin{table}[!t]
+\caption{本文方法在四层场景的探索端点地面覆盖（\%）与返航}
+\label{tab:raem_building_floors}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}crrrrc@{}}
+\hline
+轮次 & 一楼 & 二楼 & 三楼 & 四楼 & 独立返航 \\
+\hline
+\RaemBuildingFloorRows
+\hline
+\end{tabular}
+\par\smallskip
+\parbox{0.96\columnwidth}{\scriptsize 第1、2次取原生探索结束快照，第3次取无进展观测截止快照。3次均实际到访全部楼层。}
+\end{table}
+
+\textbf{覆盖过程。}
+图~\ref{fig:raem_precomparison_curves}沿用RAEM式相对占据体积曲线。对每个方法，在有原生探索结束事件的有效轮次中选取探索时间最接近其均值的一轮。以同场景本文方法代表轮次的最终探索占据体积为分母，绘制相对体积随仿真时间与实际水平路程的变化。单层与四层的分母分别为$454.016\,\mathrm{m^3}$与$635.664\,\mathrm{m^3}$。四层HPHS各轮均无原生探索结束事件，因此无对应代表曲线，其测得端点仍保留在表~\ref{tab:raem_precomparison}。相对占据体积与固定参考三维覆盖在本节采用各自的分母。
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.94\textwidth]{figures/experiment_raem_flat.pdf}
+\includegraphics[width=0.94\textwidth]{figures/experiment_raem_building.pdf}
+\caption{单层（上）与四层（下）场景的代表轮次。左列横轴为探索仿真时间，右列为实测水平行走距离。纵轴为公共占据表面体积相对于同场景本文方法代表轮次最终探索体积的百分比。各曲线取探索阶段采样。}
+\label{fig:raem_precomparison_curves}
+\end{figure*}

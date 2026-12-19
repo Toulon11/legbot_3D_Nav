@@ -90,6 +90,28 @@ int main(int argc,char** argv) {
   pose.pose.pose.position.x=3.;pose.pose.pose.position.y=.05;pose.pose.pose.position.z=.35;
   observe({{3.8,.05,.35}});
   assert(map.getOccupancy(neighbor)==0);
+  // Replay the blocked stair's relative heights at several grid phases.
+  // Translating physical geometry in Z must not change its collision result.
+  for(double shift:{-.045,0.,.045}) {
+    map.resetBuffer();
+    pose.pose.pose.position.x=1.5;pose.pose.pose.position.y=.05;
+    pose.pose.pose.position.z=1.088+shift;
+    const Eigen::Vector3d tread(.05,.05,.913+shift);
+    const Eigen::Vector3d body(.3,.05,1.088+shift);
+    observe({tread});
+    assert(map.getOccupancy(tread)==1); // Retain the actual observed tread.
+    assert(map.getInflateOccupancy(body)==0);
+    const Eigen::Vector3d obstruction(.05,.05,1.02+shift);
+    observe({obstruction});assert(map.getInflateOccupancy(body)==1);
+    // Seeing only the lower tread later cannot forget the upper obstacle.
+    for(int i=0;i<6;++i)observe({tread});
+    assert(map.getInflateOccupancy(body)==1);
+    pose.pose.pose.position.z=obstruction.z();
+    for(int i=0;i<6;++i)observe({{-1.,.05,obstruction.z()}});
+    assert(map.getOccupancy(obstruction)==0);
+    assert(map.getOccupancy(tread)==1);
+    assert(map.getInflateOccupancy(body)==0);
+  }
   std::cout<<"PASS: blind/occluded/no-origin/stale retention, direct free rays, hit priority, inflation overlap and local-window cleanup\n";
   rclcpp::shutdown();
 }
