@@ -667,6 +667,7 @@ if(BUILD_TESTING)
       ${CMAKE_CURRENT_SOURCE_DIR}/test/test_evaluation_runtime.py
       ${CMAKE_CURRENT_SOURCE_DIR}/test/test_reference_preparation.py
       ${CMAKE_CURRENT_SOURCE_DIR}/test/test_voxel_settlement.py
+      ${CMAKE_CURRENT_SOURCE_DIR}/test/test_point_cloud_export.py
       ${CMAKE_CURRENT_SOURCE_DIR}/test/test_far_free_evidence.py)
   add_test(NAME exploration_public_voxel_recorder_ros COMMAND ${LEGBOT_EVALUATION_PYTHON}
     ${CMAKE_CURRENT_SOURCE_DIR}/test/test_voxel_recorder_ros.py)

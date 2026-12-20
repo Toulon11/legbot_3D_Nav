@@ -2,6 +2,7 @@
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import json
+from pathlib import Path
 import threading
 import time
 import numpy as np
@@ -69,6 +70,8 @@ class VoxelEvaluation:
         self.cache={};self.phase=None;self.curve=[];self.dropped=0;self.failed=None
         self.settlement='recording';self.settlement_seconds=None
         self.geometry_jobs=[]
+        self.artifact_directory=None
+        self.point_cloud_jobs=[]
         self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='voxel_evaluation')
         self.slots=threading.BoundedSemaphore(32);self.pending=0;self.closed=False;self.last_snapshot=-float('inf');self.started=None;self.thresholds={};self.phase_queued=False;self.last_admitted_stamp=None;self.phase_boundary_late=False
 
@@ -89,7 +92,7 @@ class VoxelEvaluation:
             finally:self.pending-=1;self.slots.release()
         self.pool.submit(work)
 
-    def _snapshot(self,stamp,geometry=False):
+    def _snapshot(self,stamp,geometry=False,stage='final_end'):
         started=time.monotonic()
         keys=self.map.occupied();reference_hits=sum(tuple(k) in self.reference_set for k in keys)
         stats=self.map.stats();r=self.cfg['resolution'];coverage=reference_hits/len(self.reference_keys)
@@ -118,6 +121,9 @@ class VoxelEvaluation:
             result['geometry_definition']='fine-grid measured hit samples vs full static mesh precision; fixed survey sample recall'
             result['geometry_sample_copy_wall_seconds']=time.monotonic()-started
             self.geometry_jobs.append((result,points))
+            if self.artifact_directory is not None:
+                result['point_cloud_export']={'status':'pending'}
+                self.point_cloud_jobs.append((stage,result,keys,points))
         self.cache=result;self.curve.append({k:result[k] for k in ('sensor_stamp','coverage_ratio','occupied_volume_m3')})
         return result
 
@@ -138,7 +144,7 @@ class VoxelEvaluation:
         # Admit queued pre-boundary sensor frames, then freeze BEFORE the first
         # post-boundary frame. Status callback order must not credit return rays.
         def freeze():
-            self.phase=self._snapshot(stamp,True)
+            self.phase=self._snapshot(stamp,True,stage='exploration_end')
             self.phase.update(boundary_stamp=stamp,
                 sensor_window_valid=not self.phase_boundary_late)
         self.pool.submit(freeze)
@@ -170,6 +176,37 @@ class VoxelEvaluation:
         # checkpoint. Launch retains a bounded grace period for worker exit.
         self.pool.shutdown(wait=False,cancel_futures=self.settlement=='failed')
         self.settlement_seconds=time.monotonic()-started
+
+    def export_point_clouds(self, context):
+        """Run only after metric settlement, using the phase-exact copies."""
+        from .point_cloud_export import save_snapshot, render_snapshots
+        jobs = list(getattr(self, 'point_cloud_jobs', []))
+        saved = []
+        for label, result, keys, points in jobs:
+            if label == 'final_end' and context.get('return_success'):
+                label = 'return_end'
+            metadata = dict(
+                stage=label, frame_id=self.p.get('frame_id', 'map'), context=context,
+                measurement_valid=self.summary()['measurement_valid'],
+                sensor_window_valid=result.get('sensor_window_valid', True),
+                metrics={key: value for key, value in result.items() if key != 'point_cloud_export'},
+                reference_file=self.reference_file,
+                surface_sample_resolution_m=self.cfg['surface_sample_resolution'])
+            try:
+                artifact = save_snapshot(self.artifact_directory, label, points, keys, metadata)
+                result['point_cloud_export'] = artifact
+                saved.append((result, artifact))
+            except Exception as error:
+                result['point_cloud_export'] = dict(status='failed', error=repr(error))
+        try:
+            if saved:
+                render_snapshots([artifact['npz'] for _, artifact in saved])
+            for _, artifact in saved:
+                artifact.update(status='complete', png=str(Path(artifact['npz']).with_suffix('.png')))
+        except Exception as error:
+            for _, artifact in saved:
+                artifact.update(status='saved_plot_failed', plot_error=repr(error))
+        self.point_cloud_jobs = []
 
     def summary(self):
         return dict(self.cache,exploration_phase=self.phase,curve=list(self.curve),

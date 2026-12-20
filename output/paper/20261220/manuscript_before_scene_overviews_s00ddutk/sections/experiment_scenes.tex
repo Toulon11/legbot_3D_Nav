@@ -1,0 +1,32 @@
+\subsection{实验场景与分层结构}
+\label{subsec:benchmark_scenes}
+本文使用单层圆柱--拱门和四层建筑两个仿真场景，其尺寸、楼层高程及出生设置见表~\ref{tab:benchmark_scenes}，分层布局见图~\ref{fig:benchmark_scene_layouts}。
+
+单层场景由有限平面、四面边界墙、30根不同尺寸的圆柱及3组拱门组成，用于观察分散障碍绕行、拱门遮挡、观测站位选择与返航表现。拱门具有竖向几何，但场景仅包含一个任务楼层。
+
+四层建筑包含楼梯、平台、隔断及墙柱。各层平面轮廓和侧边楼梯布局不同，平台边缘及建筑构件形成遮挡与支撑约束，用于检查逐层探索、层间连接和跨层返航。两个场景的尺寸、楼层高程和固定出生设置统一列于表~\ref{tab:benchmark_scenes}。
+
+\begin{table*}[!t]
+\caption{两个仿真场景的几何与固定出生设置}
+\label{tab:benchmark_scenes}
+\centering\footnotesize
+\renewcommand{\arraystretch}{1.4}\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}p{.09\textwidth}p{.11\textwidth}p{.20\textwidth}p{.23\textwidth}p{.19\textwidth}p{.08\textwidth}@{}}
+\hline
+场景 & 地面范围（m） & 完整碰撞几何包围尺寸（m） & 楼层与名义地面高程（m） & 出生地面点（m） & 初始偏航 \\
+\hline
+\shortstack[l]{单层\\圆柱--拱门} & $32\times32$ & $32.20\times32.20\times2.40$ & 1层；$z=0$；无层间高差 & $(-11,6,0)$ & $0^\circ$ \\
+四层建筑 & $22\times23$ & $22.00\times23.00\times7.27$ & 4层；$z=0,1.46,2.96,4.43$；相邻高差$1.46,1.50,1.47$ & $(-6.75,9.60,0)$ & $-90^\circ$ \\
+\hline
+\end{tabular}
+\par\smallskip
+\parbox{\textwidth}{\scriptsize
+尺寸由实际实验资产中的碰撞几何计算，包含SDF及网格节点变换。完整包围盒计入边界墙、地下地面厚度等：四层场景世界Z范围约为$[-0.20,7.07]\,\mathrm m$；楼体网格自身包围尺寸为$18.43\times17.94\times7.16\,\mathrm m$。名义地面高程取冻结评测协议，不等同于屋顶高度或模型总高。坐标均为Gazebo世界坐标，出生点亦为独立返航目标；仿真插入时两场景的机身Z初值均为$0.50\,\mathrm m$，不将其写作地面高程。}
+\end{table*}
+
+\begin{figure*}[!tbp]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/benchmark_scene_layouts.pdf}
+\caption{单层场景及四层建筑的分层几何布局。(a)单层圆柱--拱门场景；(b)--(e)建筑一至四楼。灰色为名义地面附近的朝上水平几何面，深色为地面高程上方$0.35\,\mathrm m$处的碰撞几何截线，橙色为相邻楼层之间的朝上水平构件投影（含台阶和栏顶等）；红星与箭头表示固定起点/返航点及初始朝向。建筑各层采用相同XY坐标范围。图由冻结实验资产的静态碰撞三角面生成，属于几何说明图，不是在线建图、覆盖结果、真实行走轨迹或可通行性证明；图中未对橙色构件作可站立判定。}
+\label{fig:benchmark_scene_layouts}
+\end{figure*}

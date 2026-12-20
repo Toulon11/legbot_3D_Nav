@@ -120,6 +120,19 @@ def main():
                     assert not v['task_success']
                     assert v['per_floor_exploration_success']=={'floor_1':False}
                 assert v['exploration_phase']['reference_signature']=='synthetic_static_wall'
+                expected_final='return_end' if result['comparison_metrics']['returned_home'] else 'final_end'
+                for snapshot,label in ((v['exploration_phase'],'exploration_end'),(v,expected_final)):
+                    artifact=snapshot['point_cloud_export']
+                    assert artifact['status']=='complete',artifact
+                    assert Path(artifact['npz']).name==label+'.npz'
+                    assert Path(artifact['png']).read_bytes().startswith(b'\x89PNG')
+                    assert Path(artifact['ply']).is_file()
+                    assert Path(artifact['pcd']).is_file()
+                    with np.load(artifact['npz'],allow_pickle=False) as data:
+                        metadata=json.loads(str(data['metadata']))
+                        assert metadata['metrics']['sensor_stamp']==snapshot['sensor_stamp']
+                        assert len(data['occupied_keys'])==snapshot['occupied_voxels']
+                        assert len(data['points'])==artifact['surface_points']>0
                 assert result['evaluation_alignment']['ready']
                 assert result['comparison_metrics']['exploration_phase']['boundary']=='baseline_native_finish'
                 print('voxel-recorder ROS: frozen coverage, geometry F1, phase, exact zero/stopped return gate and persisted result passed')

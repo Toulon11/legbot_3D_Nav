@@ -13,6 +13,7 @@ def test_termination_checkpoint_precedes_scoring_and_freezes_end_time():
     now=[12.]
     recorder.now_sim=lambda:now[0]
     recorder.closed=False
+    recorder.trajectory=SimpleNamespace(close=lambda:None)
     recorder.parameter_snapshotter=SimpleNamespace(close=lambda:None)
     times=[];snapshots=[]
     recorder.comparison=SimpleNamespace(finish=lambda sim,wall:times.append(sim))
@@ -29,14 +30,17 @@ def test_termination_checkpoint_precedes_scoring_and_freezes_end_time():
         assert stamp==12.
         now[0]=99.
         recorder.voxel.settlement='complete'
-    recorder.voxel=SimpleNamespace(settlement='recording',finish=finish)
+    def export(context):
+        assert len(snapshots)==2,'settled numerical data must be saved before plotting'
+        assert context==dict(termination='interrupted',return_success=False)
+    recorder.voxel=SimpleNamespace(settlement='recording',finish=finish,export_point_clouds=export)
     recorder.extras=lambda:dict(settlement_state=recorder.settlement_state)
     recorder.get_logger=lambda:SimpleNamespace(info=lambda message:None)
     recorder.finalize('interrupted')
     assert times==[12.,12.],'scoring time must not extend the task window'
     assert snapshots[-1]['settlement_state']=='complete'
     recorder.finalize('interrupted')
-    assert len(snapshots)==2,'shutdown callbacks must not settle twice'
+    assert len(snapshots)==3,'shutdown callbacks must not settle twice'
 
 
 def test_scoring_timeout_returns_invalid_result_without_waiting_for_worker():

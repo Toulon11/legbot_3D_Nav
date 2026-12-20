@@ -218,6 +218,8 @@ class BenchmarkRecorder(Node):
             common_asset_hashes=common_assets,common_assets_sha256=digest(common_assets),
             source_sha256=hashlib.sha256(json.dumps(
                 {str(p.relative_to(package)):asset_hash(p) for p in sorted(paths)},sort_keys=True).encode()).hexdigest()))
+        if self.voxel:
+            self.voxel.artifact_directory=self.writer.prefix.with_suffix('.pointcloud')
         self.trajectory=TrajectoryWriter(self.writer.prefix.with_suffix('.trajectory.csv'),
             self.protocol['path_sample_period'] if self.protocol else .1)
         self.updates_topic=str(parameter('surface_updates_topic',''))
@@ -601,6 +603,12 @@ class BenchmarkRecorder(Node):
         self.writer.snapshot(self.metrics.summary(),self.extras())
         self.get_logger().info('Saved termination checkpoint; final measurement settlement pending')
         if self.voxel:self.voxel.finish(finished_sim)
+        # Persist settled numerical measurements before optional file export or
+        # plotting. Supervisors see pending until the bounded export finishes.
+        self.writer.snapshot(self.metrics.summary(),self.extras())
+        if self.voxel:
+            self.voxel.export_point_clouds(dict(termination=reason,
+                return_success=bool(getattr(self.comparison,'home',False))))
         self.settlement_state='complete' if not self.voxel or self.voxel.settlement=='complete' else 'failed'
         self.writer.event('finished',finished_sim,dict(reason=reason))
         self.writer.snapshot(self.metrics.summary(),self.extras())
